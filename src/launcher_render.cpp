@@ -20,8 +20,7 @@ std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&
     const auto y = s.anchor == Align::Start ? my : s.anchor == Align::End ? free-my : free/2;
     return Rect{(output.width-w)/2,top+y,w,h};
 }
-Panel render_launcher(int width, int height, const Style& style, std::string_view query,
-                      std::span<const std::string_view> names, std::size_t selected, bool failed) {
+Panel render_launcher(int width, int height, const Style& style, const Launcher& list, bool failed) {
     if (width < min_w || height < min_h || width > max_width || height > max_width)
         throw std::invalid_argument("invalid launcher dimensions");
     const auto& s = style.launcher;
@@ -47,6 +46,8 @@ Panel render_launcher(int width, int height, const Style& style, std::string_vie
     const int row = std::clamp(s.row_height,18,rows_h);
     const int steps = row+s.row_gap;
     const auto rows = static_cast<std::size_t>((rows_h+s.row_gap)/steps);
+    const auto selected=list.selected;
+    const auto& query=list.query;
     const auto offset = selected >= rows ? selected+1-rows : 0;
     const int inner_w = width-2*padx, label_x = padx+inset, label_w = inner_w-2*inset;
     const auto fg = s.foreground.value_or(style.foreground);
@@ -54,12 +55,19 @@ Panel render_launcher(int width, int height, const Style& style, std::string_vie
     draw::box(cr,{padx,pady,inner_w,input_h},s.item_radius,s.input);
     text.label(query.empty() ? "Search applications" : query,{label_x,pady,label_w,input_h},
                query.empty() ? s.placeholder : s.input_text);
-    if (names.empty())
+    if (!list.count())
         text.label("No matching applications",{label_x,rows_y,label_w,row},fg);
-    for (auto i = offset; i < names.size() && i-offset < rows; ++i) {
+    for (auto i = offset; i < list.count() && i-offset < rows; ++i) {
         const int y = rows_y+steps*static_cast<int>(i-offset);
         if (i==selected) draw::box(cr,{padx,y,inner_w,row},s.item_radius,s.selected_bg);
-        text.label(names[i],{label_x,y,label_w,row},i==selected ? s.selected_text : fg);
+        const int size=std::min(row-4,24);
+        const int shift=s.show_icons ? size+6 : 0;
+        if (s.show_icons) if (auto* icon=list.icon(i)) {
+            cairo_save(cr); cairo_translate(cr,label_x,y+(row-size)/2);
+            cairo_scale(cr,double(size)/32,double(size)/32);
+            cairo_set_source_surface(cr,icon,0,0); cairo_paint(cr); cairo_restore(cr);
+        }
+        text.label(list.title(i),{label_x+shift,y,std::max(1,label_w-shift),row},i==selected ? s.selected_text : fg);
     }
     text.label(failed ? "Could not launch  ·  see Rift log" : "↑↓  Select     Enter  Open     Esc  Close",
                {label_x,footer_y,label_w,footer_h},failed ? s.error : fg);

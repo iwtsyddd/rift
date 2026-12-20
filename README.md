@@ -86,11 +86,13 @@ bindings and the Lua theme. A conflicting or malformed file leaves
 bindings unchanged. Changing the base modifier itself requires restarting
 Rift; the `RIFT_MOD` environment variable takes priority.
 
-The launcher uses GIO (`gio-unix-2.0`) and takes a snapshot of installed
-XDG application entries at startup. Restart Rift to pick up newly installed
-apps. Hidden entries, untrusted or linked desktop files, and entries that
-require D-Bus activation or a terminal chooser are skipped. Launched apps
-receive Rift's Wayland socket, not the host's; X11-only apps are not supported.
+The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it. ↑/↓ scroll through **all matches**, not just the visible rows. Names, generic names, executable names, desktop IDs and keywords are searchable. It checks `$XDG_DATA_HOME/applications`, application directories in `$XDG_DATA_DIRS`, and the default user and system [Flatpak exports](https://docs.flatpak.org/en/latest/conventions.html). A higher-priority desktop ID masks lower copies. Hidden, NoDisplay, missing TryExec and desktop-specific exclusions are respected for Rift. Binaries without a desktop file aren't indexed.
+
+Entries must belong to root or the current user and not be group/other writable. System catalog directories must be root-owned; user catalog directories are also allowed in trusted user data locations. Links must resolve inside the catalog or its Flatpak deployment. A changed entry must be reopened before launch. The catalog scan stops at 4096 apps / 32768 directory entries, depth 8, 128 KiB per desktop file.
+
+GIO expands the installed entry's `Exec` directly; search text never becomes a shell command. D-Bus entries need a usable `Exec` fallback. Terminal entries need Wayland foot or kitty in `/usr/bin`; these two fallback modes skip entries requiring the original `%k` filename. Rift supplies its own Wayland display and does not provide XWayland. Being listed does not guarantee a window: X11-only apps can't map one and some single-instance apps may forward to a running instance.
+
+Icons are **off by default**. Set `launcher = { show_icons = true }` in `style.lua` and reload with Mod+R. Only visible rows look up icons: local PNGs under XDG `icons/hicolor/<size>/apps` or `pixmaps`, including trusted absolute paths under those directories. Each PNG is limited to 512 KiB and 512×512; up to 128 thumbnails are cached while browsing. Missing icons, SVG and other theme formats leave an empty slot. There are no network images or previews.
 
 Tiles leave 4 logical pixels around the work area and 10 between neighbors.
 Their 16 px rounded clip applies to toplevel content and its subsurfaces, not

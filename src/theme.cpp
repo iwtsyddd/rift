@@ -96,6 +96,10 @@ void section(lua_State* l, Style& s, bool panel) {
             }
             if (!matched) {
                 if (k == "font") font(l,a.font);
+                else if (k == "show_icons") {
+                    if (!lua_isboolean(l,-1)) luaL_error(l,"launcher.show_icons must be boolean");
+                    a.show_icons=lua_toboolean(l,-1);
+                }
                 else if (k == "anchor") a.anchor = alignment(l);
                 else if (k == "background") a.background = parse_color(l);
                 else if (k == "foreground") a.foreground = parse_color(l);

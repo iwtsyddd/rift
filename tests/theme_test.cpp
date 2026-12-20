@@ -9,11 +9,11 @@ int main() {
         current.border_width != 8 || current.border_active != 0xbbccdd09 || current.border_inactive != 0x123456ff ||
         current.open_mode != OpenMode::Scale || current.layout_duration_ms != 95 || current.open_duration_ms != 1000 || current.background != 0x10203040 || current.foreground != 0xabcdefff) return 1;
     if (!parse_theme("return {panel={font='Monospace Bold',font_size=16,align='end',radius=9,padding=8},"
-        "launcher={width=540,height=272,font='Sans 14',anchor='start',input='#11223399',"
+        "launcher={show_icons=true,width=540,height=272,font='Sans 14',anchor='start',input='#11223399',"
         "border_width=0,background='#102030',foreground='#cddcde',duration_ms=80,ease='in-out'}}",current,err) ||
         current.panel.font != "Monospace Bold" || current.panel.font_size != 16 || current.panel.align != Align::End ||
         current.panel.radius != 9 || current.panel.padding != 8 || current.launcher.width != 540 ||
-        current.launcher.height != 272 || current.launcher.anchor != Align::Start || current.launcher.input != 0x11223399 ||
+        !current.launcher.show_icons || current.launcher.height != 272 || current.launcher.anchor != Align::Start || current.launcher.input != 0x11223399 ||
         current.launcher.background != 0x102030ff || current.launcher.foreground != 0xcddcdeff ||
         current.launcher.border_width != 0 || current.launcher.duration_ms != 80 || current.launcher.ease != Ease::InOut)
         return 1;
@@ -22,7 +22,7 @@ int main() {
          "return {panel=1}", "return {launcher=function() end}", "return {panel={font_size=0}}",
          "return {panel={font='  '}}", "return {panel={font='a\\0b'}}", "return {launcher={anchor='west'}}",
          "return {launcher={radius=-1}}", "return {launcher={width=999999999}}", "return {launcher={border='#zzff00'}}",
-         "return {launcher={unknown=1}}", "return {launcher={duration_ms=1.5}}", "return {launcher={ease='bounce'}}",
+         "return {launcher={show_icons=1}}", "return {launcher={unknown=1}}", "return {launcher={duration_ms=1.5}}", "return {launcher={ease='bounce'}}",
          "return {edge='left'}", "return 42", "return {}, {}", "return {height=4}", "return {height=80.5}",
          "return {foreground='#abcd'}", "return {background='#12345g'}", "return {extra=1}",
          "return {border_width=-1}", "return {border_width=9}", "return {border_width=1.5}",

@@ -196,8 +196,7 @@ struct Session {
         const auto box = rift::eidos::launcher_box({w,h},reserve,style);
         if (!box) return false;
         try {
-            auto pixels = rift::eidos::render_launcher(box->width,box->height,style,launcher.query,
-                                                       launcher.names(),launcher.selected,launch_failed);
+            auto pixels = rift::eidos::render_launcher(box->width,box->height,style,launcher,launch_failed);
             return rift_output_overlay(&graphics,pixels.argb.data(),box->width,box->height,box->x,box->y);
         } catch (const std::exception& e) {
             std::fprintf(stderr,"rift: Eidos launcher: %s\n",e.what());
@@ -219,7 +218,7 @@ struct Session {
     }
     void open_launcher() {
         if (seat->pointer_state.button_count || wlr_seat_pointer_has_grab(seat)) return;
-        launcher.reset();
+        launcher.snapshot();
         launch_failed = false;
         if (!paint_launcher()) return;
         launcher.visible = true;
@@ -610,7 +609,6 @@ struct Session {
         }
         child_signal = wl_event_loop_add_signal(wl_display_get_event_loop(display), SIGCHLD, reap, this);
         if (!child_signal) return false;
-        launcher.snapshot();
         if (!rift_output_init(&graphics, display)) return false;
         backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
         auto* shell = wlr_xdg_shell_create(display, 3);

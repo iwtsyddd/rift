@@ -228,18 +228,35 @@ def check_seat(ctx):
     chord(16)
     strip('eidos-two-after-app',2)
     type_line(24); lines('term-a',['o'])
-    # Invalid reload retains F8. A new desktop file is not in this session's catalog.
+    # A new app appears on next open. Read its PNG only when the live Lua theme opts in.
     keys.write_text('launcher = Mod+r\n')
     off=len(read('rift.err')); chord(19)
     wait(lambda:'key bindings unchanged:' in read('rift.err')[off:])
+    png=ctx['appdir'].parent/'icons/hicolor/32x32/apps/qa-icon.png'
+    png.parent.mkdir(parents=True)
+    icon_color=(247,18,173)
+    Image.new('RGB',(32,32),icon_color).save(png)
+    stamp=ctx['tmp']/'new-app-launched'
     (ctx['appdir']/'rift-qa-new.desktop').write_text('[Desktop Entry]\nType=Application\nName=ZZZNew\n'
-        'Exec=kitty --config NONE -o linux_display_server=wayland /usr/bin/python3 '+str(ctx['recorder'])+' must-not-start\n')
+        'Icon=qa-icon\nExec=/usr/bin/touch '+str(stamp)+'\n')
     # Closing Beta restored focus to A: the two visible rings have swapped.
     baseline = panel_region('before-launcher-refocused')
     chord(66); visual('launcher-f8-kept')
-    key(44);key(44);key(44);key(28)
+    key(44);key(44);key(44)
+    def icon_pixels(tag):
+        with Image.open(snap(tag)) as shot:
+            return sum(n for n,c in shot.convert('RGB').crop((x,y,x+w,y+h)).getcolors(w*h) if c==icon_color)
+    theme=ctx['themefile']
+    old_theme=theme.read_text()
+    assert icon_pixels('launcher-icon-default-off') == 0
+    theme.write_text('return {launcher={show_icons=true}}')
+    chord(19)
+    wait(lambda:icon_pixels('launcher-icon-opt-in') > 200)
+    theme.write_text(old_theme)
+    chord(19)
+    wait(lambda:icon_pixels('launcher-icon-off') == 0)
+    key(28);wait(stamp.exists);visual('launcher-new-app-closed',False)
     assert not read('must-not-start.record')
-    key(1); visual('launcher-final-escape',False)
     print('launcher: private Wayland app, typeahead, no pointer/key leakage, validated reload PASS',flush=True)
     move(tr[0][0]+40, tr[0][1]+40); click(1); click(0)
     type_line(30); lines('term-a', ['o','a']); assert record('term-b') == ['b','t','y','u','i']

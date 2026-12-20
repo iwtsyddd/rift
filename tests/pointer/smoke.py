@@ -132,6 +132,8 @@ try:
         appdir = pathlib.Path(rift_env['XDG_DATA_HOME']) / 'applications'
         appdir.mkdir(parents=True)
         rift_env['XDG_DATA_DIRS'] = str(tmp / 'empty-app-catalog')
+        rift_env.pop('FLATPAK_USER_DIR',None)
+        rift_env['FLATPAK_SYSTEM_DIR'] = str(tmp / 'empty-flatpak')
         def entry(id, label, keyword, output, extra=''):
             target = appdir / (id + '.desktop')
             target.write_text('[Desktop Entry]\nType=Application\nName='+label+'\nKeywords='+keyword+';\n'
@@ -140,9 +142,10 @@ try:
             return target
         entry('rift-qa-other','Rift QA A-Other','aside','must-not-start')
         entry('rift-qa-alpha','Rift QA Alpha','фикстура;covered','app-alpha')
-        entry('rift-qa-beta','Rift QA Beta','фикстура;covered','app-beta')
+        entry('rift-qa-beta','Rift QA Beta','фикстура;covered','app-beta','DBusActivatable=true\n')
         entry('rift-qa-hidden','Rift QA A-Disabled','фикстура','must-not-start','NoDisplay=true\n')
-        entry('rift-qa-dbus','Rift QA A-Dbus','фикстура','must-not-start','DBusActivatable=true\n')
+        (appdir/'rift-qa-dbus-only.desktop').write_text('[Desktop Entry]\nType=Application\nName=Rift QA A-Dbus\n'
+                'Keywords=фикстура;covered;\nDBusActivatable=true\n')
         entry('rift-qa-untrusted','Rift QA A-Untrusted','фикстура','must-not-start').chmod(0o666)
         keysfile = themefile.with_name('keys.conf')
         keysfile.write_text('launcher = Mod+j\n')  # Collision: startup falls back.

@@ -1,7 +1,7 @@
 #pragma once
 #include "eidos.hpp"
 #include <memory>
-#include <span>
+#include <cairo.h>
 #include <string>
 #include <string_view>
 
@@ -23,10 +23,11 @@ public:
     void backspace();
     void step(int direction);
     bool launch(const std::string& display, std::string& error) const;
-    [[nodiscard]] std::vector<std::string_view> names() const;
+    [[nodiscard]] std::size_t count() const { return matches.size(); }
+    [[nodiscard]] std::string_view title(std::size_t row) const;
+    [[nodiscard]] cairo_surface_t* icon(std::size_t row) const;
 };
 // Output-relative paint box, inset from the work area (not an input target).
 [[nodiscard]] std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&);
-Panel render_launcher(int width, int height, const Style&, std::string_view query,
-                      std::span<const std::string_view> names, std::size_t selected, bool failed);
+Panel render_launcher(int width, int height, const Style&, const Launcher&, bool failed);
 }

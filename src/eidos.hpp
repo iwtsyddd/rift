@@ -26,6 +26,7 @@ struct LauncherStyle {
     std::uint32_t border = 0x515969ff, input = 0x101217ff, placeholder = 0xafb9c9ff;
     std::uint32_t input_text = 0xffffffff, selected_bg = 0x334663ff;
     std::uint32_t selected_text = 0xffffffff, error = 0xffab8bff;
+    bool show_icons = false;
     int duration_ms = 0;
     Ease ease = Ease::OutCubic;
     bool operator==(const LauncherStyle&) const = default;

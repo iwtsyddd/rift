@@ -3,97 +3,114 @@
 #include <algorithm>
 #include <csignal>
 #include <filesystem>
-#include <sys/stat.h>
+#include "launcher_icons.hpp"
+#include <array>
+#include <map>
+#include <set>
 #include <unistd.h>
 
 namespace rift::eidos {
 namespace {
-constexpr std::size_t max_results = 5, max_query = 256;
+constexpr std::size_t max_query = 256, desktop_limit = 128*1024;
 std::string fold(const char* text) {
     std::unique_ptr<gchar,decltype(&g_free)> valid{g_utf8_make_valid(text,-1),g_free};
     std::unique_ptr<gchar,decltype(&g_free)> folded{g_utf8_casefold(valid.get(),-1),g_free};
     std::unique_ptr<gchar,decltype(&g_free)> normalized{g_utf8_normalize(folded.get(),-1,G_NORMALIZE_DEFAULT_COMPOSE),g_free};
     return normalized.get();
 }
-bool fingerprint(const std::string& filename, struct stat& st) {
-    // Limit discovery to the installed XDG catalogs. Ignore links and entries
-    // writable by another user. User catalog entries are trusted like config.
-    namespace fs = std::filesystem;
-    const auto path = fs::path(filename);
-    if (!path.is_absolute() || path.extension() != ".desktop" || path != path.lexically_normal()) return false;
-    auto check = [&](const char* base, uid_t owner) {
-        const auto root = fs::path(base) / "applications";
-        const auto rel = path.lexically_relative(root);
-        if (rel.empty() || *rel.begin() == ".." || rel == ".") return false;
-        fs::path current = path;
-        while (true) {
-            struct stat item{};
-            if (lstat(current.c_str(),&item) != 0 || item.st_uid != owner || (item.st_mode & (S_IWGRP|S_IWOTH))) return false;
-            if (current == path) {
-                if (!S_ISREG(item.st_mode) || item.st_size <= 0 || item.st_size > 128*1024) return false;
-                st = item;
-            } else if (!S_ISDIR(item.st_mode)) return false;
-            if (current == root) return true;
-            current = current.parent_path();
-        }
-    };
-    if (check(g_get_user_data_dir(),geteuid())) return true;
-    for (auto dirs = g_get_system_data_dirs(); *dirs; ++dirs)
-        if (check(*dirs,0)) return true;
-    return false;
-}
-bool unchanged(const struct stat& a, const struct stat& b) {
-    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
-           a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+using Desktop=std::shared_ptr<GDesktopAppInfo>;
+constexpr auto group=G_KEY_FILE_DESKTOP_GROUP;
+Desktop parse(const files::File& file) {
+    auto* raw=g_desktop_app_info_new_from_filename(file.path.c_str());
+    if (!raw) return {};
+    Desktop app(raw,g_object_unref);
+    auto* p=app.get();
+    if (g_desktop_app_info_get_is_hidden(p) || g_desktop_app_info_get_nodisplay(p) ||
+        !g_desktop_app_info_get_show_in(p,"Rift")) return {};
+    bool dbus=g_desktop_app_info_get_boolean(p,"DBusActivatable"), term=g_desktop_app_info_get_boolean(p,"Terminal");
+    if (!dbus && !term) return app;
+    // Keep GIO's desktop Exec field expansion. Never delegate to a host app
+    // service or a host terminal server. Both use a regular Exec fallback.
+    std::unique_ptr<GKeyFile,decltype(&g_key_file_unref)> key(g_key_file_new(),g_key_file_unref);
+    if (!g_key_file_load_from_file(key.get(),file.path.c_str(),G_KEY_FILE_KEEP_TRANSLATIONS,nullptr)) return {};
+    std::unique_ptr<char,decltype(&g_free)> exec(g_key_file_get_string(key.get(),group,"Exec",nullptr),g_free);
+    if (!exec || !*exec || std::string_view(exec.get()).find("%k")!=std::string_view::npos) return {};
+    if (term) {
+        const char* terminal=nullptr;
+        for (auto bin:{"/usr/bin/foot","/usr/bin/kitty"}) if (!access(bin,X_OK)) {terminal=bin;break;}
+        if (!terminal) return {};
+        g_key_file_set_string(key.get(),group,"Exec",(std::string(terminal)+" -- "+exec.get()).c_str());
+        g_key_file_set_boolean(key.get(),group,"Terminal",false);
+    }
+    g_key_file_set_boolean(key.get(),group,"DBusActivatable",false);
+    raw=g_desktop_app_info_new_from_keyfile(key.get());
+    return raw ? Desktop(raw,g_object_unref) : Desktop{};
 }
 }
 struct Launcher::Catalog {
     struct Entry {
-        std::shared_ptr<GAppInfo> app;
-        std::string filename, title, normalized, extra;
-        struct stat stamp{};
+        Desktop app;
+        files::Root root;
+        std::filesystem::path source;
+        files::File stamp;
+        std::string title, normalized, extra, id;
     };
+    std::vector<files::Root> roots=files::data_roots();
     std::vector<Entry> entries;
+    std::map<std::size_t,AppIcon> icons;
 };
 Launcher::Launcher() : catalog(std::make_unique<Catalog>()) {}
 Launcher::~Launcher() = default;
 void Launcher::snapshot() {
-    // At session start only. Entries added after opening Rift are not executed.
-    GList* all = g_app_info_get_all();
-    for (auto* i = all; i && catalog->entries.size() < 4096; i = i->next) {
-        auto* app = G_APP_INFO(i->data);
-        if (!G_IS_DESKTOP_APP_INFO(app) || !g_app_info_should_show(app)) continue;
-        auto* info = G_DESKTOP_APP_INFO(app);
-        // Neither the host's D-Bus activation service nor terminal chooser
-        // belongs to the nested display, so do not delegate launch to them.
-        if (g_desktop_app_info_get_boolean(info,"DBusActivatable") ||
-            g_desktop_app_info_get_boolean(info,"Terminal")) continue;
-        auto* file = g_desktop_app_info_get_filename(info);
-        auto* title = g_app_info_get_display_name(app);
-        auto* exec = g_app_info_get_executable(app);
-        struct stat stamp{};
-        if (!file || !title || !*title || !exec || !*exec || !fingerprint(file,stamp)) continue;
-        std::string extra = fold(g_app_info_get_id(app) ? g_app_info_get_id(app) : "");
-        if (auto* keywords = g_desktop_app_info_get_keywords(info))
-            for (; *keywords; ++keywords) { extra += ' '; extra += fold(*keywords); }
-        std::unique_ptr<gchar,decltype(&g_free)> label{g_utf8_make_valid(title,-1),g_free};
-        g_object_ref(app);
-        catalog->entries.push_back({{app,g_object_unref},file,label.get(),fold(title),std::move(extra),stamp});
-    }
-    g_list_free_full(all,g_object_unref);
-    std::ranges::sort(catalog->entries,{},&Catalog::Entry::normalized);
-}
-void Launcher::filter() {
-    matches.clear(); selected = 0;
-    const auto text = fold(query.c_str());
-    for (int level=0; level<3 && matches.size()<max_results; ++level) {
-        for (std::size_t i=0; i<catalog->entries.size() && matches.size()<max_results; ++i) {
-            const auto& e = catalog->entries[i];
-            const int rank = e.normalized.starts_with(text) ? 0 : e.normalized.find(text)!=e.normalized.npos ? 1 :
-                             e.extra.find(text)!=e.extra.npos ? 2 : 3;
-            if (rank == level) matches.push_back(i);
+    namespace fs=std::filesystem;
+    catalog->entries.clear();
+    catalog->icons.clear();
+    std::set<std::string> seen;
+    std::size_t visited=0;
+    for (auto& root:catalog->roots) {
+        const auto dir=root.data/"applications";
+        std::error_code ec;
+        for (fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec),end;
+             it!=end && !ec && visited<32768 && catalog->entries.size()<4096; it.increment(ec)) {
+            ++visited;
+            if (it.depth()>=8) it.disable_recursion_pending();
+            const auto& file=it->path();
+            if (file.extension()!=".desktop") continue;
+            auto checked=files::inspect(root,"applications",file,desktop_limit);
+            if (!checked) continue;
+            auto id=file.lexically_relative(dir).generic_string();
+            std::ranges::replace(id,'/','-');
+            // Trusted high-priority Hidden/NoDisplay overrides must mask lower IDs.
+            if (!seen.insert(id).second) continue;
+            auto info=parse(*checked);
+            if (!info) continue;
+            auto* app=G_APP_INFO(info.get());
+            auto* title=g_app_info_get_display_name(app), *exec=g_app_info_get_executable(app);
+            if (!title || !*title || !exec || !*exec) continue;
+            auto extra=fold(id.c_str());
+            const auto add=[&](const char* s){ if (s && *s) { extra+=' '; extra+=fold(s); } };
+            add(g_app_info_get_name(app)); add(g_desktop_app_info_get_generic_name(info.get()));
+            add(exec);
+            if (auto* keywords=g_desktop_app_info_get_keywords(info.get()))
+                for (; *keywords; ++keywords) add(*keywords);
+            std::unique_ptr<char,decltype(&g_free)> label(g_utf8_make_valid(title,-1),g_free);
+            catalog->entries.push_back({std::move(info),root,file,*checked,label.get(),fold(title),std::move(extra),id});
         }
     }
+    std::ranges::sort(catalog->entries,[](auto& a,auto& b){ return std::tie(a.normalized,a.id)<std::tie(b.normalized,b.id); });
+    reset();
+}
+void Launcher::filter() {
+    matches.clear(); selected=0;
+    const auto text=fold(query.c_str());
+    std::array<std::vector<std::size_t>,3> ranks;
+    for (std::size_t i=0;i<catalog->entries.size();++i) {
+        const auto& e=catalog->entries[i];
+        if (e.normalized.starts_with(text)) ranks[0].push_back(i);
+        else if (e.normalized.find(text)!=e.normalized.npos) ranks[1].push_back(i);
+        else if (e.extra.find(text)!=e.extra.npos) ranks[2].push_back(i);
+    }
+    for (auto& rank:ranks) matches.insert(matches.end(),rank.begin(),rank.end());
 }
 void Launcher::reset() { query.clear(); filter(); }
 void Launcher::append(std::string_view text) {
@@ -112,17 +129,21 @@ void Launcher::backspace() {
 void Launcher::step(int direction) {
     if (!matches.empty()) selected = (selected + matches.size() + direction) % matches.size();
 }
-std::vector<std::string_view> Launcher::names() const {
-    std::vector<std::string_view> names;
-    for (auto i : matches) names.push_back(catalog->entries[i].title);
-    return names;
+std::string_view Launcher::title(std::size_t row) const { return catalog->entries[matches[row]].title; }
+cairo_surface_t* Launcher::icon(std::size_t row) const {
+    auto id=matches[row];
+    auto& cache=catalog->icons;
+    if (auto it=cache.find(id); it!=cache.end()) return it->second.get();
+    if (cache.size()>=128) cache.clear();
+    std::unique_ptr<char,decltype(&g_free)> name(g_desktop_app_info_get_string(catalog->entries[id].app.get(),"Icon"),g_free);
+    return cache.emplace(id,name ? load_app_icon(name.get(),catalog->roots) : AppIcon{}).first->second.get();
 }
 bool Launcher::launch(const std::string& display, std::string& error) const {
     if (matches.empty()) return false;
     const auto& entry = catalog->entries[matches[selected]];
-    struct stat now{};
-    if (!fingerprint(entry.filename,now) || !unchanged(entry.stamp,now)) {
-        error = "Application entry changed. Restart Rift to refresh the list.";
+    auto now=files::inspect(entry.root,"applications",entry.source,desktop_limit);
+    if (!now || !files::unchanged(entry.stamp,*now)) {
+        error = "Application entry changed. Reopen the launcher to refresh the list.";
         return false;
     }
     std::unique_ptr<GAppLaunchContext, decltype(&g_object_unref)> context{g_app_launch_context_new(),g_object_unref};
