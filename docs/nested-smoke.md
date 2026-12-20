@@ -29,15 +29,25 @@ module and version requested by CMake; common checks are:
 command -v cmake c++ ninja pkg-config wayland-scanner
 pkg-config --modversion wayland-client wayland-server wayland-protocols xkbcommon
 pkg-config --list-all | grep -E '^wlroots([[:space:]]|-)'
-# After reading the exact module name from the CMake error:
-# pkg-config --print-errors --modversion MODULE
-# pkg-config --variable=pcfiledir MODULE
+pkg-config --print-errors --modversion wlroots-0.20
+pkg-config --variable=pcfiledir wlroots-0.20
 ```
 
-If using a compatible dependency already present in a separate prefix, scope
-`PKG_CONFIG_PATH` to the configure command and use a fresh build directory.
-A missing or incompatible local dependency means the smoke is blocked; do not
-count a CMake or unit-test result as a rendered frame.
+For a compatible package already extracted into a private directory, use a
+fresh build directory and scope the overrides below to the commands shown.
+Set `prefix` to that directory's absolute `usr` path. `--define-prefix`
+relocates the extracted `.pc` files rather than using their original `/usr`
+paths:
+
+```bash
+env PKG_CONFIG_PATH="$prefix/lib/pkgconfig" pkg-config --define-prefix --modversion wlroots-0.20
+env PKG_CONFIG_PATH="$prefix/lib/pkgconfig" cmake -S . -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPKG_CONFIG_ARGN=--define-prefix &&
+  cmake --build "$build_dir" &&
+  env -u WAYLAND_SOCKET LD_LIBRARY_PATH="$prefix/lib" "$build_dir/rift"
+```
+
+A missing or incompatible dependency blocks the live smoke. A CMake build or
+unit test is not a rendered frame.
 
 ## 2. Connect only the test client to Rift
 
@@ -108,8 +118,11 @@ applications or writing a cache. Report this as a **Wofi smoke**, not a
 successful foot run.
 
 ```bash
-rift_client env GDK_BACKEND=wayland wofi --normal-window --dmenu --exec-search \
-    --conf=/dev/null --style=/dev/null --color=/dev/null --cache-file=/dev/null \
+client_dir=$(mktemp -d "${TMPDIR:-/tmp}/rift-smoke-wofi.XXXXXXXX")
+printf 'window { background-color: #222; color: #eee; }\n' >"$client_dir/style.css"
+rift_client env GDK_BACKEND=wayland XDG_CONFIG_HOME="$client_dir" XDG_CACHE_HOME="$client_dir" \
+    wofi --normal-window --dmenu --exec-search \
+    --conf=/dev/null --style="$client_dir/style.css" --cache-file=/dev/null \
     --prompt=rift-smoke <<'INPUT'
 rift-menu-baseline
 INPUT
@@ -135,7 +148,7 @@ close test, not a pass.
 Attach one cropped screenshot containing only Rift or a short journal with:
 
 - Exact SHA and dirty/clean state; host compositor and client name/version;
-  GPU, kernel driver and Mesa version. On Arch, use `lspci -nnk` and
+  wlroots version; GPU, kernel driver and Mesa version. On Arch, use `lspci -nnk` and
   `pacman -Q mesa`; record software rendering separately if used.
 - Both socket names; first visible frame; exact typed marker; sizes before
   and after; client and wrapper exit status. Distinguish client sizes from
@@ -143,7 +156,28 @@ Attach one cropped screenshot containing only Rift or a short journal with:
 
 This is not a DRM/VT test and does not establish support for another GPU.
 
-### Initial status
+### Local QA journal, 2026-12-20
 
-The manual nested test has **not run** on the README-only base
-`98aa685072c4dc06677f5c972f77c4ed0e9dac7a`; it requires the C++ runtime branch.
+Runtime `bd43c91776447c88aaf045785b80117917f38e59`, wlroots 0.20.2,
+Wofi 1.5.3 (native GTK Wayland/SHM), Hyprland 0.57.2 as a disposable nested
+parent on the user's existing Hyprland. The PC reports AMD Navi 21, kernel
+driver amdgpu and Mesa 26.3.1. Rift used the **Pixman software renderer**,
+so this is not a hardware rendering pass.
+
+- **First frame passed.** The private parent and child were separate sockets
+  (`/tmp/rq.lIdZcA/wayland-1` and `/tmp/rq.lIdZcA/rift-63926`). The
+  screenshot showed Wofi's search bar and `rift-menu-baseline` inside Rift;
+  the logged Wayland client committed a real SHM buffer.
+- **Keyboard did not pass.** With input scoped to the private parent,
+  `wtype` submitted `rift-key-42`. The client protocol log showed
+  `wl_keyboard.keymap(0, fd, 0)` and only one key press (1, Escape).
+  Wofi exited 1 without printing the marker. Physical key input was not
+  independently verified.
+- **Wrapper resize passed; client resize not verified.** Hyprland reported
+  `907×464` → `374×316` for the same Rift PID after Wofi had exited.
+- **Normal client close not verified.** The Wofi exit above did leave Rift
+  alive, but it does not count as a successful Enter-and-submit test.
+- **Wrapper close passed.** Normal XDG close returned 0 and removed the
+  Rift socket. The real host socket remained available.
+
+Foot was not installed and was not downloaded.
