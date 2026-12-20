@@ -26,7 +26,7 @@ static struct wl_seat *seat;
 static struct wl_surface *cursor, *sub;
 static struct wl_subcompositor *subcom;
 static struct zwp_relative_pointer_manager_v1 *rm;
-static unsigned latest, previous;
+static unsigned latest, previous, button_serial;
 static int constraints;
 static void rel(void *d, struct zwp_relative_pointer_v1 *p, uint32_t hi, uint32_t lo, wl_fixed_t x,
                 wl_fixed_t y, wl_fixed_t ux, wl_fixed_t uy) {
@@ -49,6 +49,7 @@ static void motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_f
     printf("MOVE %.1f %.1f\n", wl_fixed_to_double(x), wl_fixed_to_double(y));
 }
 static void button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t v) {
+    if (v == WL_POINTER_BUTTON_STATE_PRESSED) button_serial = s;
     printf("BTN %u %u\n", b, v);
 }
 static void axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
@@ -68,7 +69,28 @@ static const struct wl_pointer_listener ptr = {.enter = enter,
                                                .axis_stop = stop,
                                                .axis_discrete = step,
                                                .axis_value120 = step};
+static struct wl_keyboard *keyboard;
+static void keymap(void *d, struct wl_keyboard *k, uint32_t f, int fd, uint32_t n) { close(fd); }
+static void kenter(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s, struct wl_array *held) {
+    printf("KENTER %s", s == root ? "root" : "other");
+    uint32_t *key;
+    wl_array_for_each(key, held) printf(" %u", *key);
+    putchar('\n');
+}
+static void kleave(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s) { puts("KLEAVE"); }
+static void key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
+    printf("KEY %u %u\n", code, state);
+}
+static void mods(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) {
+    printf("MOD %u %u %u %u\n", dep, lat, lock, group);
+}
+static void repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {}
+static const struct wl_keyboard_listener kb_events = {keymap, kenter, kleave, key, mods, repeat};
 static void caps(void *d, struct wl_seat *s, uint32_t c) {
+    if ((c & WL_SEAT_CAPABILITY_KEYBOARD) && !keyboard) {
+        keyboard = wl_seat_get_keyboard(s);
+        wl_keyboard_add_listener(keyboard, &kb_events, NULL);
+    }
     if ((c & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
         pointer = wl_seat_get_pointer(s);
         wl_pointer_add_listener(pointer, &ptr, NULL);
@@ -151,7 +173,7 @@ static void pcfg(void *unused, struct xdg_popup *p, int x, int y, int width, int
 }
 static void done(void *unused, struct xdg_popup *p) { puts("POPUP_DONE"); }
 static const struct xdg_popup_listener pl = {.configure = pcfg, .popup_done = done};
-static void open_menu(void) {
+static void open_menu(int grab) {
     struct xdg_positioner *pos = xdg_wm_base_create_positioner(wm);
     xdg_positioner_set_size(pos, 48, 32);
     xdg_positioner_set_anchor_rect(pos, 9, 7, 1, 1);
@@ -162,6 +184,7 @@ static void open_menu(void) {
     xdg_surface_add_listener(ms, &xsl, NULL);
     pop = xdg_surface_get_popup(ms, xs, pos);
     xdg_popup_add_listener(pop, &pl, NULL);
+    if (grab) { assert(button_serial); xdg_popup_grab(pop, seat, button_serial); }
     xdg_positioner_destroy(pos);
     wl_surface_commit(menu);
 }
@@ -235,7 +258,9 @@ int main(int argc, char **argv) {
                 puts("HIDE");
             }
             if (!strncmp(cmd, "menu", 4))
-                open_menu();
+                open_menu(0);
+            if (!strncmp(cmd, "grab", 4))
+                open_menu(1);
             if (!strncmp(cmd, "unmap", 5)) {
                 wl_surface_attach(root, NULL, 0, 0);
                 wl_surface_commit(root);

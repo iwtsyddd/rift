@@ -36,6 +36,8 @@ struct Pointer::State {
     wlr_relative_pointer_manager_v1* relative_manager{};
     rift_cursor_image* image{};
     Hook set_cursor, set_shape, focus_changed, target_unmap, target_gone;
+    std::function<void()> before_press;
+    std::function<void(wlr_surface*)> on_click;
     wlr_surface* target{};
     bool inside{};
     double x{}, y{};
@@ -139,11 +141,14 @@ struct Pointer::State {
             if (held || p.button_count >= WLR_POINTER_BUTTONS_CAP) return;
             // Popup grabs need the outside click even when the hit is empty.
             if (!p.focused_surface && !wlr_seat_pointer_has_grab(seat)) return;
+            before_press(); // A pending modifier belongs to the client for a mouse chord.
+            const bool first = !p.button_count;
             auto serial = wlr_seat_pointer_notify_button(seat, t, b, WL_POINTER_BUTTON_STATE_PRESSED);
             if (serial && !target && p.focused_surface) {
                 target = p.focused_surface;
                 target_unmap.connect<&State::lost_target>(&target->events.unmap, this);
                 target_gone.connect<&State::lost_target>(&target->events.destroy, this);
+                if (first) on_click(target); // actual recipient, never the tile under a drag
             }
         } else if (held) {
             wlr_seat_pointer_notify_button(seat, t, b, WL_POINTER_BUTTON_STATE_RELEASED);
@@ -285,8 +290,11 @@ struct Pointer::State {
 
 Pointer::Pointer() = default;
 Pointer::~Pointer() = default;
-bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output) {
+bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
+                    std::function<void()> before_press, std::function<void(wlr_surface*)> on_click) {
     auto& p = *(state = std::make_unique<State>());
+    p.before_press = std::move(before_press);
+    p.on_click = std::move(on_click);
     p.display = d; p.seat = seat; p.g = output; p.wrapper = rift_parent_surface(output);
     auto* shapes = wlr_cursor_shape_manager_v1_create(d, 1);
     p.image = rift_cursor_create(output);

@@ -9,6 +9,16 @@ extern "C" {
 #include <wlr/types/wlr_xdg_shell.h>
 }
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <set>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 #include <cstdio>
 #include <list>
 #include <string>
@@ -59,6 +69,8 @@ struct Popup {
     void on_destroy(void*);
 };
 
+enum class Action { next, previous, terminal, close };
+
 struct Session {
     explicit Session(wl_display* d) : display(d) {}
     wl_display* display;
@@ -74,8 +86,125 @@ struct Session {
     Hook input, keyboard_gone, key, mods;
     Hook new_top, new_popup;
     Hook frame, resize, output_gone, backend_gone;
+    std::string socket_name;
+    wl_event_source* child_signal{};
+    std::vector<pid_t> children;
+    uint32_t binding_mod = WLR_MODIFIER_LOGO;
+    std::set<uint32_t> consumed;
+    // Delay the binding modifier until we know whether this is a WM shortcut.
+    // Ordinary modified keys and standalone modifier taps still reach clients.
+    std::map<uint32_t, uint32_t> pending_mod;
+    bool modifier_used{}, pass_modifier{};
     bool ok = true;
 
+    void spawn_terminal() {
+        const char* configured = std::getenv("RIFT_TERMINAL");
+        const char* exe = configured && *configured ? configured : "kitty";
+        char* argv[] = {const_cast<char*>(exe), nullptr};
+        std::string display_var = "WAYLAND_DISPLAY=" + socket_name;
+        std::vector<char*> env;
+        for (auto v = environ; *v; ++v) {
+            std::string_view item(*v);
+            if (!item.starts_with("WAYLAND_DISPLAY=") && !item.starts_with("WAYLAND_SOCKET=") &&
+                !item.starts_with("DISPLAY=")) env.push_back(*v);
+        }
+        env.push_back(display_var.data());
+        env.push_back(nullptr);
+        // Wayland's signal sources block signals in the compositor thread.
+        posix_spawnattr_t attr;
+        int err = posix_spawnattr_init(&attr);
+        if (!err) {
+            sigset_t empty;
+            sigemptyset(&empty);
+            err = posix_spawnattr_setsigmask(&attr, &empty);
+            if (!err) err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
+            pid_t pid{};
+            if (!err) err = posix_spawnp(&pid, exe, nullptr, &attr, argv, env.data());
+            if (!err) children.push_back(pid);
+            posix_spawnattr_destroy(&attr);
+        }
+        if (err) std::fprintf(stderr, "rift: cannot launch %s: %s\n", exe, std::strerror(err));
+    }
+    static int reap(int, void* data) {
+        auto& self = *static_cast<Session*>(data);
+        std::erase_if(self.children, [](pid_t pid) { return waitpid(pid, nullptr, WNOHANG) == pid; });
+        return 0;
+    }
+    Window* neighbor(Window* from, bool forward) {
+        auto it = std::find_if(windows.begin(), windows.end(), [from](Window& w){ return &w == from; });
+        for (size_t n = 0; n < windows.size(); ++n) {
+            if (forward) {
+                if (it != windows.end()) ++it;
+                if (it == windows.end()) it = windows.begin();
+            } else {
+                if (it == windows.begin()) it = windows.end();
+                --it;
+            }
+            if (it->mapped) return &*it;
+        }
+        return nullptr;
+    }
+    void select(Window* win) {
+        if (!win || !win->mapped || active == win) return;
+        active = win;
+        arrange(); // Only alters geometry when the minimum-size fallback requires it.
+        focus();
+    }
+    void clicked(wlr_surface* hit) {
+        while (hit) {
+            auto* root = wlr_surface_get_root_surface(hit);
+            auto* xdg = root ? wlr_xdg_surface_try_from_wlr_surface(root) : nullptr;
+            if (!xdg) return;
+            if (xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup) {
+                hit = xdg->popup->parent;
+                continue;
+            }
+            for (auto& win : windows)
+                if (win.top->base == xdg) { select(&win); return; }
+            return;
+        }
+    }
+    void perform(Action cmd) {
+        switch (cmd) {
+        case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
+        case Action::terminal: spawn_terminal(); break;
+        case Action::close: if (active && active->mapped) wlr_xdg_toplevel_send_close(active->top); break;
+        }
+    }
+    std::optional<Action> binding(xkb_keysym_t sym) const {
+        if ((wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)) != binding_mod)
+            return {};
+        switch (xkb_keysym_to_lower(sym)) {
+        case XKB_KEY_j: return Action::next;
+        case XKB_KEY_k: return Action::previous;
+        case XKB_KEY_Return: return Action::terminal;
+        case XKB_KEY_q: return Action::close;
+        default: return {};
+        }
+    }
+    wlr_keyboard_modifiers visible_mods() const {
+        auto m = kb->modifiers;
+        const auto index = kb->mod_indexes[std::countr_zero(binding_mod)];
+        if (!pass_modifier && !wlr_seat_keyboard_has_grab(seat) && index < 32) {
+            const auto mask = ~(uint32_t{1} << index);
+            m.depressed &= mask;
+            m.latched &= mask;
+        }
+        return m;
+    }
+    void publish_modifier() {
+        for (const auto& [code, time] : pending_mod)
+            wlr_seat_keyboard_notify_key(seat, time, code, WL_KEYBOARD_KEY_STATE_PRESSED);
+        pending_mod.clear();
+        pass_modifier = true;
+        auto m = visible_mods();
+        wlr_seat_keyboard_notify_modifiers(seat, &m);
+    }
+
+    void publish_for_mouse() {
+        if (kb && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
+            publish_modifier();
+    }
     void fail(const char* message) {
         std::fprintf(stderr, "rift: %s\n", message);
         ok = false;
@@ -84,17 +213,59 @@ struct Session {
     void focus() {
         auto* surface = active && active->mapped && active->tile ? active->top->base->surface : nullptr;
         if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
-        else if (kb && seat->keyboard_state.focused_surface != surface)
-            wlr_seat_keyboard_notify_enter(seat, surface, kb->keycodes, kb->num_keycodes, &kb->modifiers);
+        else if (kb && seat->keyboard_state.focused_surface != surface) {
+            std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};
+            auto end = std::copy_if(kb->keycodes, kb->keycodes + kb->num_keycodes, keys.begin(),
+                [this](auto code){ return !consumed.contains(code) && !pending_mod.contains(code); });
+            auto m = visible_mods();
+            wlr_seat_keyboard_notify_enter(seat, surface, keys.data(), end - keys.begin(), &m);
+        }
     }
     void on_key(void* p) {
         auto* e = static_cast<wlr_keyboard_key_event*>(p);
-        wlr_seat_keyboard_notify_key(seat, e->time_msec, e->keycode, e->state);
+        const auto code = e->keycode;
+        const bool released = e->state == WL_KEYBOARD_KEY_STATE_RELEASED;
+        if (consumed.contains(code)) {
+            if (released) consumed.erase(code);
+            return; // Includes repeat and release even if the modifier was released first.
+        }
+        const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
+        const bool mod_key = binding_mod == WLR_MODIFIER_ALT
+            ? sym == XKB_KEY_Alt_L || sym == XKB_KEY_Alt_R
+            : sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R;
+        const bool grabbed = wlr_seat_keyboard_has_grab(seat);
+        if (pending_mod.contains(code)) {
+            if (released) {
+                if (modifier_used) { pending_mod.erase(code); return; }
+                publish_modifier();
+            } else return;
+        } else if (mod_key && !grabbed && !pass_modifier && e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+            pending_mod.emplace(code, e->time_msec);
+            return;
+        } else if (!grabbed && e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+            if (auto cmd = binding(sym)) {
+                consumed.insert(code); // before focus sends an enter containing held keys
+                modifier_used = true;
+                perform(*cmd);
+                return;
+            }
+        }
+        if (!released && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
+            publish_modifier();
+        wlr_seat_keyboard_notify_key(seat, e->time_msec, code, e->state);
     }
-    void on_modifiers(void*) { wlr_seat_keyboard_notify_modifiers(seat, &kb->modifiers); }
+    void on_modifiers(void*) {
+        if (!(wlr_keyboard_get_modifiers(kb) & binding_mod) && pending_mod.empty()) {
+            modifier_used = false;
+            pass_modifier = false;
+        }
+        auto m = visible_mods();
+        wlr_seat_keyboard_notify_modifiers(seat, &m);
+    }
     void on_keyboard_gone(void*) {
         keyboard_gone.reset(); key.reset(); mods.reset();
         kb = nullptr;
+        consumed.clear(); pending_mod.clear(); modifier_used = pass_modifier = false;
         wlr_seat_set_keyboard(seat, nullptr);
         wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
     }
@@ -189,6 +360,13 @@ struct Session {
         wl_display_terminate(display);
     }
     bool run(std::string_view socket) {
+        socket_name = socket;
+        if (const char* mod = std::getenv("RIFT_MOD")) {
+            if (std::string_view(mod) == "alt") binding_mod = WLR_MODIFIER_ALT;
+            else if (std::string_view(mod) != "super") { std::fputs("rift: RIFT_MOD must be super or alt\n", stderr); return false; }
+        }
+        child_signal = wl_event_loop_add_signal(wl_display_get_event_loop(display), SIGCHLD, reap, this);
+        if (!child_signal) return false;
         if (!rift_output_init(&graphics, display)) return false;
         backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
         auto* shell = wlr_xdg_shell_create(display, 3);
@@ -202,13 +380,15 @@ struct Session {
         frame.connect<&Session::on_frame>(graphics.frame, this);
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
-        if (!pointer.start(display, seat, &graphics)) return false;
+        if (!pointer.start(display, seat, &graphics, [this]{ publish_for_mouse(); },
+                           [this](wlr_surface* s){ clicked(s); })) return false;
         std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
         std::fflush(stdout);
         wl_display_run(display);
         return ok;
     }
     ~Session() {
+        if (child_signal) wl_event_source_remove(child_signal);
         pointer.stop();
         wl_display_destroy_clients(display);
         // Tear down the server-owned graphics while callback storage still exists.
@@ -257,7 +437,8 @@ void Window::on_commit(void*) {
 }
 void Window::on_map(void*) {
     mapped = true;
-    session.active = this;
+    if (!session.active || (!session.seat->pointer_state.button_count && !wlr_seat_keyboard_has_grab(session.seat)))
+        session.active = this; // A new map must not steal an in-progress client gesture.
     session.arrange();
     session.focus();
 }
@@ -266,9 +447,7 @@ void Window::on_unmap(void*) {
     tile.reset();
     place();
     if (session.active == this) {
-        session.active = nullptr;
-        for (auto& win : session.windows)
-            if (win.mapped) session.active = &win;
+        session.active = session.neighbor(this, true);
     }
     session.arrange();
     session.focus();

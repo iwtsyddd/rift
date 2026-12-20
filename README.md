@@ -1,5 +1,9 @@
 # Rift
 
-Rift is a planned Wayland compositor with a programmable shell built into the window manager. The shell reads window state directly and can reload its layout without restarting the session.
+Rift is a C++20 Wayland compositor with a nested wlroots backend. Native clients
+tile in opening order. Click to focus or use Super+J/K to cycle, Super+Enter to
+open a terminal, and Super+Q to ask the focused window to close. When the host
+uses Super, start Rift with `RIFT_MOD=alt`. No host settings need to change.
 
-The first milestone is a panel that lists two terminal windows and lets you switch focus by clicking. This repository has no implementation yet.
+[Build and run](docs/nested-smoke.md) · [Keyboard and focus](docs/seat.md) ·
+[Pointer behavior](docs/pointer.md) · [XDG lifecycle](docs/xdg-lifecycle.md)

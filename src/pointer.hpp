@@ -1,8 +1,10 @@
 #pragma once
 #include <memory>
+#include <functional>
 
 struct wl_display;
 struct wlr_seat;
+struct wlr_surface;
 struct rift_output;
 namespace rift {
 class Pointer {
@@ -11,7 +13,8 @@ class Pointer {
 public:
     Pointer();
     ~Pointer();
-    bool start(wl_display*, wlr_seat*, rift_output*);
+    bool start(wl_display*, wlr_seat*, rift_output*,
+               std::function<void()> before_press, std::function<void(wlr_surface*)> on_click);
     void stop();
     void refresh();
 };

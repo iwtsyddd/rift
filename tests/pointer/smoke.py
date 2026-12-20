@@ -4,8 +4,9 @@ Keep the printed private /tmp directory for screenshot and event-log inspection.
 """
 import os, subprocess as sp, time, tempfile, pathlib, re, json, sys, stat
 from PIL import Image
-if len(sys.argv) != 2:
-    raise SystemExit('usage: smoke.py /path/to/rift/build-directory')
+seat_test = sys.argv[2:] == ['--seat']
+if len(sys.argv) != 2 and not seat_test:
+    raise SystemExit('usage: smoke.py /path/to/rift/build-directory [--seat]')
 if not __debug__:
     raise RuntimeError('run without -O: assertions are acceptance checks')
 D = pathlib.Path(sys.argv[1]).resolve()
@@ -64,6 +65,16 @@ try:
         assert (tmp / 'hypr' / sig / '.socket.sock').is_socket() and pe['XDG_RUNTIME_DIR'] == str(tmp)
         return sp.check_output(['hyprctl', '-i', sig, *args], env=pe, text=True, timeout=4).strip()
 
+    if seat_test:
+        # Keep accidental physical input out of the acceptance run. Configure
+        # only this disposable nested instance, *before* adding virtual devices.
+        for item in json.loads(ctl('-j', 'devices'))['mice']:
+            name = item['name']
+            assert re.fullmatch(r'[a-zA-Z0-9._:-]+', name), name
+            result = ctl('eval', 'hl.device({name=' + json.dumps(name) + ', enabled=false})')
+            assert result == 'ok', result
+            print('disabled forwarded pointer inside private parent:', name, flush=True)
+
     def wrapper():
         a = json.loads(ctl('-j', 'clients'))
         assert len(a) <= 1
@@ -75,7 +86,24 @@ try:
         target = tmp / (tag + '.png')
         sp.run(['grim', str(target)], env=pe, check=True, timeout=5)
         return target
-    rift = proc([D / 'rift'], dict(pe), 'rift')
+    rift_env = dict(pe)
+    if seat_test:
+        # Kitty reads only our temporary configuration. The hotkey still spawns
+        # the real default binary; its test shell records exactly which socket.
+        conf = home / 'cfg' / 'kitty'
+        conf.mkdir(parents=True)
+        recorder = tmp / 'recorder.py'
+        recorder.write_text("import os,sys,pathlib\n"
+            "p=pathlib.Path(os.environ['XDG_RUNTIME_DIR'])/(sys.argv[1]+'.record')\n"
+            "def note(s):\n with p.open('a') as f: print(s,file=f)\n"
+            "note('socket='+os.environ['WAYLAND_DISPLAY'])\n"
+            "for line in sys.stdin: note(line.rstrip('\\n'))\n")
+        (conf / 'kitty.conf').write_text(f'linux_display_server wayland\nconfirm_os_window_close 0\n'
+            f'shell /usr/bin/python3 {recorder} spawned\n')
+        rift_env.pop('RIFT_TERMINAL', None)
+        rift_env['RIFT_MOD'] = os.environ.get('RIFT_TEST_MOD', 'super')
+        rift_env['LIBGL_ALWAYS_SOFTWARE'] = '1'
+    rift = proc([D / 'rift'], rift_env, 'rift')
     wait(lambda: 'WAYLAND_DISPLAY=' in read('rift.out'))
     child = tmp / read('rift.out').strip().split('=')[1]
     assert child.parent == tmp and child.name == f'rift-{rift.pid}' and child.is_socket() and (not child.samefile(parent))
@@ -265,6 +293,9 @@ try:
     feed(C, 'quit')
     assert C.wait(3) == 0
     assert 'NO_CONSTRAINTS' in last('C')
+    if seat_test:
+        from seat_checks import check_seat
+        check_seat(locals())
     sock.close()
     print('drag across clients + 2 buttons + popup + subsurface + unmap/destroy + outer leave PASS', flush=True)
     msg = ctl('eval', 'hl.dispatch(hl.dsp.window.close())')
