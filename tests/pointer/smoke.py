@@ -119,6 +119,25 @@ try:
         rift_env.pop('RIFT_TERMINAL', None)
         rift_env['RIFT_MOD'] = os.environ.get('RIFT_TEST_MOD', 'super')
         rift_env['LIBGL_ALWAYS_SOFTWARE'] = '1'
+    if seat_test:
+        # Seed the disposable, owner-only XDG catalog before Rift snapshots it.
+        appdir = pathlib.Path(rift_env['XDG_DATA_HOME']) / 'applications'
+        appdir.mkdir(parents=True)
+        rift_env['XDG_DATA_DIRS'] = str(tmp / 'empty-app-catalog')
+        def entry(id, label, keyword, output, extra=''):
+            target = appdir / (id + '.desktop')
+            target.write_text('[Desktop Entry]\nType=Application\nName='+label+'\nKeywords='+keyword+';\n'
+                'Exec=kitty --config NONE -o linux_display_server=wayland -o confirm_os_window_close=0 '
+                '/usr/bin/python3 '+str(recorder)+' '+output+'\n'+extra,encoding='utf-8')
+            return target
+        entry('rift-qa-other','Rift QA A-Other','aside','must-not-start')
+        entry('rift-qa-alpha','Rift QA Alpha','фикстура;covered','app-alpha')
+        entry('rift-qa-beta','Rift QA Beta','фикстура;covered','app-beta')
+        entry('rift-qa-hidden','Rift QA A-Disabled','фикстура','must-not-start','NoDisplay=true\n')
+        entry('rift-qa-dbus','Rift QA A-Dbus','фикстура','must-not-start','DBusActivatable=true\n')
+        entry('rift-qa-untrusted','Rift QA A-Untrusted','фикстура','must-not-start').chmod(0o666)
+        keysfile = themefile.with_name('keys.conf')
+        keysfile.write_text('launcher = Mod+j\n')  # Collision: startup falls back.
     rift = proc([D / 'rift'], rift_env, 'rift')
     wait(lambda: 'WAYLAND_DISPLAY=' in read('rift.out'))
     child = tmp / read('rift.out').strip().split('=')[1]

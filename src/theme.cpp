@@ -1,15 +1,9 @@
 #include "theme.hpp"
+#include "config_file.hpp"
 #include <lua.hpp>
-#include <array>
-#include <cerrno>
 #include <charconv>
 #include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
-#include <limits>
 #include <memory>
-#include <sys/stat.h>
-#include <unistd.h>
 
 namespace rift::eidos {
 namespace {
@@ -101,31 +95,11 @@ bool parse_theme(std::string_view src, Style& out, std::string& error) {
     return true;
 }
 bool load_theme(const std::string& path, Style& out, std::string& error) {
-    if (path.empty() || path.front()!='/') { error="theme path must be absolute"; return false; }
-    // O_NONBLOCK prevents waiting on a FIFO before we can reject non-regular files.
-    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) { error = std::strerror(errno); return false; }
-    struct stat st{};
-    if (fstat(fd,&st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
-        (st.st_mode & (S_IWGRP|S_IWOTH)) || st.st_size > static_cast<off_t>(byte_limit)) {
-        close(fd); error="expected a small regular file owned by you and not writable by others"; return false;
-    }
-    std::array<char,byte_limit+1> buf;
-    size_t n = 0;
-    while (n < buf.size()) {
-        auto got = read(fd,buf.data()+n,buf.size()-n);
-        if (got < 0 && errno == EINTR) continue;
-        if (got < 0) { error = std::strerror(errno); close(fd); return false; }
-        if (!got) break;
-        n += static_cast<size_t>(got);
-    }
-    close(fd);
-    return parse_theme({buf.data(),n},out,error);
+    auto text = read_config(path, error);
+    return text && parse_theme(*text, out, error);
 }
 std::string theme_path() {
     if (auto* p = std::getenv("RIFT_THEME"); p && *p) return p;
-    if (auto* p = std::getenv("XDG_CONFIG_HOME"); p && *p=='/') return std::string(p)+"/rift/theme.lua";
-    if (auto* p = std::getenv("HOME"); p && *p=='/') return std::string(p)+"/.config/rift/theme.lua";
-    return {};
+    return config_path("theme.lua");
 }
 }

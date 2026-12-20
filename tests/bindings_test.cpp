@@ -1,0 +1,16 @@
+#include "bindings.hpp"
+#include <iostream>
+using namespace rift;
+int main() {
+    Bindings b;
+    std::string err;
+    if (b.find(XKB_KEY_space) != Action::launcher || b.find(XKB_KEY_r) != Action::reload || b.alt) return 1;
+    if (!parse_bindings("# sample\n modifier = alt\nlauncher = Mod+F8\r\nnext=Mod+k\nprevious=Mod+j",b,err) ||
+        !b.alt || b.find(XKB_KEY_F8)!=Action::launcher || b.find(XKB_KEY_k)!=Action::next || b.find(XKB_KEY_space)) return 1;
+    const auto old = b.keys;
+    for (auto bad : {"launcher=Mod+j","launcher=Ctrl+Space","launcher=Mod+Shift_L","launcher=Mod+garbage",
+                    "shell=Mod+m","launcher=Mod+F8;whoami","launcher=Mod+F8\nlauncher=Mod+F9",
+                    "modifier=super\nmodifier=alt","modifier=shift","launcher=","reload=Mod+r+Shift"})
+        if (parse_bindings(bad,b,err) || b.keys!=old || !b.alt || err.empty()) { std::cerr << bad; return 1; }
+    if (!parse_bindings("",b,err) || b.alt || b.find(XKB_KEY_space)!=Action::launcher) return 1;
+}

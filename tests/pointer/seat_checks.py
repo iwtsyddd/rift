@@ -95,6 +95,14 @@ def check_seat(ctx):
         assert not re.search(rf'KEY (36|37|{mod}) ', text), (n, text)
         assert not re.search(r'KENTER root [0-9]', text), (n, text)
         assert not re.search(rf'^MOD {mask} ', text, re.M), (n, text)
+    # Verify raw nested Wayland events independently of a terminal's input handling.
+    starts = {n:len(logs(n)) for n in 'DEF'}
+    chord(57); move(dx+40,dy+40); click(1); click(0)
+    key(32); key(14); key(1)
+    for n,start in starts.items():
+        events = logs(n)[start:]
+        assert not re.search(r'^(BTN|KEY) ',events,re.M), events
+    check_key('E'); move(ex+20,ey+17)
     # A non-binding chord must *not* be swallowed by the WM.
     chord(44)
     assert f'KEY {mod} 1' in logs('E') and f'KEY {mod} 0' in logs('E')
@@ -129,7 +137,7 @@ def check_seat(ctx):
 
     a = term('term-a', '39445c'); wait(lambda: read('term-a.record'))
     b = term('term-b', '394c44'); wait(lambda: read('term-b.record'))
-    def record(name): return read(name+'.record').splitlines()[1:]
+    def record(name): return [line.strip() for line in read(name+'.record').splitlines()[1:]]
     def lines(name, expected): wait(lambda: record(name) == expected)
     def term_rects(tag):
         pic = snap(tag)
@@ -176,20 +184,64 @@ def check_seat(ctx):
     chord(19); strip('eidos-top-again', 2)
     assert term_rects('eidos-restored-geometry') == tr
     print('same process and focused kitty: top 28 -> bottom 36 -> rejected syntax/loop/memory -> top 28 PASS',flush=True)
+    # Launcher blocks even clicks outside its box and restores the same client.
+    from PIL import ImageChops
+    def panel_region(tag):
+        p = Image.open(snap(tag)).convert('RGB')
+        return p.crop((x+w//2-200,y+h//2-60,x+w//2+200,y+h//2+60))
+    baseline = panel_region('before-launcher')
+    def visual(tag, visible=True):
+        return wait(lambda: bool(ImageChops.difference(baseline,panel_region(tag)).getbbox()) == visible)
+    assert 'key bindings unchanged: two commands use the same shortcut' in read('rift.err')
+    chord(57); visual('launcher-default')
+    move(tr[0][0]+40,tr[0][1]+40); click(1); click(0)
+    key(32); key(14); key(1); visual('launcher-escaped',False)
+    type_line(22); lines('term-b',['b','t','y','u'])
+    assert record('term-a') == []
+    # Reload the binding without tearing down the display or changing focus.
+    keys = ctx['keysfile']
+    keys.write_text('launcher = Mod+F8\n')
+    chord(19)
+    type_line(23); lines('term-b',['b','t','y','u','i'])
+    chord(66); visual('launcher-f8')
+    empty_query = panel_region('launcher-empty-query')
+    # Type 'co' to filter out the unrelated first result.
+    key(46); key(24)
+    after = panel_region('launcher-filter')
+    assert ImageChops.difference(empty_query,after).getbbox()
+    # Press Down selects Beta; it is the ONLY authorized application launch.
+    key(108); key(28)
+    wait(lambda: read('app-beta.record').splitlines()[:1] == ['socket='+ctx['child'].name])
+    strip('eidos-three-after-app',3)
+    assert not read('app-alpha.record') and not read('must-not-start.record')
+    chord(16)
+    strip('eidos-two-after-app',2)
+    type_line(24); lines('term-a',['o'])
+    # Invalid reload retains F8. A new desktop file is not in this session's catalog.
+    keys.write_text('launcher = Mod+r\n')
+    off=len(read('rift.err')); chord(19)
+    wait(lambda:'key bindings unchanged:' in read('rift.err')[off:])
+    (ctx['appdir']/'rift-qa-new.desktop').write_text('[Desktop Entry]\nType=Application\nName=ZZZNew\n'
+        'Exec=kitty --config NONE -o linux_display_server=wayland /usr/bin/python3 '+str(ctx['recorder'])+' must-not-start\n')
+    chord(66); visual('launcher-f8-kept')
+    key(44);key(44);key(44);key(28)
+    assert not read('must-not-start.record')
+    key(1); visual('launcher-final-escape',False)
+    print('launcher: private Wayland app, typeahead, no pointer/key leakage, validated reload PASS',flush=True)
     move(tr[0][0]+40, tr[0][1]+40); click(1); click(0)
-    type_line(30); lines('term-a', ['a']); assert record('term-b') == ['b','t','y']
-    chord(36); type_line(46); lines('term-b', ['b','t','y','c'])
-    chord(37); type_line(32); lines('term-a', ['a','d'])
+    type_line(30); lines('term-a', ['o','a']); assert record('term-b') == ['b','t','y','u','i']
+    chord(36); type_line(46); lines('term-b', ['b','t','y','u','i','c'])
+    chord(37); type_line(32); lines('term-a', ['o','a','d'])
     assert term_rects('kitty-static') == tr
     chord(28)
     child = ctx['child']
     wait(lambda: read('spawned.record').splitlines()[:1] == ['socket='+child.name])
     type_line(31); lines('spawned', ['s'])
-    assert record('term-a') == ['a','d'] and record('term-b') == ['b','t','y','c']
+    assert record('term-a') == ['o','a','d'] and record('term-b') == ['b','t','y','u','i','c']
     chord(16)
     time.sleep(.25)
-    type_line(18); lines('term-a', ['a','d','e'])
-    chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','t','y','c','f'])
+    type_line(18); lines('term-a', ['o','a','d','e'])
+    chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','t','y','u','i','c','f'])
     chord(16); assert b.wait(4) == 0 and rift.poll() is None
     req(8, 3)
-    print('real kitty A=[a,d,e], B=[b,t,y,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)
+    print('real kitty A=[o,a,d,e], B=[b,t,y,u,i,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)

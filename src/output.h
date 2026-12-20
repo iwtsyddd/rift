@@ -18,8 +18,9 @@ struct rift_output {
     struct wlr_output_layout *layout;
     struct wlr_output *output;
     struct wlr_scene_output *viewport;
-    struct wlr_texture *panel;
+    struct wlr_texture *panel, *overlay;
     int panel_y, panel_w, panel_h;
+    int overlay_x, overlay_y, overlay_w, overlay_h;
     struct wl_signal *input, *frame, *request_state, *destroy, *backend_destroy;
 };
 bool rift_output_init(struct rift_output *, struct wl_display *);
@@ -51,6 +52,7 @@ struct wlr_surface *rift_surface_at(struct rift_output *, double x, double y);
 // subsurface offsets and the xdg window-geometry origin, not clipped pixels.
 bool rift_surface_origin(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
+bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 bool rift_output_frame(struct rift_output *);
 void rift_output_finish(struct rift_output *);
 #ifdef __cplusplus

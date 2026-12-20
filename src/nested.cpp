@@ -3,6 +3,9 @@
 #include "nested.hpp"
 #include "layout.hpp"
 #include "theme.hpp"
+#include "launcher.hpp"
+#include "bindings.hpp"
+#include "config_file.hpp"
 #include "output.h"
 extern "C" {
 #include <wlr/types/wlr_data_device.h>
@@ -91,7 +94,7 @@ struct Decoration {
     }
 };
 
-enum class Action { next, previous, terminal, close, reload };
+using rift::Action;
 
 struct Session {
     explicit Session(wl_display* d) : display(d) {}
@@ -139,6 +142,9 @@ struct Session {
     std::string socket_name;
     wl_event_source* child_signal{};
     std::vector<pid_t> children;
+    rift::Bindings bindings;
+    rift::eidos::Launcher launcher;
+    bool launch_failed = false;
     uint32_t binding_mod = WLR_MODIFIER_LOGO;
     std::set<uint32_t> consumed;
     // Delay the binding modifier until we know whether this is a WM shortcut.
@@ -147,6 +153,83 @@ struct Session {
     bool modifier_used{}, pass_modifier{};
     bool ok = true;
 
+    void load_bindings(bool startup) {
+        rift::Bindings next;
+        std::string error;
+        auto text = rift::read_config(rift::config_path("keys.conf"), error);
+        if (text ? !rift::parse_bindings(*text,next,error) : error != std::strerror(ENOENT)) {
+            std::fprintf(stderr,"rift: key bindings unchanged: %s\n",error.c_str());
+            return;
+        }
+        bindings = next;
+        // Switching the base modifier while it is held would leak an
+        // unmatched press/release to the client. Apply it only on startup.
+        if (startup) binding_mod = next.alt ? WLR_MODIFIER_ALT : WLR_MODIFIER_LOGO;
+    }
+    bool paint_launcher() {
+        int w{}, h{};
+        rift_output_size(&graphics, &w, &h);
+        const int body_h = h-reserve.height;
+        if (w < 180 || body_h < 110) return false;
+        int lw = std::min(w-16,rift::eidos::launcher_width);
+        int lh = std::min(body_h-8,rift::eidos::launcher_height);
+        const int y = (body_h-lh)/2 + (reserve.edge == rift::PanelEdge::Top ? reserve.height : 0);
+        try {
+            auto pixels = rift::eidos::render_launcher(lw,lh,style,launcher.query,launcher.names(),
+                                                       launcher.selected,launch_failed);
+            return rift_output_overlay(&graphics,pixels.argb.data(),lw,lh,(w-lw)/2,y);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr,"rift: Eidos launcher: %s\n",e.what());
+            return false;
+        }
+    }
+    void open_launcher() {
+        if (seat->pointer_state.button_count || wlr_seat_pointer_has_grab(seat)) return;
+        launcher.reset();
+        launch_failed = false;
+        if (!paint_launcher()) return;
+        launcher.visible = true;
+        // Held keys must not be re-sent to the client upon re-entry.
+        for (auto k : std::span(kb->keycodes,kb->num_keycodes))
+            if (!pending_mod.contains(k)) consumed.insert(k);
+        focus();
+        pointer.refresh();
+    }
+    void close_launcher() {
+        if (!launcher.visible) return;
+        launcher.visible = false;
+        if (graphics.output) rift_output_overlay(&graphics,nullptr,0,0,0,0);
+        focus();
+        pointer.refresh();
+    }
+    void launcher_key(xkb_keysym_t sym, uint32_t code) {
+        launch_failed = false;
+        switch (sym) {
+        case XKB_KEY_Escape: close_launcher(); return;
+        case XKB_KEY_Return: case XKB_KEY_KP_Enter: {
+            std::string error;
+            if (launcher.launch(socket_name,error)) { close_launcher(); return; }
+            if (!error.empty()) {
+                std::fprintf(stderr,"rift: launcher: %s\n",error.c_str());
+                launch_failed = true;
+            }
+            break;
+        }
+        case XKB_KEY_Up: launcher.step(-1); break;
+        case XKB_KEY_Down: launcher.step(1); break;
+        case XKB_KEY_BackSpace: launcher.backspace(); break;
+        default: {
+            const auto mod = wlr_keyboard_get_modifiers(kb);
+            if (mod & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)) return;
+            char text[16];
+            auto n = xkb_state_key_get_utf8(kb->xkb_state,code+8,text,sizeof text);
+            if (n <= 0 || static_cast<std::size_t>(n) >= sizeof text) return;
+            launcher.append({text,static_cast<std::size_t>(n)});
+            break;
+        }
+        }
+        if (!paint_launcher()) close_launcher();
+    }
     void reload_theme(bool startup = false) {
         auto path = rift::eidos::theme_path();
         rift::eidos::Style next;
@@ -230,7 +313,9 @@ struct Session {
     void perform(Action cmd) {
         switch (cmd) {
         case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
-        case Action::reload: reload_theme(); break;
+        case Action::reload: load_bindings(false); reload_theme(); break;
+        case Action::launcher: open_launcher(); break;
+        case Action::count: break;
         case Action::terminal: spawn_terminal(); break;
         case Action::close: if (active && active->mapped) wlr_xdg_toplevel_send_close(active->top); break;
         }
@@ -238,14 +323,7 @@ struct Session {
     std::optional<Action> binding(xkb_keysym_t sym) const {
         if ((wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)) != binding_mod)
             return {};
-        switch (xkb_keysym_to_lower(sym)) {
-        case XKB_KEY_r: return Action::reload;
-        case XKB_KEY_j: return Action::next;
-        case XKB_KEY_k: return Action::previous;
-        case XKB_KEY_Return: return Action::terminal;
-        case XKB_KEY_q: return Action::close;
-        default: return {};
-        }
+        return bindings.find(sym);
     }
     wlr_keyboard_modifiers visible_mods() const {
         auto m = kb->modifiers;
@@ -276,7 +354,7 @@ struct Session {
         wl_display_terminate(display);
     }
     void focus() {
-        auto* surface = active && active->mapped && active->tile ? active->top->base->surface : nullptr;
+        auto* surface = !launcher.visible && active && active->mapped && active->tile ? active->top->base->surface : nullptr;
         if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
         else if (kb && seat->keyboard_state.focused_surface != surface) {
             std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};
@@ -295,6 +373,11 @@ struct Session {
             return; // Includes repeat and release even if the modifier was released first.
         }
         const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
+        if (launcher.visible) {
+            if (released) pending_mod.erase(code);
+            else { consumed.insert(code); launcher_key(sym,code); }
+            return;
+        }
         const bool mod_key = binding_mod == WLR_MODIFIER_ALT
             ? sym == XKB_KEY_Alt_L || sym == XKB_KEY_Alt_R
             : sym == XKB_KEY_Super_L || sym == XKB_KEY_Super_R;
@@ -325,12 +408,13 @@ struct Session {
             pass_modifier = false;
         }
         auto m = visible_mods();
-        wlr_seat_keyboard_notify_modifiers(seat, &m);
+        if (!launcher.visible) wlr_seat_keyboard_notify_modifiers(seat, &m);
     }
     void on_keyboard_gone(void*) {
         keyboard_gone.reset(); key.reset(); mods.reset();
         kb = nullptr;
         consumed.clear(); pending_mod.clear(); modifier_used = pass_modifier = false;
+        close_launcher();
         wlr_seat_set_keyboard(seat, nullptr);
         wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
     }
@@ -414,6 +498,7 @@ struct Session {
     void on_resize(void* p) {
         if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
         arrange();
+        if (launcher.visible && !paint_launcher()) close_launcher();
         focus();
     }
     void on_output_gone(void*) {
@@ -428,12 +513,15 @@ struct Session {
     }
     bool run(std::string_view socket) {
         socket_name = socket;
+        load_bindings(true);
         if (const char* mod = std::getenv("RIFT_MOD")) {
             if (std::string_view(mod) == "alt") binding_mod = WLR_MODIFIER_ALT;
-            else if (std::string_view(mod) != "super") { std::fputs("rift: RIFT_MOD must be super or alt\n", stderr); return false; }
+            else if (std::string_view(mod) == "super") binding_mod = WLR_MODIFIER_LOGO;
+            else { std::fputs("rift: RIFT_MOD must be super or alt\n", stderr); return false; }
         }
         child_signal = wl_event_loop_add_signal(wl_display_get_event_loop(display), SIGCHLD, reap, this);
         if (!child_signal) return false;
+        launcher.snapshot();
         if (!rift_output_init(&graphics, display)) return false;
         backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
         auto* shell = wlr_xdg_shell_create(display, 3);
@@ -512,7 +600,7 @@ void Window::on_commit(void*) {
 }
 void Window::on_map(void*) {
     mapped = true;
-    if (!session.active || (!session.seat->pointer_state.button_count && !wlr_seat_keyboard_has_grab(session.seat)))
+    if (!session.active || (!session.launcher.visible && !session.seat->pointer_state.button_count && !wlr_seat_keyboard_has_grab(session.seat)))
         session.active = this; // A new map must not steal an in-progress client gesture.
     session.arrange();
     session.focus();

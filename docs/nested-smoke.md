@@ -27,7 +27,7 @@ module and version requested by CMake; common checks are:
 
 ```bash
 command -v cmake c++ ninja pkg-config wayland-scanner
-pkg-config --modversion wayland-client wayland-server wayland-protocols xkbcommon pangocairo
+pkg-config --modversion wayland-client wayland-server wayland-protocols xkbcommon pangocairo gio-unix-2.0
 pkg-config --modversion lua5.5 || pkg-config --modversion lua5.4
 pkg-config --list-all | grep -E '^wlroots([[:space:]]|-)'
 pkg-config --print-errors --modversion wlroots-0.20

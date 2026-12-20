@@ -32,6 +32,29 @@ instructions. These in-process limits are not isolation for untrusted code.
 The panel needs PangoCairo and a Lua 5.4/5.5 development package. Lua 5.5.1
 was exercised locally; 5.4 has not been runtime-tested here.
 
+### App search and shortcuts
+
+Press **Mod+Space** inside Rift to open the Eidos app launcher. Type a
+name or keyword, use **↑/↓** to select, **Enter** to launch, or **Esc** to
+return to the same window. Underlying clients receive no clicks or typed
+search input while the launcher is open. Mod is Super by default or Alt
+when launched with `RIFT_MOD=alt`. If your host takes the shortcut, assign
+another key (for example `launcher = Mod+F8`).
+
+Copy [keys.conf](config/keys.conf) to `$XDG_CONFIG_HOME/rift/keys.conf`
+(or `~/.config/rift/keys.conf`). Bindings use `Mod+<XKB key name>` and
+the named built-in actions only; unlisted actions keep their defaults.
+Press the current **Mod+R** (or your configured reload shortcut) to reload
+bindings and the Lua theme. A conflicting or malformed file leaves
+bindings unchanged. Changing the base modifier itself requires restarting
+Rift; the `RIFT_MOD` environment variable takes priority.
+
+The launcher uses GIO (`gio-unix-2.0`) and takes a snapshot of installed
+XDG application entries at startup. Restart Rift to pick up newly installed
+apps. Hidden entries, untrusted or linked desktop files, and entries that
+require D-Bus activation or a terminal chooser are skipped. Launched apps
+receive Rift's Wayland socket, not the host's; X11-only apps are not supported.
+
 Tiles leave 4 logical pixels around the work area and 10 between neighbors.
 Their 16 px rounded clip applies to toplevel content and its subsurfaces, not
 popups. Clicks in the cut corners or gaps do not hit the tile. On a tight
