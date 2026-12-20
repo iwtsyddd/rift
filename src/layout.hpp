@@ -30,6 +30,8 @@ struct PanelReserve {
     std::int32_t height{};
 };
 
+[[nodiscard]] Rect work_area(Size output, PanelReserve panel);
+
 struct WindowSpec {
     WindowId id;
     std::int32_t min_width{};

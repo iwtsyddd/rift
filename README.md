@@ -74,6 +74,13 @@ another key (for example `launcher = Mod+F8`).
 Copy [keys.conf](config/keys.conf) to `$XDG_CONFIG_HOME/rift/keys.conf`
 (or `~/.config/rift/keys.conf`). Bindings use `Mod+<XKB key name>` and
 the named built-in actions only; unlisted actions keep their defaults.
+Run `rift --list-bindings` to print the bindings a new Rift process will load
+(no Wayland session needed). Each action accepts up to eight comma-separated
+alternatives, e.g. `next = Mod+j, Mod+Right`, or `none` to disable it.
+By default **Mod+Q** requests close, **Mod+M** maximizes with the panel visible,
+and **Mod+F** covers the whole output. [Seat and window modes](docs/seat.md)
+lists the full defaults. Inside search the fixed editing controls are text,
+Backspace, ↑/↓, Enter (including keypad Enter), and Esc.
 Press the current **Mod+R** (or your configured reload shortcut) to reload
 bindings and the Lua theme. A conflicting or malformed file leaves
 bindings unchanged. Changing the base modifier itself requires restarting

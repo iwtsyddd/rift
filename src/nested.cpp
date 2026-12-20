@@ -5,7 +5,6 @@
 #include "theme.hpp"
 #include "launcher.hpp"
 #include "bindings.hpp"
-#include "config_file.hpp"
 #include "output.h"
 extern "C" {
 #include <wlr/types/wlr_data_device.h>
@@ -64,12 +63,10 @@ struct Window {
         : session(session), id(id), top(top), spec{id} {}
     void on_title(void*) { title = top->title ? top->title : ""; }
     void on_app_id(void*) { app_id = top->app_id ? top->app_id : ""; }
-    void on_state_request(void*) {
-        // Maximization is not implemented, but XDG requires a reply.
-        if (top->base->initialized) wlr_xdg_surface_schedule_configure(top->base);
-    }
+    void request_mode(bool fullscreen);
+    void on_maximize(void*) { request_mode(false); }
     void configure_preview();
-    void on_fullscreen(void*);
+    void on_fullscreen(void*) { request_mode(true); }
     void attach();
     void place();
     void on_commit(void*);
@@ -127,7 +124,11 @@ struct Session {
     std::list<Decoration> decorations;
     rift::WindowId next_id = 1;
     Window* active{};
-    Window* fullscreen_owner{}; // Mapped, active, and the only visible window when set.
+    // Modes always belong to active. Fullscreen temporarily covers its maximize state.
+    struct Modes {
+        bool maximized{}, fullscreen{};
+        bool exclusive() const { return maximized || fullscreen; }
+    } mode;
     bool focus_available() const {
         return !launcher.visible && !seat->pointer_state.button_count &&
                !wlr_seat_keyboard_has_grab(seat) && !wlr_seat_pointer_has_grab(seat);
@@ -143,7 +144,7 @@ struct Session {
         const auto count = static_cast<std::size_t>(std::ranges::count(windows, true, &Window::mapped));
         int ph = std::min(h, candidate.height);
         const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
-        if (fullscreen_owner || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
+        if (mode.fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
             if (graphics.panel) rift_output_panel(&graphics, nullptr, 0, 0, 0);
             reserve = {}; style = candidate;
             return true;
@@ -180,8 +181,7 @@ struct Session {
     void load_bindings(bool startup) {
         rift::Bindings next;
         std::string error;
-        auto text = rift::read_config(rift::config_path("keys.conf"), error);
-        if (text ? !rift::parse_bindings(*text,next,error) : error != std::strerror(ENOENT)) {
+        if (!rift::load_bindings_file(next, error)) {
             std::fprintf(stderr,"rift: key bindings unchanged: %s\n",error.c_str());
             return;
         }
@@ -334,8 +334,8 @@ struct Session {
     }
     void select(Window* win) {
         if (!win || !win->mapped || active == win) return;
-        if (fullscreen_owner && !focus_available()) return;
-        fullscreen_owner = nullptr; // An explicit switch to a different window leaves fullscreen.
+        if (mode.exclusive() && !focus_available()) return;
+        mode = {}; // Explicitly selecting a different window leaves both modes.
         active = win;
         arrange(); // Only alters geometry when the minimum-size fallback requires it.
         focus();
@@ -359,9 +359,13 @@ struct Session {
         case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
         case Action::reload: load_bindings(false); reload_theme(); break;
         case Action::launcher: open_launcher(); break;
-        case Action::fullscreen:
+        case Action::toggle_maximize: case Action::fullscreen:
             if (active && focus_available()) {
-                fullscreen_owner = fullscreen_owner ? nullptr : active;
+                if (cmd == Action::fullscreen) mode.fullscreen = !mode.fullscreen;
+                else {
+                    mode.maximized = mode.fullscreen || !mode.maximized;
+                    mode.fullscreen = false;
+                }
                 arrange();
                 pointer.refresh();
             }
@@ -502,7 +506,7 @@ struct Session {
     }
     // A first configure can offer a tile, but cannot take space/focus from a
     // real client until the newcomer commits content and maps.
-    std::vector<rift::Placement> placements(Window* preview = nullptr, bool preview_fullscreen = false) {
+    std::vector<rift::Placement> placements(Window* preview, Modes view) {
         int width = 0, height = 0;
         if (graphics.output) rift_output_size(&graphics, &width, &height);
         std::vector<rift::WindowSpec> specs;
@@ -510,43 +514,46 @@ struct Session {
             if (win.mapped || &win == preview) specs.push_back(win.spec);
         // Preview an ordinary tile for a not-yet-mapped client; it must
         // never hide the panel or the current owner just by asking for a size.
-        const Window* full = preview
-            ? (preview_fullscreen ? preview : nullptr)
-            : fullscreen_owner;
-        if (full) {
+        const Window* selected = preview ? preview : active;
+        if (view.exclusive() && selected) {
+            const auto area = rift::work_area({width,height}, view.fullscreen ? rift::PanelReserve{} : reserve);
             std::vector<rift::Placement> result;
             for (const auto& spec : specs)
-                result.push_back({spec.id, spec.id == full->id && width > 0 && height > 0
-                    ? std::optional{rift::Rect{0,0,width,height}} : std::nullopt});
+                result.push_back({spec.id, spec.id == selected->id && area.width > 0 && area.height > 0
+                    ? std::optional{area} : std::nullopt});
             return result;
         }
-        const auto* selected = preview ? preview : active;
         return rift::tile_layout({width, height}, reserve, specs,
                     selected ? std::optional{selected->id} : std::nullopt);
     }
     void arrange(bool animate_layout = false) {
         if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
-        auto layout = placements();
+        auto layout = placements(nullptr, mode);
         auto it = layout.begin();
         const auto now = Window::Clock::now();
         for (auto& win : windows) {
             if (!win.mapped) continue;
             const auto next = (it++)->rect;
-            const bool full = fullscreen_owner == &win;
+            const bool full = active == &win && mode.fullscreen;
+            const bool max = active == &win && mode.maximized && !full;
+            if (win.top->scheduled.maximized != max)
+                wlr_xdg_toplevel_set_maximized(win.top, max);
             if (win.top->scheduled.fullscreen != full)
                 wlr_xdg_toplevel_set_fullscreen(win.top, full);
-            if (full) {
+            if (full || max) {
+                const bool animating = win.opening || win.retiling;
                 win.opening.reset();
                 win.retiling.reset();
+                if (animating && next == win.tile) win.animate(now);
             }
             if (next != win.tile) {
-                win.retile(next, now, animate_layout && !full);
+                win.retile(next, now, animate_layout && !full && !max);
                 if (next && (next->width != win.top->scheduled.width ||
                              next->height != win.top->scheduled.height))
                     wlr_xdg_toplevel_set_size(win.top, next->width, next->height);
             }
             const bool activated = active == &win;
-            rift_window_style(&win.scene, full, style.border_width, activated ? style.border_active : style.border_inactive);
+            rift_window_style(&win.scene, full || max, style.border_width, activated ? style.border_active : style.border_inactive);
             if (win.top->scheduled.activated != activated)
                 wlr_xdg_toplevel_set_activated(win.top, activated);
         }
@@ -654,7 +661,7 @@ void Window::attach() {
     commit.connect<&Window::on_commit>(&xdg->surface->events.commit, this);
     set_title.connect<&Window::on_title>(&top->events.set_title, this);
     set_app_id.connect<&Window::on_app_id>(&top->events.set_app_id, this);
-    maximize.connect<&Window::on_state_request>(&top->events.request_maximize, this);
+    maximize.connect<&Window::on_maximize>(&top->events.request_maximize, this);
     fullscreen.connect<&Window::on_fullscreen>(&top->events.request_fullscreen, this);
     on_title(nullptr);
     on_app_id(nullptr);
@@ -712,12 +719,12 @@ void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool 
 void Window::place() {
     const auto target = tile.value_or(rift::Rect{});
     const auto& geo = top->base->geometry;
-    if (tile && session.fullscreen_owner == this && geo.width > 0 && geo.height > 0) {
+    if (tile && session.mode.exclusive() && session.active == this && geo.width > 0 && geo.height > 0) {
         // XDG allows a fixed-size client not to fill the output. Center the
         // real content on black, without stretching or forwarding clicks
         // in the letterbox. The same geometry drives popup origins and hits.
         const int w = std::min(target.width, geo.width), h = std::min(target.height, geo.height);
-        const int x = (target.width-w)/2, y = (target.height-h)/2;
+        const int x = target.x + (target.width-w)/2, y = target.y + (target.height-h)/2;
         rift_window_place(&scene, top->base, true, x, y, w, h, x, y, w, h);
         return;
     }
@@ -729,23 +736,25 @@ void Window::place() {
                       r.x, r.y, r.width, r.height);
 }
 void Window::configure_preview() {
-    const bool full = top->requested.fullscreen && !session.fullscreen_owner && session.focus_available();
+    const bool allowed = !session.mode.exclusive() && session.focus_available();
+    const bool full = allowed && top->requested.fullscreen;
+    const bool max = allowed && top->requested.maximized && !full;
+    wlr_xdg_toplevel_set_maximized(top, max);
     wlr_xdg_toplevel_set_fullscreen(top, full);
-    for (const auto& p : session.placements(this, full)) {
+    for (const auto& p : session.placements(this, {.maximized=max, .fullscreen=full})) {
         if (p.id == id) wlr_xdg_toplevel_set_size(top, p.rect ? p.rect->width : 0, p.rect ? p.rect->height : 0);
     }
 }
-void Window::on_fullscreen(void*) {
+void Window::request_mode(bool fullscreen) {
     if (!top->base->initialized) return; // handled on initial_commit
     if (!mapped) configure_preview();
     else {
-        const bool full = top->requested.fullscreen;
-        if (full && !session.fullscreen_owner && session.active == this && session.focus_available())
-            session.fullscreen_owner = this;
-        else if (!full && session.fullscreen_owner == this)
-            session.fullscreen_owner = nullptr;
-        session.arrange();
-        session.pointer.refresh();
+        const bool requested = fullscreen ? top->requested.fullscreen : top->requested.maximized;
+        if (session.active == this && (!requested || session.focus_available())) {
+            (fullscreen ? session.mode.fullscreen : session.mode.maximized) = requested;
+            session.arrange();
+            session.pointer.refresh();
+        }
     }
     // Even a duplicate or denied request is acknowledged with the actual state.
     wlr_xdg_surface_schedule_configure(top->base);
@@ -771,16 +780,20 @@ void Window::on_map(void*) {
     open_mode = session.style.open_mode;
     if (duration.count()) opening = Motion{Clock::now(), duration};
     else rift_window_opacity(&scene, 1.f);
-    if (!session.fullscreen_owner && (!session.active || session.focus_available())) {
+    if (!session.mode.exclusive() && (!session.active || session.focus_available())) {
         session.active = this;
-        if (top->scheduled.fullscreen && session.focus_available()) session.fullscreen_owner = this;
+        if (session.focus_available()) {
+            session.mode.fullscreen = top->scheduled.fullscreen;
+            session.mode.maximized = top->scheduled.maximized ||
+                                     (session.mode.fullscreen && top->requested.maximized);
+        }
     }
     session.arrange(true);
     session.focus();
 }
 void Window::on_unmap(void*) {
     mapped = false;
-    if (session.fullscreen_owner == this) session.fullscreen_owner = nullptr;
+    if (session.active == this) session.mode = {};
     opening.reset();
     retiling.reset();
     fit_pending_buffer = false;

@@ -5,6 +5,14 @@
 
 namespace rift {
 
+Rect work_area(Size output, PanelReserve panel) {
+    const auto width = std::max<std::int32_t>(0, output.width);
+    const auto height = std::max<std::int32_t>(0, output.height);
+    const auto reserve =
+        panel.edge == PanelEdge::None ? 0 : std::clamp<std::int32_t>(panel.height, 0, height);
+    return {0, panel.edge == PanelEdge::Top ? reserve : 0, width, height - reserve};
+}
+
 std::vector<Placement> calculate_layout(Size output, PanelReserve panel,
                                         std::span<const WindowSpec> windows,
                                         std::optional<WindowId> active) {
@@ -14,11 +22,7 @@ std::vector<Placement> calculate_layout(Size output, PanelReserve panel,
         placements.push_back({window.id, std::nullopt});
     }
 
-    const auto width = std::max<std::int32_t>(0, output.width);
-    const auto height = std::max<std::int32_t>(0, output.height);
-    const auto reserve =
-        panel.edge == PanelEdge::None ? 0 : std::clamp<std::int32_t>(panel.height, 0, height);
-    const Rect area{0, panel.edge == PanelEdge::Top ? reserve : 0, width, height - reserve};
+    const Rect area = work_area(output, panel);
     if (windows.empty() || area.width == 0 || area.height == 0) {
         return placements;
     }
@@ -65,9 +69,8 @@ std::vector<Placement> tile_layout(Size output, PanelReserve panel,
                                    std::span<const WindowSpec> windows,
                                    std::optional<WindowId> active) {
     auto result = calculate_layout(output, panel, windows, active);
-    const int reserved = std::clamp(panel.height, 0, std::max(0, output.height));
-    const int top = panel.edge == PanelEdge::Top ? reserved : 0;
-    const int bottom = output.height - (panel.edge == PanelEdge::Bottom ? reserved : 0);
+    const Rect area = work_area(output, panel);
+    const int top = area.y, bottom = area.y + area.height;
     auto inset = [](int& pos, int& size, int minimum, int before, int after) {
         const int room = std::max(0, size - std::max(1, minimum));
         const int total = std::min(before + after, room);

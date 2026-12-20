@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "nested.hpp"
+#include "bindings.hpp"
 
 namespace {
 struct DisplayDeleter {
@@ -22,7 +23,40 @@ int stop(int, void* display) {
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc != 1) {
+        if (argc != 2 || std::string_view(argv[1]) != "--list-bindings") {
+            std::fputs("usage: rift [--list-bindings]\n", stderr);
+            return 2;
+        }
+        // Resolve what a fresh process would load. This is not a live IPC endpoint.
+        rift::Bindings bindings;
+        std::string error;
+        if (!rift::load_bindings_file(bindings, error)) {
+            std::fprintf(stderr, "rift: invalid bindings: %s\n", error.c_str());
+            return 1;
+        }
+        if (const char* mod = std::getenv("RIFT_MOD")) {
+            if (std::string_view(mod) == "alt") bindings.alt = true;
+            else if (std::string_view(mod) == "super") bindings.alt = false;
+            else { std::fputs("rift: RIFT_MOD must be super or alt\n", stderr); return 1; }
+        }
+        std::printf("modifier = %s\n", bindings.alt ? "alt" : "super");
+        for (size_t i = 0; i < rift::commands.size(); ++i) {
+            const auto& c = rift::commands[i];
+            std::printf("\n# %s\n%s = ", c.help.data(), c.name.data());
+            if (bindings.keys[i].empty()) std::fputs("none", stdout);
+            for (size_t j = 0; j < bindings.keys[i].size(); ++j) {
+                char name[128];
+                xkb_keysym_get_name(bindings.keys[i][j], name, sizeof name);
+                std::printf("%sMod+%s", j ? ", " : "", name);
+            }
+            std::putchar('\n');
+        }
+        std::puts("\n# Inside search: type, BackSpace, Up/Down, Return/KP_Enter, Escape. "
+                  "These are modal editing controls, not global shortcuts.");
+        return 0;
+    }
     // Refuse to guess a compositor or fall back to a physical device.
     const char* parent = std::getenv("WAYLAND_DISPLAY");
     if (!parent || !*parent) {

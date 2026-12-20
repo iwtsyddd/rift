@@ -13,6 +13,7 @@ grabbed popup without activating the window behind it.
 | Super+Enter | Start a new kitty on this Rift instance's Wayland socket. |
 | Super+R | Reload local Eidos theme and shortcut settings, retaining the last good settings on error. |
 | Super+Space | Open the modal application search. |
+| Super+M | Maximize the focused window below/above the visible panel. Press again to tile it. |
 | Super+F | Toggle fullscreen on the active window inside the Rift output. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 
@@ -21,11 +22,18 @@ away its next mapped neighbor takes focus, wrapping if necessary. With no
 windows there is no keyboard target. Changing focus does not move tiles.
 When all minimum sizes won't fit, cycling switches the visible full-area tile.
 
+Maximize (`toggle_maximize`) fills the work area without gaps or border. It keeps
+Eidos visible and leaves the panel outside the client's pointer region. A maximized
+window can enter fullscreen with Mod+F and return to maximized with Mod+F again.
+Mod+M in fullscreen goes straight to maximized. Cycling to another window or
+closing the owner ends both modes. Background clients can request either mode
+but cannot steal focus. The same geometry applies to XDG maximize/unmaximize.
+
 Fullscreen covers the nested output, not the host desktop. Rift hides its
 panel and the other clients, removes gaps and outlines, and lets the client
 receive clicks where the panel was. Apps can also request XDG fullscreen
 before their first map or while focused. A new window does not take focus
-from a fullscreen client. Use Mod+F again or cycle to a different window
+from a fullscreen client. Use Mod+F again to restore the previous mode or cycle to a different window
 with Mod+J / Mod+K to return to tiling. Closing or unmapping the fullscreen
 client restores tiling and hands focus to its next mapped neighbor.
 
@@ -52,8 +60,8 @@ nested Hyprland window and disables forwarded mice only inside that private
 parent before creating its virtual input devices.
 
 ```bash
-timeout -k 3 65 python3 -Bu tests/pointer/smoke.py "$build_dir" --seat
-RIFT_TEST_MOD=alt timeout -k 3 65 python3 -Bu tests/pointer/smoke.py "$build_dir" --seat
+timeout -k 3 150 python3 -Bu tests/pointer/smoke.py "$build_dir" --seat
+RIFT_TEST_MOD=alt timeout -k 3 150 python3 -Bu tests/pointer/smoke.py "$build_dir" --seat
 ```
 
 With a private wlroots prefix prepend `env LD_LIBRARY_PATH="$prefix/lib"`.
