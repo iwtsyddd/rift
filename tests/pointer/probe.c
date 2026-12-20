@@ -161,6 +161,13 @@ static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
 }
 static const struct xdg_surface_listener xsl = {.configure = cfg};
 static void tcfg(void *unused, struct xdg_toplevel *t, int width, int height, struct wl_array *states) {
+    int fullscreen = 0, active = 0;
+    uint32_t *state;
+    wl_array_for_each(state, states) {
+        fullscreen |= *state == XDG_TOPLEVEL_STATE_FULLSCREEN;
+        active |= *state == XDG_TOPLEVEL_STATE_ACTIVATED;
+    }
+    printf("TOP %dx%d fullscreen=%d active=%d\n", width, height, fullscreen, active);
     if (width > 0)
         w = width;
     if (height > 0)
@@ -193,7 +200,8 @@ int main(int argc, char **argv) {
     assert(argc >= 3);
     setbuf(stdout, NULL);
     color = strtoul(argv[2], NULL, 16);
-    small = argc > 3;
+    const int initial_fullscreen = argc > 3 && !strcmp(argv[3], "fullscreen");
+    small = argc > 3 && !initial_fullscreen;
     d = wl_display_connect(NULL);
     assert(d);
     struct wl_registry *r = wl_display_get_registry(d);
@@ -207,6 +215,7 @@ int main(int argc, char **argv) {
     xdg_toplevel_add_listener(top, &tl, NULL);
     xdg_toplevel_set_title(top, argv[1]);
     xdg_toplevel_set_app_id(top, "rift.lifecycle-probe");
+    if (initial_fullscreen) xdg_toplevel_set_fullscreen(top, NULL);
     wl_surface_commit(root);
     for (;;) {
         assert(wl_display_dispatch_pending(d) >= 0);
@@ -264,6 +273,8 @@ int main(int argc, char **argv) {
             if (!strncmp(cmd, "recolor", 7)) draw(menu, 48, 32, 0xffac7700);
             if (!strncmp(cmd, "grab", 4))
                 open_menu(1, 0);
+            if (!strncmp(cmd, "full", 4)) xdg_toplevel_set_fullscreen(top, NULL);
+            if (!strncmp(cmd, "normal", 6)) xdg_toplevel_unset_fullscreen(top);
             if (!strncmp(cmd, "unmap", 5)) {
                 wl_surface_attach(root, NULL, 0, 0);
                 wl_surface_commit(root);

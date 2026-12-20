@@ -125,6 +125,8 @@ try:
         rift_env.pop('RIFT_TERMINAL', None)
         rift_env['RIFT_MOD'] = os.environ.get('RIFT_TEST_MOD', 'super')
         rift_env['LIBGL_ALWAYS_SOFTWARE'] = '1'
+        # Trace Rift's real buffer submissions to the private parent.
+        rift_env['WAYLAND_DEBUG'] = 'client'
     if seat_test:
         # Seed the disposable, owner-only XDG catalog before Rift snapshots it.
         appdir = pathlib.Path(rift_env['XDG_DATA_HOME']) / 'applications'

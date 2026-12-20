@@ -53,6 +53,8 @@ def check_seat(ctx):
     def type_line(code): key(code); key(28)
     mods(0)
 
+    from fullscreen_checks import check_fullscreen, check_kitty_fullscreen
+    check_fullscreen(ctx, chord, key)
     from appearance_checks import check_appearance
     check_appearance(ctx, chord)
     from motion_checks import check_motion
@@ -251,6 +253,7 @@ def check_seat(ctx):
     time.sleep(.25)
     type_line(18); lines('term-a', ['o','a','d','e'])
     chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','t','y','u','i','c','f'])
+    check_kitty_fullscreen(ctx, chord)
     chord(16); assert b.wait(4) == 0 and rift.poll() is None
     req(8, 3)
     print('real kitty A=[o,a,d,e], B=[b,t,y,u,i,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)
