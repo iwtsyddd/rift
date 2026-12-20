@@ -158,6 +158,25 @@ Attach one cropped screenshot containing only Rift or a short journal with:
 
 This is not a DRM/VT test and does not establish support for another GPU.
 
+### Optional Vulkan renderer
+
+Pixman is still the default. To try the wlroots Vulkan renderer, use the same
+nested smoke steps but change the launch command in terminal A:
+
+```bash
+env -u WAYLAND_SOCKET RIFT_RENDERER=vulkan "$build_dir/rift"
+```
+
+With a privately extracted wlroots package, also pass
+`LD_LIBRARY_PATH="$prefix/lib"` as in the build example above. Vulkan requires
+wlroots built with Vulkan support, an accessible GPU render node shared with
+the parent Wayland compositor and compatible DMA-BUF formats. It does not open
+a DRM output or switch away from the Wayland desktop. An explicit Vulkan
+request fails instead of silently falling back to software. If it fails,
+unset `RIFT_RENDERER` or set it to `pixman` to run the default renderer.
+`rift: Vulkan renderer active` confirms initialization; the client-frame
+smoke still checks whether buffers actually present.
+
 ### Local QA journal, 2026-12-20
 
 Runtime `b98f587345470176df68b755bda42b29a3691338` (binary SHA-256

@@ -1,6 +1,7 @@
 #include "output.h"
 #include <time.h>
 #include <drm_fourcc.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -12,10 +13,46 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/backend/wayland.h>
+#include <wlr/config.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
+#if WLR_HAS_VULKAN_RENDERER
+#include <wlr/render/vulkan.h>
+#endif
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
+
+static bool init_renderer(struct rift_output *g, struct wl_display *d) {
+    const char *name = getenv("RIFT_RENDERER");
+    if (!name || !*name || strcmp(name, "pixman") == 0) {
+        g->renderer = wlr_pixman_renderer_create();
+        if (!g->renderer || !wlr_renderer_init_wl_shm(g->renderer, d)) return false;
+    } else if (strcmp(name, "vulkan") == 0) {
+#if WLR_HAS_VULKAN_RENDERER
+        // Use the parent compositor's GPU so it can import the rendered buffers.
+        const int fd = wlr_backend_get_drm_fd(g->backend);
+        if (fd < 0) {
+            fputs("rift: Vulkan requires a Wayland parent with an accessible DRM render node and DMA-BUF support\n", stderr);
+            return false;
+        }
+        g->renderer = wlr_vk_renderer_create_with_drm_fd(fd);
+        if (!g->renderer || !wlr_renderer_init_wl_display(g->renderer, d)) {
+            fputs("rift: could not initialize the Vulkan renderer or its buffer protocols\n", stderr);
+            return false;
+        }
+#else
+        fputs("rift: wlroots was built without Vulkan support\n", stderr);
+        return false;
+#endif
+    } else {
+        fprintf(stderr, "rift: unknown RIFT_RENDERER '%s' (expected pixman or vulkan)\n", name);
+        return false;
+    }
+    g->allocator = wlr_allocator_autocreate(g->backend, g->renderer);
+    if (!g->allocator && name && strcmp(name, "vulkan") == 0)
+        fputs("rift: could not create a Vulkan DMA-BUF allocator for the Wayland parent\n", stderr);
+    return g->allocator != NULL;
+}
 
 bool rift_output_init(struct rift_output *g, struct wl_display *d) {
     // Explicit Wayland parent. There is deliberately no auto/DRM backend.
@@ -23,9 +60,7 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d) {
     if (!g->backend) return false;
     g->input = &g->backend->events.new_input;
     g->backend_destroy = &g->backend->events.destroy;
-    g->renderer = wlr_pixman_renderer_create();
-    if (!g->renderer || !wlr_renderer_init_wl_shm(g->renderer, d)) return false;
-    g->allocator = wlr_allocator_autocreate(g->backend, g->renderer);
+    if (!init_renderer(g, d)) return false;
     // The scene's rectangular opaque-region optimization cannot know our
     // rounded coverage. Do not lose damage from a popup behind a cut corner.
     // 0.20.2 reads this option at creation; do not export it to child apps.
@@ -39,7 +74,7 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d) {
     if (saved) setenv("WLR_SCENE_DISABLE_VISIBILITY", saved, 1);
     else unsetenv("WLR_SCENE_DISABLE_VISIBILITY");
     free(saved);
-    return g->allocator && g->scene;
+    return g->scene != NULL;
 }
 
 bool rift_output_start(struct rift_output *g, struct wl_display *d) {
@@ -62,7 +97,11 @@ bool rift_output_start(struct rift_output *g, struct wl_display *d) {
     g->request_state = &g->output->events.request_state;
     g->destroy = &g->output->events.destroy;
     wlr_output_schedule_frame(g->output);
-    return g->viewport != NULL;
+    if (!g->viewport) return false;
+#if WLR_HAS_VULKAN_RENDERER
+    if (wlr_renderer_is_vk(g->renderer)) fputs("rift: Vulkan renderer active\n", stderr);
+#endif
+    return true;
 }
 
 bool rift_output_resize(struct rift_output *g, void *event) {
