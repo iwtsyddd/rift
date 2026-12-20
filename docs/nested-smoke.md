@@ -40,6 +40,7 @@ relocates the extracted `.pc` files rather than using their original `/usr`
 paths:
 
 ```bash
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/rift-cpp-smoke.XXXXXXXX")
 env PKG_CONFIG_PATH="$prefix/lib/pkgconfig" pkg-config --define-prefix --modversion wlroots-0.20
 env PKG_CONFIG_PATH="$prefix/lib/pkgconfig" cmake -S . -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPKG_CONFIG_ARGN=--define-prefix &&
   cmake --build "$build_dir" &&
@@ -158,26 +159,22 @@ This is not a DRM/VT test and does not establish support for another GPU.
 
 ### Local QA journal, 2026-12-20
 
-Runtime `bd43c91776447c88aaf045785b80117917f38e59`, wlroots 0.20.2,
-Wofi 1.5.3 (native GTK Wayland/SHM), Hyprland 0.57.2 as a disposable nested
-parent on the user's existing Hyprland. The PC reports AMD Navi 21, kernel
-driver amdgpu and Mesa 26.3.1. Rift used the **Pixman software renderer**,
-so this is not a hardware rendering pass.
+Runtime `b98f587345470176df68b755bda42b29a3691338` (binary SHA-256
+`b7054ae06ecb71d0e094b79fb6e61dc7234593823dad9d49f2f6a4f14d374e1c`).
+wlroots 0.20.2; Wofi 1.5.3 (GTK, native Wayland/SHM); Hyprland 0.57.2 as
+a disposable nested parent on the user's existing Hyprland, with private home,
+runtime and D-Bus. Host hardware: AMD Navi 21, amdgpu, Mesa 26.3.1.
+Rift used **Pixman software rendering**.
 
-- **First frame passed.** The private parent and child were separate sockets
-  (`/tmp/rq.lIdZcA/wayland-1` and `/tmp/rq.lIdZcA/rift-63926`). The
-  screenshot showed Wofi's search bar and `rift-menu-baseline` inside Rift;
-  the logged Wayland client committed a real SHM buffer.
-- **Keyboard did not pass.** With input scoped to the private parent,
-  `wtype` submitted `rift-key-42`. The client protocol log showed
-  `wl_keyboard.keymap(0, fd, 0)` and only one key press (1, Escape).
-  Wofi exited 1 without printing the marker. Physical key input was not
-  independently verified.
-- **Wrapper resize passed; client resize not verified.** Hyprland reported
-  `907×464` → `374×316` for the same Rift PID after Wofi had exited.
-- **Normal client close not verified.** The Wofi exit above did leave Rift
-  alive, but it does not count as a successful Enter-and-submit test.
-- **Wrapper close passed.** Normal XDG close returned 0 and removed the
-  Rift socket. The real host socket remained available.
+| Check | Observed |
+|---|---|
+| First client frame | Wofi showed its search field and `rift-menu-baseline` inside Rift. Its protocol log shows a committed SHM buffer. The private parent and child were separate sockets: `/tmp/rq.rVmVo2/wayland-1` and `/tmp/rq.rVmVo2/rift-66475`. |
+| Keyboard | A temporary standard-US XKB/evdev virtual keyboard sent keys **only to the private parent**. Wofi received them through Rift's seat. The resized window visibly showed `rift-key-42`; Enter printed exactly `rift-key-42` to stdout. This was not a physical-keyboard test. |
+| Resize | The same wrapper changed from `907×464` to `374×316`. While Wofi was mapped it received the matching XDG sizes, repainted and retained the typed text. Wofi requested a fixed widget size, so this does not verify a resizable terminal grid. |
+| Close client | Enter exited Wofi with status 0. The empty Rift window remained open. |
+| Close wrapper | The private parent sent normal XDG close. Rift exited 0 and removed its socket. The real host socket remained available. |
 
-Foot was not installed and was not downloaded.
+The initial runtime `bd43c917` rendered but failed the input check because
+the nested seat sent XKB format 0 (no keymap). The passing revision sends
+format 1. Foot was unavailable and not downloaded; actual hardware rendering,
+DRM/VT and the ordinary desktop's physical keyboard were not tested.
