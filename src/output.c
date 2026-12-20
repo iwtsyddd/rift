@@ -249,7 +249,7 @@ static bool paint_output(struct rift_output *g) {
         wlr_damage_ring_rotate_buffer(ring, state.buffer, &damage);
         wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
             .box = {0, 0, g->output->width, g->output->height},
-            .color = {0.12f, 0.13f, 0.15f, 1}, .clip = &damage,
+            .color = {0, 0, 0, 1}, .clip = &damage,
             .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
         });
         struct paint p = {pass, &damage, &g->scene->tree};
