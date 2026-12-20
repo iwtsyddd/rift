@@ -4,6 +4,7 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
 
 bool rift_output_init(struct rift_output *g, struct wl_display *d) {
     // Explicit Wayland parent. There is deliberately no auto/DRM backend.
@@ -47,9 +48,32 @@ bool rift_output_resize(struct rift_output *g, void *event) {
 void rift_output_size(struct rift_output *g, int *w, int *h) {
     wlr_output_effective_resolution(g->output, w, h);
 }
-bool rift_output_attach(struct rift_output *g, struct wlr_xdg_surface *surface) {
-    // wlroots removes this subtree when the xdg surface is destroyed.
-    return wlr_scene_xdg_surface_create(&g->scene->tree, surface) != NULL;
+bool rift_window_create(struct rift_output *g, struct wlr_xdg_surface *xdg, struct rift_window_scene *win) {
+    win->root = wlr_scene_tree_create(&g->scene->tree);
+    if (!win->root) return false;
+    wlr_scene_node_set_enabled(&win->root->node, false);
+    win->content = wlr_scene_subsurface_tree_create(win->root, xdg->surface);
+    return win->content != NULL;
+}
+void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xdg,
+        bool visible, int x, int y, int width, int height) {
+    if (visible) {
+        struct wlr_box clip = { xdg->geometry.x, xdg->geometry.y, width, height };
+        wlr_scene_node_set_position(&win->root->node, x, y);
+        wlr_scene_node_set_position(&win->content->node, -clip.x, -clip.y);
+        // Only crop this toplevel's content, not its popup subtree.
+        wlr_scene_subsurface_tree_set_clip(&win->content->node, &clip);
+    }
+    wlr_scene_node_set_enabled(&win->root->node, visible);
+}
+void rift_window_destroy(struct rift_window_scene *win) {
+    if (win->root) wlr_scene_node_destroy(&win->root->node);
+}
+struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *xdg) {
+    return wlr_scene_xdg_surface_create(parent, xdg);
+}
+struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *tree) {
+    return &tree->node.events.destroy;
 }
 bool rift_output_frame(struct rift_output *g) {
     if (!wlr_scene_output_commit(g->viewport, NULL)) return false;
