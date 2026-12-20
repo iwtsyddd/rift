@@ -2,6 +2,7 @@
 #include "hook.hpp"
 #include "nested.hpp"
 #include "layout.hpp"
+#include "theme.hpp"
 #include "output.h"
 extern "C" {
 #include <wlr/types/wlr_data_device.h>
@@ -90,7 +91,7 @@ struct Decoration {
     }
 };
 
-enum class Action { next, previous, terminal, close };
+enum class Action { next, previous, terminal, close, reload };
 
 struct Session {
     explicit Session(wl_display* d) : display(d) {}
@@ -104,7 +105,34 @@ struct Session {
     std::list<Decoration> decorations;
     rift::WindowId next_id = 1;
     Window* active{};
-    rift::PanelReserve reserve{}; // No panel yet. Layout already consumes the shared contract.
+    rift::PanelReserve reserve{};
+    rift::eidos::Style style;
+    std::size_t panel_count{};
+    // Update the pixels and their exclusive area in the same event-loop turn.
+    bool update_panel(const rift::eidos::Style& candidate) {
+        if (!graphics.output) return false;
+        int w{}, h{};
+        rift_output_size(&graphics, &w, &h);
+        const auto count = static_cast<std::size_t>(std::ranges::count(windows, true, &Window::mapped));
+        int ph = std::min(h, candidate.height);
+        const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
+        if (w <= 0 || w > rift::eidos::max_width || ph <= 0) {
+            if (graphics.panel) rift_output_panel(&graphics, nullptr, 0, 0, 0);
+            reserve = {}; style = candidate;
+            return true;
+        }
+        if (graphics.panel && candidate == style && count == panel_count && graphics.panel_w == w &&
+            graphics.panel_h == ph && graphics.panel_y == y) return true;
+        try {
+            const auto pixels = rift::eidos::render(w, ph, candidate, count);
+            if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "rift: Eidos render: %s\n", e.what());
+            return false;
+        }
+        reserve = {candidate.edge, ph}; style = candidate; panel_count = count;
+        return true;
+    }
     Hook input, keyboard_gone, key, mods;
     Hook new_top, new_popup, new_decoration;
     Hook frame, resize, output_gone, backend_gone;
@@ -119,6 +147,19 @@ struct Session {
     bool modifier_used{}, pass_modifier{};
     bool ok = true;
 
+    void reload_theme(bool startup = false) {
+        auto path = rift::eidos::theme_path();
+        rift::eidos::Style next;
+        std::string error;
+        if (!rift::eidos::load_theme(path, next, error)) {
+            if (!startup || std::getenv("RIFT_THEME") || error != std::strerror(ENOENT))
+                std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
+            return;
+        }
+        if (!update_panel(next)) { std::fputs("rift: Eidos theme upload failed\n", stderr); return; }
+        arrange();
+        focus();
+    }
     void spawn_terminal() {
         const char* configured = std::getenv("RIFT_TERMINAL");
         const char* exe = configured && *configured ? configured : "kitty";
@@ -189,6 +230,7 @@ struct Session {
     void perform(Action cmd) {
         switch (cmd) {
         case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
+        case Action::reload: reload_theme(); break;
         case Action::terminal: spawn_terminal(); break;
         case Action::close: if (active && active->mapped) wlr_xdg_toplevel_send_close(active->top); break;
         }
@@ -197,6 +239,7 @@ struct Session {
         if ((wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)) != binding_mod)
             return {};
         switch (xkb_keysym_to_lower(sym)) {
+        case XKB_KEY_r: return Action::reload;
         case XKB_KEY_j: return Action::next;
         case XKB_KEY_k: return Action::previous;
         case XKB_KEY_Return: return Action::terminal;
@@ -331,6 +374,7 @@ struct Session {
                     selected ? std::optional{selected->id} : std::nullopt);
     }
     void arrange() {
+        if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
         auto layout = placements();
         auto it = layout.begin();
         for (auto& win : windows) {
@@ -402,6 +446,8 @@ struct Session {
         new_popup.connect<&Session::on_popup>(&shell->events.new_popup, this);
         input.connect<&Session::on_input>(graphics.input, this);
         if (!rift_output_start(&graphics, display)) return false;
+        if (!update_panel(style)) return false;
+        reload_theme(true);
         frame.connect<&Session::on_frame>(graphics.frame, this);
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);

@@ -11,6 +11,7 @@ grabbed popup without activating the window behind it.
 | --- | --- |
 | Super+J / Super+K | Next / previous mapped window in opening order; wraps. |
 | Super+Enter | Start a new kitty on this Rift instance's Wayland socket. |
+| Super+R | Reload the local Eidos theme, retaining the current theme on error. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 
 A newly mapped window normally receives focus. When the active window goes

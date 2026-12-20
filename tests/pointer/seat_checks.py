@@ -127,13 +127,13 @@ def check_seat(ctx):
             '-o', 'confirm_os_window_close=0', '-o', 'background=#'+color, '--title', name,
             'python3', str(ctx['recorder']), name], dict(ctx['ce'], LIBGL_ALWAYS_SOFTWARE='1'), name)
 
-    a = term('term-a', '171920'); wait(lambda: read('term-a.record'))
-    b = term('term-b', '202531'); wait(lambda: read('term-b.record'))
+    a = term('term-a', '39445c'); wait(lambda: read('term-a.record'))
+    b = term('term-b', '394c44'); wait(lambda: read('term-b.record'))
     def record(name): return read(name+'.record').splitlines()[1:]
     def lines(name, expected): wait(lambda: record(name) == expected)
     def term_rects(tag):
         pic = snap(tag)
-        return [bbox(pic, col) for col in [(23,25,32), (32,37,49)]]
+        return [bbox(pic, col) for col in [(57,68,92), (57,76,68)]]
     move(1,1)  # keep the nested cursor off the contents for pixel assertions
     from PIL import Image
     def ready_terms():
@@ -147,25 +147,49 @@ def check_seat(ctx):
     tr = wait(ready_terms)
     # These are real kitty SHM buffers, not the colored fixture clients. Crop
     # precisely to the disposable Rift window; no desktop or parent chrome.
-    colors = [(23,25,32), (32,37,49)]
+    colors = [(57,68,92), (57,76,68)]
     ctx['check_pair'](tmp/'kitty-two.png', *tr, colors)
     x,y = ctx['wrapper']()['at']; w,h = ctx['wrapper']()['size']
     Image.open(tmp/'kitty-two.png').crop((x,y,x+w,y+h)).save(tmp/'rift-two-kitty.png')
     type_line(48); lines('term-b', ['b']); assert record('term-a') == []
+    themefile, strip = ctx['themefile'], ctx['check_strip']
+    from pathlib import Path
+    themes = Path(__file__).resolve().parents[2] / 'themes'
+    def tide(tag):
+        strip(tag, 2, True, 36, '14465aff', 'ffda8bff')
+        rects = term_rects(tag+'-geometry')
+        assert rects == [(tr[0][0],y+4,tr[0][2],y+h-36-4),
+                         (tr[1][0],y+4,tr[1][2],y+h-36-4)], rects
+    themefile.write_bytes((themes/'tide.lua').read_bytes())
+    chord(19); tide('eidos-bottom')
+    Image.open(tmp/'eidos-bottom.png').crop((x,y,x+w,y+h)).save(tmp/'rift-two-kitty-tide.png')
+    assert b.poll() is None and a.poll() is None and ctx['wrapper']()['pid'] == rift.pid
+    type_line(20); lines('term-b', ['b','t']); assert record('term-a') == []
+    for tag, text in [('syntax','return {'),('loop','while true do end'),
+                      ('budget',"local s='xxxxxxxx'; while true do s=s..s end")]:
+        offset = len(read('rift.err'))
+        themefile.write_text(text); chord(19)
+        wait(lambda: 'Eidos theme unchanged:' in read('rift.err')[offset:])
+        tide('eidos-kept-'+tag)
+    type_line(21); lines('term-b', ['b','t','y']); assert record('term-a') == []
+    themefile.write_bytes((themes/'graphite.lua').read_bytes())
+    chord(19); strip('eidos-top-again', 2)
+    assert term_rects('eidos-restored-geometry') == tr
+    print('same process and focused kitty: top 28 -> bottom 36 -> rejected syntax/loop/memory -> top 28 PASS',flush=True)
     move(tr[0][0]+40, tr[0][1]+40); click(1); click(0)
-    type_line(30); lines('term-a', ['a']); assert record('term-b') == ['b']
-    chord(36); type_line(46); lines('term-b', ['b','c'])
+    type_line(30); lines('term-a', ['a']); assert record('term-b') == ['b','t','y']
+    chord(36); type_line(46); lines('term-b', ['b','t','y','c'])
     chord(37); type_line(32); lines('term-a', ['a','d'])
     assert term_rects('kitty-static') == tr
     chord(28)
     child = ctx['child']
     wait(lambda: read('spawned.record').splitlines()[:1] == ['socket='+child.name])
     type_line(31); lines('spawned', ['s'])
-    assert record('term-a') == ['a','d'] and record('term-b') == ['b','c']
+    assert record('term-a') == ['a','d'] and record('term-b') == ['b','t','y','c']
     chord(16)
     time.sleep(.25)
     type_line(18); lines('term-a', ['a','d','e'])
-    chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','c','f'])
+    chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','t','y','c','f'])
     chord(16); assert b.wait(4) == 0 and rift.poll() is None
     req(8, 3)
-    print('real kitty A=[a,d,e], B=[b,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)
+    print('real kitty A=[a,d,e], B=[b,t,y,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)

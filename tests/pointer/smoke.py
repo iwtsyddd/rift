@@ -98,6 +98,10 @@ try:
         sp.run(['grim', str(target)], env=pe, check=True, timeout=5)
         return target
     rift_env = dict(pe)
+    themefile = home / 'cfg' / 'rift' / 'theme.lua'
+    themefile.parent.mkdir(parents=True)
+    themefile.write_text('return {')  # Broken first launch must still paint the default panel.
+    rift_env.pop('RIFT_THEME', None)
     if seat_test:
         # Kitty reads only our temporary configuration. The hotkey still spawns
         # the real default binary; its test shell records exactly which socket.
@@ -135,11 +139,31 @@ try:
         for mode, dest in [('client-header', header), ('private-code', stem + '.c')]:
             sp.run(['wayland-scanner', mode, xml, tmp / dest], check=True)
     sp.run(['cc', '-std=c11', QA / 'probe.c', tmp / 'xdg.c', tmp / 'relative.c', '-I', tmp, '-lwayland-client', '-o', tmp / 'client'], check=True)
+    # Compare panel captures with the exact reference image generated for each
+    # mapped count by the unit-test renderer. Capture only our private wrapper.
+    def check_strip(tag, count, bottom=False, height=28, bg='171a21ff', fg='e9edf2ff'):
+        ref = tmp / ('ref-' + tag + '.ppm')
+        sp.run([D / 'rift-eidos-test', str(ref), str(wrapper()['size'][0]), str(height),
+                str(count), bg, fg], check=True)
+        from PIL import ImageChops
+        expected = Image.open(ref).convert('RGB')
+        x, y = wrapper()['at']; w, h = wrapper()['size']
+        if bottom: y += h - height
+        def matches():
+            img = Image.open(snap(tag)).convert('RGB').crop((x, y, x+w, y+height))
+            # Verify the full label area independently of the compositor's cursor.
+            return not ImageChops.difference(img, expected).crop((0,0,min(w,180),height)).getbbox()
+        wait(matches)
+
+    check_strip('eidos-zero', 0)
+    assert 'Eidos theme unchanged:' in read('rift.err')
     A = fixture('A', 'ffaa2211')
     marker('A', 'COMMIT root')
+    check_strip('eidos-one', 1)
     B = fixture('B', 'ff19c963')
     marker('B', 'COMMIT root')
     time.sleep(0.4)
+    check_strip('eidos-two', 2)
     pic = snap('pair')
     aa = bbox(pic, (170, 34, 17))
     bb = bbox(pic, (25, 201, 99))
@@ -149,8 +173,8 @@ try:
         im = Image.open(pic).convert('RGB')
         x, y = wrapper()['at']
         w, h = wrapper()['size']
-        assert aa == (x+4, y+4, x+w//2-5, y+h-4), (aa, (x,y,w,h))
-        assert bb == (x+w//2+5, y+4, x+w-4, y+h-4), (bb, (x,y,w,h))
+        assert aa == (x+4, y+28+4, x+w//2-5, y+h-4), (aa, (x,y,w,h))
+        assert bb == (x+w//2+5, y+28+4, x+w-4, y+h-4), (bb, (x,y,w,h))
         bg = im.getpixel((x+w//2, y+h//3))
         for rect, color in zip([aa, bb], colors):
             l,t,r,b = rect

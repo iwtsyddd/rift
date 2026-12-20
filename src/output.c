@@ -1,5 +1,6 @@
 #include "output.h"
 #include <time.h>
+#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -166,6 +167,8 @@ struct wl_surface *rift_parent_surface(struct rift_output *g) {
     return wlr_wl_output_get_surface(g->output);
 }
 struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
+    if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
+        return NULL; // The strip has no input targets and covers any protruding popup.
     // Root children are windows. Test their popup trees normally, including
     // outside their owner. Skip only rounded-away *content* and keep walking.
     struct wlr_scene_node *root, *part;
@@ -233,6 +236,22 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     }
     pixman_region32_fini(&clip);
 }
+// Build before swapping: a failed upload leaves the previous strip intact.
+bool rift_output_panel(struct rift_output *g, const uint32_t *argb, int w, int h, int y) {
+    struct wlr_texture *next = argb ? wlr_texture_from_pixels(g->renderer,
+        DRM_FORMAT_ARGB8888, w * 4, w, h, argb) : NULL;
+    if (argb && !next) return false;
+    struct wlr_damage_ring *ring = &g->viewport->damage_ring;
+    if (g->panel) {
+        wlr_damage_ring_add_box(ring, &(struct wlr_box){0, g->panel_y, g->panel_w, g->panel_h});
+        wlr_texture_destroy(g->panel);
+    }
+    g->panel = next;
+    g->panel_y = y; g->panel_w = w; g->panel_h = h;
+    if (next) wlr_damage_ring_add_box(ring, &(struct wlr_box){0, y, w, h});
+    wlr_output_schedule_frame(g->output);
+    return true;
+}
 static bool paint_output(struct rift_output *g) {
     // This backend owns one untransformed scale-1 Wayland output. Keep the
     // scene's cropped surface geometry, stacking, damage ring and callbacks.
@@ -254,6 +273,9 @@ static bool paint_output(struct rift_output *g) {
         });
         struct paint p = {pass, &damage, &g->scene->tree};
         wlr_scene_node_for_each_buffer(&g->scene->tree.node, paint_surface, &p);
+        if (g->panel) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+            .texture = g->panel, .dst_box = {0, g->panel_y, g->panel_w, g->panel_h}, .clip = &damage,
+        });
         wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
         ok = wlr_render_pass_submit(pass) && wlr_output_commit_state(g->output, &state);
         pixman_region32_fini(&damage);
@@ -269,6 +291,7 @@ bool rift_output_frame(struct rift_output *g) {
     return true;
 }
 void rift_output_finish(struct rift_output *g) {
+    if (g->panel) wlr_texture_destroy(g->panel);
     if (g->scene) wlr_scene_node_destroy(&g->scene->tree.node);
     if (g->layout) wlr_output_layout_destroy(g->layout);
     if (g->backend) wlr_backend_destroy(g->backend);
