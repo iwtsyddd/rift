@@ -13,12 +13,21 @@ grabbed popup without activating the window behind it.
 | Super+Enter | Start a new kitty on this Rift instance's Wayland socket. |
 | Super+R | Reload local Eidos theme and shortcut settings, retaining the last good settings on error. |
 | Super+Space | Open the modal application search. |
+| Super+F | Toggle fullscreen on the active window inside the Rift output. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 
 A newly mapped window normally receives focus. When the active window goes
 away its next mapped neighbor takes focus, wrapping if necessary. With no
 windows there is no keyboard target. Changing focus does not move tiles.
 When all minimum sizes won't fit, cycling switches the visible full-area tile.
+
+Fullscreen covers the nested output, not the host desktop. Rift hides its
+panel and the other clients, removes gaps and outlines, and lets the client
+receive clicks where the panel was. Apps can also request XDG fullscreen
+before their first map or while focused. A new window does not take focus
+from a fullscreen client. Use Mod+F again or cycle to a different window
+with Mod+J / Mod+K to return to tiling. Closing or unmapping the fullscreen
+client restores tiling and hands focus to its next mapped neighbor.
 
 Set `RIFT_MOD=alt` **on the Rift process** for Alt instead of Super if the host
 intercepts Super. This does not change the host's shortcuts. Letters follow
@@ -32,8 +41,7 @@ Explicit popup grabs retain their ordinary keyboard stream.
 client for a server already running on the host. Rift sets `WAYLAND_DISPLAY`
 only for the new process and drops inherited `WAYLAND_SOCKET` and `DISPLAY`.
 To exit the compositor, close its outer window. There are no WM titlebars or
-window buttons. Fullscreen, theme reload and game-style pointer locks are not
-part of this step.
+window buttons. Game-style pointer lock and confinement are not implemented.
 
 ## Opt-in verification
 

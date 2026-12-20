@@ -161,7 +161,15 @@ static void invalidate(struct rift_window_scene *win, const pixman_region32_t *a
     wlr_damage_ring_add(&win->output->viewport->damage_ring, area);
     wlr_output_schedule_frame(win->output->output);
 }
-void rift_window_style(struct rift_window_scene *win, int width, uint32_t color) {
+void rift_window_style(struct rift_window_scene *win, bool fullscreen, int width, uint32_t color) {
+    if (win->fullscreen != fullscreen) {
+        win->fullscreen = fullscreen;
+        invalidate(win, &win->shape);
+        rounded(&win->shape, win->x, win->y, win->width, win->height, fullscreen ? 0 : 16);
+        update_border(win);
+        invalidate(win, &win->shape);
+    }
+    if (fullscreen) width = 0;
     if (width == win->border_width && color == win->border_color) return;
     invalidate(win, &win->border);
     if (width != win->border_width) {
@@ -183,7 +191,7 @@ static void update_shape(struct rift_window_scene *win, int x, int y, int w, int
     if (x == win->x && y == win->y && w == win->width && h == win->height) return;
     invalidate(win, &win->shape);
     win->x = x; win->y = y; win->width = w; win->height = h;
-    rounded(&win->shape, x, y, w, h, 16);
+    rounded(&win->shape, x, y, w, h, win->fullscreen ? 0 : 16);
     update_border(win);
     invalidate(win, &win->shape);
 }

@@ -12,5 +12,6 @@ int main() {
                     "shell=Mod+m","launcher=Mod+F8;whoami","launcher=Mod+F8\nlauncher=Mod+F9",
                     "modifier=super\nmodifier=alt","modifier=shift","launcher=","reload=Mod+r+Shift"})
         if (parse_bindings(bad,b,err) || b.keys!=old || !b.alt || err.empty()) { std::cerr << bad; return 1; }
-    if (!parse_bindings("",b,err) || b.alt || b.find(XKB_KEY_space)!=Action::launcher) return 1;
+    if (!parse_bindings("fullscreen=Mod+F11",b,err) || b.find(XKB_KEY_F11)!=Action::fullscreen || b.find(XKB_KEY_f)) return 1;
+    if (!parse_bindings("",b,err) || b.find(XKB_KEY_f)!=Action::fullscreen || b.alt || b.find(XKB_KEY_space)!=Action::launcher) return 1;
 }

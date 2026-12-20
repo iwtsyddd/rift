@@ -4,7 +4,7 @@
 
 namespace rift {
 namespace {
-constexpr std::array commands{"next", "previous", "terminal", "close", "reload", "launcher"};
+constexpr std::array commands{"next", "previous", "terminal", "close", "reload", "launcher", "fullscreen"};
 std::string_view trim(std::string_view s) {
     auto first = s.find_first_not_of(" \t\r");
     if (first == s.npos) return {};
