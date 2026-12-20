@@ -1,0 +1,230 @@
+#include "layout.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <optional>
+#include <source_location>
+#include <span>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using rift::calculate_layout;
+using rift::PanelEdge;
+using rift::PanelReserve;
+using rift::Placement;
+using rift::Rect;
+using rift::Size;
+using rift::WindowId;
+using rift::WindowSpec;
+
+void check(bool condition, std::source_location where = std::source_location::current()) {
+    if (!condition) {
+        std::cerr << where.file_name() << ':' << where.line() << ": check failed in "
+                  << where.function_name() << '\n';
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+void exact_three_window_fixture() {
+    const std::array windows{WindowSpec{50}, WindowSpec{3}, WindowSpec{12}};
+    const std::vector<Placement> expected{
+        {50, Rect{0, 32, 960, 1048}},
+        {3, Rect{960, 32, 960, 524}},
+        {12, Rect{960, 556, 960, 524}},
+    };
+    check(calculate_layout({1920, 1080}, {PanelEdge::Top, 32}, windows, 3) == expected);
+}
+
+void zero_one_two_and_panel_visibility() {
+    const std::array windows{WindowSpec{9}, WindowSpec{1}};
+    const std::span<const WindowSpec> one{windows.data(), 1};
+    check(calculate_layout({15, 11}, {}, {}).empty());
+    for (const auto edge : {PanelEdge::None, PanelEdge::Top, PanelEdge::Bottom}) {
+        const auto y = edge == PanelEdge::Top ? 3 : 0;
+        const auto height = edge == PanelEdge::None ? 11 : 8;
+        const std::vector<Placement> single{{9, Rect{0, y, 15, height}}};
+        const std::vector<Placement> pair{
+            {9, Rect{0, y, 7, height}},
+            {1, Rect{7, y, 8, height}},
+        };
+        check(calculate_layout({15, 11}, {edge, 3}, one) == single);
+        check(calculate_layout({15, 11}, {edge, 3}, windows, 1) == pair);
+    }
+}
+
+void entire_remainders_and_opening_order() {
+    const std::array windows{
+        WindowSpec{3},
+        WindowSpec{1},
+        WindowSpec{4},
+        WindowSpec{2},
+    };
+    const std::vector<Placement> expected{
+        {3, Rect{0, 1, 4, 8}},
+        {1, Rect{4, 1, 5, 2}},
+        {4, Rect{4, 3, 5, 2}},
+        {2, Rect{4, 5, 5, 4}},
+    };
+    check(calculate_layout({9, 9}, {PanelEdge::Top, 1}, windows, 1) == expected);
+    check(calculate_layout({9, 9}, {PanelEdge::Top, 1}, windows, 3) == expected);
+    check(calculate_layout({9, 9}, {PanelEdge::Top, 1}, windows) == expected);
+
+    const auto after_close =
+        calculate_layout({9, 9}, {PanelEdge::Top, 1}, std::span{windows}.subspan(1));
+    check(after_close == std::vector<Placement>{
+                             {1, Rect{0, 1, 4, 8}},
+                             {4, Rect{4, 1, 5, 4}},
+                             {2, Rect{4, 5, 5, 4}},
+                         });
+}
+
+void minimums_keep_ids_and_resize_restores_tiles() {
+    const std::array windows{WindowSpec{10}, WindowSpec{5, 0, 3}, WindowSpec{1, 5, 0}};
+    struct FallbackCase {
+        Size size;
+        PanelReserve panel;
+        Rect area;
+    };
+    for (const auto &test : {
+             FallbackCase{{8, 8}, {PanelEdge::Top, 1}, {0, 1, 8, 7}},    // width
+             FallbackCase{{9, 6}, {PanelEdge::Bottom, 1}, {0, 0, 9, 5}}, // height
+         }) {
+        using FocusCase = std::pair<std::optional<WindowId>, WindowId>;
+        for (const auto &[active, visible] : {
+                 FocusCase{1, 1},
+                 FocusCase{5, 5},
+                 FocusCase{std::nullopt, 10},
+                 FocusCase{99, 10},
+             }) {
+            const auto result = calculate_layout(test.size, test.panel, windows, active);
+            check(result.size() == windows.size());
+            for (std::size_t i = 0; i < windows.size(); ++i) {
+                check(result[i] ==
+                      Placement{
+                          windows[i].id,
+                          windows[i].id == visible ? std::optional{test.area} : std::nullopt,
+                      });
+            }
+        }
+    }
+    check(calculate_layout({9, 7}, {PanelEdge::Top, 1}, windows, 5) == std::vector<Placement>{
+                                                                           {10, Rect{0, 1, 4, 6}},
+                                                                           {5, Rect{4, 1, 5, 3}},
+                                                                           {1, Rect{4, 4, 5, 3}},
+                                                                       });
+}
+
+void zero_area_negative_sizes_and_oversized_panels() {
+    constexpr auto min = std::numeric_limits<std::int32_t>::min();
+    constexpr auto max = std::numeric_limits<std::int32_t>::max();
+    const std::array windows{WindowSpec{7}, WindowSpec{8}};
+    const std::vector<Placement> expected{{7, std::nullopt}, {8, std::nullopt}};
+    using EmptyCase = std::pair<Size, PanelReserve>;
+    for (const auto &[size, panel] : {
+             EmptyCase{{0, 42}, {}},
+             EmptyCase{{10, 0}, {}},
+             EmptyCase{{min, 8}, {}},
+             EmptyCase{{8, min}, {PanelEdge::Top, 12}},
+             EmptyCase{{9, 8}, {PanelEdge::Top, max}},
+             EmptyCase{{9, 8}, {PanelEdge::Bottom, 8}},
+         }) {
+        check(calculate_layout(size, panel, windows, 8) == expected);
+    }
+    check(calculate_layout({8, 4}, {PanelEdge::Top, min}, windows) ==
+          calculate_layout({8, 4}, {}, windows));
+}
+
+void more_rows_than_pixels_and_oversized_minimums() {
+    constexpr auto max = std::numeric_limits<std::int32_t>::max();
+    const std::array windows{
+        WindowSpec{2},
+        WindowSpec{3},
+        WindowSpec{4, max, max},
+        WindowSpec{1},
+    };
+    for (const Size size : {Size{1, 1}, Size{1, 10}, Size{100, 2}, Size{100, 9}}) {
+        check(calculate_layout(size, {}, windows, 4) ==
+              std::vector<Placement>{
+                  {2, std::nullopt},
+                  {3, std::nullopt},
+                  {4, Rect{0, 0, size.width, size.height}},
+                  {1, std::nullopt},
+              });
+    }
+    const std::array oversized{WindowSpec{8, max, max}};
+    check(calculate_layout({4, 2}, {}, oversized) == std::vector<Placement>{{8, Rect{0, 0, 4, 2}}});
+}
+
+void maximum_coordinates_do_not_overflow() {
+    constexpr auto max = std::numeric_limits<std::int32_t>::max();
+    const std::array windows{WindowSpec{8}, WindowSpec{9}, WindowSpec{7}};
+    check(calculate_layout({max, max}, {PanelEdge::Top, max - 3}, windows) ==
+          std::vector<Placement>{
+              {8, Rect{0, max - 3, max / 2, 3}},
+              {9, Rect{max / 2, max - 3, max / 2 + 1, 1}},
+              {7, Rect{max / 2, max - 2, max / 2 + 1, 2}},
+          });
+}
+
+void every_available_pixel_has_exactly_one_owner() {
+    const std::array windows{
+        WindowSpec{0}, WindowSpec{1}, WindowSpec{2}, WindowSpec{3}, WindowSpec{4}, WindowSpec{5},
+    };
+    for (int width = 0; width < 10; ++width) {
+        for (int height = 0; height < 10; ++height) {
+            for (const auto edge : {PanelEdge::None, PanelEdge::Top, PanelEdge::Bottom}) {
+                const int start = edge == PanelEdge::Top ? 3 : 0;
+                const int end = edge == PanelEdge::Bottom ? height - 3 : height;
+                for (std::size_t count = 1; count <= windows.size(); ++count) {
+                    const auto placements = calculate_layout({width, height}, {edge, 3},
+                                                             std::span{windows}.first(count), 1);
+                    for (const auto &p : placements) {
+                        if (p.rect) {
+                            const Rect &r = *p.rect;
+                            check(r.x >= 0 && r.y >= start && r.width > 0 && r.height > 0);
+                            check(r.x + r.width <= width && r.y + r.height <= end);
+                        }
+                    }
+                    for (int y = 0; y < height; ++y) {
+                        for (int x = 0; x < width; ++x) {
+                            int hits = 0;
+                            for (const auto &p : placements) {
+                                if (p.rect) {
+                                    const Rect &r = *p.rect;
+                                    hits += x >= r.x && x < r.x + r.width && y >= r.y &&
+                                            y < r.y + r.height;
+                                }
+                            }
+                            check(hits == ((y >= start && y < end) ? 1 : 0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+int main() {
+    const std::array cases{
+        exact_three_window_fixture,
+        zero_one_two_and_panel_visibility,
+        entire_remainders_and_opening_order,
+        minimums_keep_ids_and_resize_restores_tiles,
+        zero_area_negative_sizes_and_oversized_panels,
+        more_rows_than_pixels_and_oversized_minimums,
+        maximum_coordinates_do_not_overflow,
+        every_available_pixel_has_exactly_one_owner,
+    };
+    for (const auto test : cases) {
+        test();
+    }
+    std::cout << cases.size() << " layout tests passed\n";
+}
