@@ -65,6 +65,17 @@ try:
         assert (tmp / 'hypr' / sig / '.socket.sock').is_socket() and pe['XDG_RUNTIME_DIR'] == str(tmp)
         return sp.check_output(['hyprctl', '-i', sig, *args], env=pe, text=True, timeout=4).strip()
 
+    if os.environ.get('RIFT_TEST_WIDE') == '1':
+        # Optional reproducible landscape shot. This output belongs only to
+        # the disposable parent (the real host socket never sees hyprctl).
+        previous = json.loads(ctl('-j','monitors'))
+        assert len(previous) == 1
+        print('wide headless output:', ctl('output','create','headless','RIFT-SHOT'), flush=True)
+        wide = wait(lambda: next((m for m in json.loads(ctl('-j','monitors')) if m['name'] == 'RIFT-SHOT'), None))
+        assert ctl('eval', 'hl.monitor({output="RIFT-SHOT",mode="1960x1071@60",position="0x0",scale=1})') == 'ok'
+        assert ctl('eval', 'hl.monitor({output='+json.dumps(previous[0]['name'])+',disabled=true})') == 'ok'
+        wait(lambda: len(json.loads(ctl('-j','monitors'))) == 1)
+        ctl('dismissnotify', '-1')
     if seat_test:
         # Keep accidental physical input out of the acceptance run. Configure
         # only this disposable nested instance, *before* adding virtual devices.
@@ -97,6 +108,7 @@ try:
             "p=pathlib.Path(os.environ['XDG_RUNTIME_DIR'])/(sys.argv[1]+'.record')\n"
             "def note(s):\n with p.open('a') as f: print(s,file=f)\n"
             "note('socket='+os.environ['WAYLAND_DISPLAY'])\n"
+            "print('\\n\\n  '+sys.argv[1]+' / kitty\\n  '+pathlib.Path(os.environ['WAYLAND_DISPLAY']).name+'\\n',flush=True)\n"
             "for line in sys.stdin: note(line.rstrip('\\n'))\n")
         (conf / 'kitty.conf').write_text(f'linux_display_server wayland\nconfirm_os_window_close 0\n'
             f'shell /usr/bin/python3 {recorder} spawned\n')
@@ -131,7 +143,45 @@ try:
     pic = snap('pair')
     aa = bbox(pic, (170, 34, 17))
     bb = bbox(pic, (25, 201, 99))
-    assert aa and bb and (aa[2] == bb[0])
+    assert aa and bb and (aa[2] + 10 == bb[0])
+    # Sample the actual Rift output, exclusively on the disposable parent.
+    def check_pair(pic, aa, bb, colors):
+        im = Image.open(pic).convert('RGB')
+        x, y = wrapper()['at']
+        w, h = wrapper()['size']
+        assert aa == (x+4, y+4, x+w//2-5, y+h-4), (aa, (x,y,w,h))
+        assert bb == (x+w//2+5, y+4, x+w-4, y+h-4), (bb, (x,y,w,h))
+        bg = im.getpixel((x+w//2, y+h//3))
+        for rect, color in zip([aa, bb], colors):
+            l,t,r,b = rect
+            for i in range(16):
+                for j in range(16):
+                    inside = (i+.5-16)**2 + (j+.5-16)**2 <= 16**2
+                    for px,py in [(l+i,t+j),(r-1-i,t+j),(l+i,b-1-j),(r-1-i,b-1-j)]:
+                        assert im.getpixel((px,py)) == (color if inside else bg), (px,py,i,j,inside,im.getpixel((px,py)),color,bg)
+        assert all(im.getpixel((px,y+h//3)) == bg for px in range(aa[2],bb[0]))
+        assert all(im.getpixel((px,y+h//3)) == bg for px in [x, x+3, x+w-4, x+w-1])
+        return bg
+    bg = check_pair(pic, aa, bb, [(170,34,17), (25,201,99)])
+    print('corners and gap sampled; live background', bg, flush=True)
+    # Resize the nested wrapper while A withholds its new buffer; both the
+    # initially clipped old buffer and the eventually attached one must fit.
+    feed(A, 'pause'); marker('A', 'PAUSE')
+    original = wrapper()['size']
+    assert ctl('eval', 'hl.config({general={gaps_out=36}})') == 'ok'
+    wait(lambda: wrapper()['size'][0] < original[0])
+    time.sleep(.20)
+    p = snap('resize-old-buffer')
+    def pair_at(p):
+        return bbox(p, (170,34,17)), bbox(p, (25,201,99))
+    check_pair(p, *pair_at(p), [(170,34,17), (25,201,99)])
+    feed(A, 'resume'); time.sleep(.15)
+    p = snap('resize-new-buffer')
+    check_pair(p, *pair_at(p), [(170,34,17), (25,201,99)])
+    print('resize clip before/after new SHM', original, '->', wrapper()['size'], flush=True)
+    assert ctl('eval', 'hl.config({general={gaps_out=20}})') == 'ok'
+    wait(lambda: wrapper()['size'] == original)
+    time.sleep(.18)
     print('two real colored clients', aa, bb, flush=True)
     import socket, struct
 
@@ -195,6 +245,14 @@ try:
         return tuple(map(float, m[-1]))
     move(aa[0] + 30, aa[1] + 40)
     marker('A', 'ENTER root')
+    for outside in [(aa[0]+1, aa[1]+1), (aa[2]+3, aa[1]+35)]:
+        before = len(last('A'))
+        move(*outside)
+        wait(lambda: 'LEAVE' in last('A')[before:])
+        start = [len(last(n)) for n in 'AB']
+        click(1); click(0)
+        assert all('BTN ' not in last(n)[idx:] for n,idx in zip('AB', start))
+        move(aa[0]+30, aa[1]+40)
     move(aa[0] + 34, aa[1] + 45)
     assert all((abs(a - b) <= 1 for a, b in zip(pos('A', 'root'), (34, 45)))), pos('A', 'root')
     feed(A, 'show')
@@ -228,7 +286,12 @@ try:
     time.sleep(0.18)
     assert cursorpic('old-client-ignored') is None
     from PIL import ImageChops
-    assert ImageChops.difference(Image.open(tmp / 'old-client-ignored.png').convert('RGB'), Image.open(snap('no-cursor')).convert('RGB')).getbbox() is not None
+    # In software-cursor mode even plain grim captures the parent cursor.
+    # An otherwise solid patch at the known pointer location must contain a
+    # non-green default cursor; the stale client cursor check above still holds.
+    cx, cy = bb[0]+38, bb[1]+49
+    patch = Image.open(tmp/'old-client-ignored.png').convert('RGB').crop((cx-2,cy-2,cx+28,cy+28))
+    assert ImageChops.difference(patch, Image.new('RGB',patch.size,(25,201,99))).getbbox()
     req(6, 5, ints(0))
     send(7, t(), 0, 2560, 1)
     marker('B', 'AXIS 0 10.0')
@@ -244,6 +307,18 @@ try:
     move(bb[0] + 20, bb[1] + 17)
     marker('B', 'ENTER menu')
     assert all((abs(a - b) <= 1 for a, b in zip(pos('B', 'menu'), (10, 9))))
+    # A's popup extends past its right edge, behind B's top-left corner.
+    # B remains on top wherever it actually has pixels.
+    feed(A, 'seam'); marker('A', 'COMMIT menu')
+    for tag, color in [('seam', (255,0,255)), ('seam-recolor', (172,119,0))]:
+        if tag.endswith('recolor'): feed(A, 'recolor')
+        time.sleep(.15)
+        im = Image.open(snap(tag)).convert('RGB')
+        assert im.getpixel((aa[2]+2,aa[1]+1)) == color
+        assert im.getpixel((bb[0]+1,bb[1]+1)) == color
+        assert im.getpixel((bb[0]+8,bb[1]+9)) == (25,201,99)
+    move(bb[0]+1,bb[1]+1); marker('A', 'ENTER menu')
+    move(bb[0]+8,bb[1]+9); marker('B', 'ENTER root')
     feed(A, 'sub')
     time.sleep(0.12)
     move(aa[0] + 70, aa[1] + 66)

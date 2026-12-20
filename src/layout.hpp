@@ -53,4 +53,10 @@ struct Placement {
 calculate_layout(Size output, PanelReserve panel, std::span<const WindowSpec> windows,
                  std::optional<WindowId> active = std::nullopt);
 
+// Insets the logical layout cells without sacrificing client minimum sizes.
+// Shared edges yield a 10 px gap; exterior edges use 4 px.
+[[nodiscard]] std::vector<Placement>
+tile_layout(Size output, PanelReserve panel, std::span<const WindowSpec> windows,
+            std::optional<WindowId> active = std::nullopt);
+
 } // namespace rift

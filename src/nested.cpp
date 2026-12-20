@@ -7,6 +7,7 @@ extern "C" {
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 }
 #include <algorithm>
 #include <array>
@@ -69,6 +70,26 @@ struct Popup {
     void on_destroy(void*);
 };
 
+// Negotiate SSD with clients such as kitty; Rift's server-side policy is
+// borderless. Do not suppress UI that an application draws as actual content.
+struct Decoration {
+    Session& session;
+    wlr_xdg_toplevel_decoration_v1* handle;
+    Hook requested, commit, gone;
+    void configure(void*) {
+        if (handle->toplevel->base->initialized)
+            wlr_xdg_toplevel_decoration_v1_set_mode(handle, WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    }
+    void initial(void*) { if (handle->toplevel->base->initial_commit) configure(nullptr); }
+    void destroy(void*);
+    Decoration(Session& s, wlr_xdg_toplevel_decoration_v1* d) : session(s), handle(d) {
+        requested.connect<&Decoration::configure>(&d->events.request_mode, this);
+        commit.connect<&Decoration::initial>(&d->toplevel->base->surface->events.commit, this);
+        gone.connect<&Decoration::destroy>(&d->events.destroy, this);
+        configure(nullptr);
+    }
+};
+
 enum class Action { next, previous, terminal, close };
 
 struct Session {
@@ -80,11 +101,12 @@ struct Session {
     rift::Pointer pointer;
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
     std::list<Popup> popups;
+    std::list<Decoration> decorations;
     rift::WindowId next_id = 1;
     Window* active{};
     rift::PanelReserve reserve{}; // No panel yet. Layout already consumes the shared contract.
     Hook input, keyboard_gone, key, mods;
-    Hook new_top, new_popup;
+    Hook new_top, new_popup, new_decoration;
     Hook frame, resize, output_gone, backend_gone;
     std::string socket_name;
     wl_event_source* child_signal{};
@@ -305,7 +327,7 @@ struct Session {
         for (auto& win : windows)
             if (win.mapped || &win == preview) specs.push_back(win.spec);
         const auto* selected = preview ? preview : active;
-        return rift::calculate_layout({width, height}, reserve, specs,
+        return rift::tile_layout({width, height}, reserve, specs,
                     selected ? std::optional{selected->id} : std::nullopt);
     }
     void arrange() {
@@ -326,6 +348,7 @@ struct Session {
                 wlr_xdg_toplevel_set_activated(win.top, activated);
         }
     }
+    void on_decoration(void* p) { decorations.emplace_back(*this, static_cast<wlr_xdg_toplevel_decoration_v1*>(p)); }
     void on_top(void* p) {
         auto* top = static_cast<wlr_xdg_toplevel*>(p);
         auto& win = windows.emplace_back(*this, next_id++, top);
@@ -371,8 +394,10 @@ struct Session {
         backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
         auto* shell = wlr_xdg_shell_create(display, 3);
         seat = wlr_seat_create(display, "rift-seat");
-        if (!shell || !seat || !wlr_compositor_create(display, 6, graphics.renderer) ||
+        auto* dm = wlr_xdg_decoration_manager_v1_create(display);
+        if (!shell || !seat || !dm || !wlr_compositor_create(display, 6, graphics.renderer) ||
             !wlr_subcompositor_create(display) || !wlr_data_device_manager_create(display)) return false;
+        new_decoration.connect<&Session::on_decoration>(&dm->events.new_toplevel_decoration, this);
         new_top.connect<&Session::on_top>(&shell->events.new_toplevel, this);
         new_popup.connect<&Session::on_popup>(&shell->events.new_popup, this);
         input.connect<&Session::on_input>(graphics.input, this);
@@ -395,6 +420,10 @@ struct Session {
         rift_output_finish(&graphics);
     }
 };
+
+void Decoration::destroy(void*) {
+    session.decorations.remove_if([this](Decoration& other) { return &other == this; });
+}
 
 void Window::attach() {
     auto* xdg = top->base;

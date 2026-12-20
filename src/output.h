@@ -1,6 +1,7 @@
 // The output/scene headers use C99 array parameters that aren't valid C++.
 #pragma once
 #include <stdbool.h>
+#include <pixman.h>
 #include <wayland-server-core.h>
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,9 @@ void rift_output_size(struct rift_output *, int *w, int *h);
 // Position the window-geometry origin, not the wl_surface buffer origin.
 struct rift_window_scene {
     struct wlr_scene_tree *root, *content;
+    struct rift_output *output;
+    pixman_region32_t shape; // output coordinates; shared by rendering and input
+    int x, y, width, height;
 };
 bool rift_window_create(struct rift_output *, struct wlr_xdg_surface *, struct rift_window_scene *);
 void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,

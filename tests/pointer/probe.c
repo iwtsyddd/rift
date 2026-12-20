@@ -173,12 +173,13 @@ static void pcfg(void *unused, struct xdg_popup *p, int x, int y, int width, int
 }
 static void done(void *unused, struct xdg_popup *p) { puts("POPUP_DONE"); }
 static const struct xdg_popup_listener pl = {.configure = pcfg, .popup_done = done};
-static void open_menu(int grab) {
+static void open_menu(int grab, int seam) {
     struct xdg_positioner *pos = xdg_wm_base_create_positioner(wm);
     xdg_positioner_set_size(pos, 48, 32);
     xdg_positioner_set_anchor_rect(pos, 9, 7, 1, 1);
     xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
     xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    if (seam) xdg_positioner_set_offset(pos, w - 10, -8);
     menu = wl_compositor_create_surface(com);
     ms = xdg_wm_base_get_xdg_surface(wm, menu);
     xdg_surface_add_listener(ms, &xsl, NULL);
@@ -258,9 +259,11 @@ int main(int argc, char **argv) {
                 puts("HIDE");
             }
             if (!strncmp(cmd, "menu", 4))
-                open_menu(0);
+                open_menu(0, 0);
+            if (!strncmp(cmd, "seam", 4)) open_menu(0, 1);
+            if (!strncmp(cmd, "recolor", 7)) draw(menu, 48, 32, 0xffac7700);
             if (!strncmp(cmd, "grab", 4))
-                open_menu(1);
+                open_menu(1, 0);
             if (!strncmp(cmd, "unmap", 5)) {
                 wl_surface_attach(root, NULL, 0, 0);
                 wl_surface_commit(root);

@@ -61,4 +61,28 @@ std::vector<Placement> calculate_layout(Size output, PanelReserve panel,
     return placements;
 }
 
+std::vector<Placement> tile_layout(Size output, PanelReserve panel,
+                                   std::span<const WindowSpec> windows,
+                                   std::optional<WindowId> active) {
+    auto result = calculate_layout(output, panel, windows, active);
+    const int reserved = std::clamp(panel.height, 0, std::max(0, output.height));
+    const int top = panel.edge == PanelEdge::Top ? reserved : 0;
+    const int bottom = output.height - (panel.edge == PanelEdge::Bottom ? reserved : 0);
+    auto inset = [](int& pos, int& size, int minimum, int before, int after) {
+        const int room = std::max(0, size - std::max(1, minimum));
+        const int total = std::min(before + after, room);
+        pos += total * before / (before + after);
+        size -= total;
+    };
+    for (size_t i = 0; i < result.size(); ++i) {
+        if (!result[i].rect) continue;
+        Rect& r = *result[i].rect;
+        inset(r.x, r.width, windows[i].min_width, r.x == 0 ? 4 : 5,
+              r.x + r.width == output.width ? 4 : 5);
+        inset(r.y, r.height, windows[i].min_height, r.y == top ? 4 : 5,
+              r.y + r.height == bottom ? 4 : 5);
+    }
+    return result;
+}
+
 } // namespace rift

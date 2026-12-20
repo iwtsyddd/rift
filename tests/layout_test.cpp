@@ -161,6 +161,24 @@ void more_rows_than_pixels_and_oversized_minimums() {
     check(calculate_layout({4, 2}, {}, oversized) == std::vector<Placement>{{8, Rect{0, 0, 4, 2}}});
 }
 
+void appearance_respects_cells_and_minimums() {
+    const std::array three{WindowSpec{1}, WindowSpec{2}, WindowSpec{3}};
+    check(rift::tile_layout({1918,1029}, {}, std::span{three}.first(2)) ==
+          std::vector<Placement>{{1, Rect{4,4,950,1021}}, {2, Rect{964,4,950,1021}}});
+    check(rift::tile_layout({1918,1029}, {}, std::span{three}.first(1)) ==
+          std::vector<Placement>{{1, Rect{4,4,1910,1021}}});
+    check(rift::tile_layout({100,90}, {PanelEdge::Top,10}, three) ==
+          std::vector<Placement>{{1, Rect{4,14,41,72}}, {2, Rect{55,14,41,31}},
+                                 {3, Rect{55,55,41,31}}});
+    const std::array tight{WindowSpec{1,20,19}, WindowSpec{2,20,20}};
+    check(rift::tile_layout({40,20}, {}, tight) ==
+          std::vector<Placement>{{1, Rect{0,0,20,19}}, {2, Rect{20,0,20,20}}});
+    check(rift::tile_layout({30,20}, {}, tight, 2) ==
+          std::vector<Placement>{{1, {}}, {2, Rect{4,0,22,20}}});
+    check(rift::tile_layout({1,1}, {}, tight, 2) ==
+          std::vector<Placement>{{1, {}}, {2, Rect{0,0,1,1}}});
+}
+
 void maximum_coordinates_do_not_overflow() {
     constexpr auto max = std::numeric_limits<std::int32_t>::max();
     const std::array windows{WindowSpec{8}, WindowSpec{9}, WindowSpec{7}};
@@ -220,6 +238,7 @@ int main() {
         minimums_keep_ids_and_resize_restores_tiles,
         zero_area_negative_sizes_and_oversized_panels,
         more_rows_than_pixels_and_oversized_minimums,
+        appearance_respects_cells_and_minimums,
         maximum_coordinates_do_not_overflow,
         every_available_pixel_has_exactly_one_owner,
     };

@@ -127,14 +127,30 @@ def check_seat(ctx):
             '-o', 'confirm_os_window_close=0', '-o', 'background=#'+color, '--title', name,
             'python3', str(ctx['recorder']), name], dict(ctx['ce'], LIBGL_ALWAYS_SOFTWARE='1'), name)
 
-    a = term('term-a', '411c38'); wait(lambda: read('term-a.record'))
-    b = term('term-b', '18374d'); wait(lambda: read('term-b.record'))
+    a = term('term-a', '171920'); wait(lambda: read('term-a.record'))
+    b = term('term-b', '202531'); wait(lambda: read('term-b.record'))
     def record(name): return read(name+'.record').splitlines()[1:]
     def lines(name, expected): wait(lambda: record(name) == expected)
     def term_rects(tag):
         pic = snap(tag)
-        return [bbox(pic, col) for col in [(65,28,56), (24,55,77)]]
-    tr = wait(lambda: (v if all(v := term_rects('kitty-two')) else None))
+        return [bbox(pic, col) for col in [(23,25,32), (32,37,49)]]
+    move(1,1)  # keep the nested cursor off the contents for pixel assertions
+    from PIL import Image
+    def ready_terms():
+        rects = term_rects('kitty-two')
+        if not all(rects): return None
+        im = Image.open(tmp/'kitty-two.png').convert('RGB')
+        for x,y,r,b in rects:
+            glyphs = im.crop((x+4,y+24,min(x+165,r-4),min(y+150,b-4)))
+            if glyphs.getextrema()[0][1] <= 110: return None
+        return rects
+    tr = wait(ready_terms)
+    # These are real kitty SHM buffers, not the colored fixture clients. Crop
+    # precisely to the disposable Rift window; no desktop or parent chrome.
+    colors = [(23,25,32), (32,37,49)]
+    ctx['check_pair'](tmp/'kitty-two.png', *tr, colors)
+    x,y = ctx['wrapper']()['at']; w,h = ctx['wrapper']()['size']
+    Image.open(tmp/'kitty-two.png').crop((x,y,x+w,y+h)).save(tmp/'rift-two-kitty.png')
     type_line(48); lines('term-b', ['b']); assert record('term-a') == []
     move(tr[0][0]+40, tr[0][1]+40); click(1); click(0)
     type_line(30); lines('term-a', ['a']); assert record('term-b') == ['b']
