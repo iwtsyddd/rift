@@ -9,16 +9,24 @@ opt-in Vulkan was tested on RX 6800 XT (RADV). The live nested tests cover
 two real kitty clients, resizing, popups, focus, theme reload and a clean exit.
 Eidos intentionally has no window titles, tabs or titlebar buttons.
 
+## 09 · Nested acceptance complete
+
+True fullscreen hides Eidos and releases its space and input area. Both the
+XDG client path and Mod+F were tested in a live Wayland session. The integrated
+Vulkan run included real kitty instances, Lua style reload and input isolation.
+No new buffers were submitted to the parent in any of the three one-second
+idle samples (empty, tiled and fullscreen).
+
+On the RX 6800 XT test PC, with a 907 × 464 nested output and two idle kitty
+windows, the Rift process used 10.75 MiB PSS on Pixman and 31.85 MiB on Vulkan.
+These are RAM measurements for Rift alone, excluding the parent, apps and VRAM.
+
 ## Remaining milestones
 
-1. **09 · Close nested acceptance.** Implement and verify real fullscreen,
-   including hiding the panel and reserving no space or clicks. Verify idle
-   redraw behavior and repeat on the integrated build. Keep the existing
-   two-kitty focus, resize, reload and popup regression checks.
-2. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
+1. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
    backend. Test actual presentation, physical input, VT switching, suspend
    and safe exit on AMD first. Keep nested mode and leave login defaults alone.
-3. **11 · Lock and hardware acceptance.** Implement session locking, verify
+2. **11 · Lock and hardware acceptance.** Implement session locking, verify
    input isolation and that a crashed lock client leaves the session locked.
    Test AMD and NVIDIA separately before treating Rift as a daily desktop.
 
