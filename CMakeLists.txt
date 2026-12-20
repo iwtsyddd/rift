@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.20)
+project(rift LANGUAGES C CXX)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-server)
+pkg_check_modules(WLROOTS REQUIRED IMPORTED_TARGET wlroots-0.20>=0.20.2)
+pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
+add_executable(rift src/main.cpp src/nested.cpp src/output.c)
+target_compile_features(rift PRIVATE c_std_11 cxx_std_20)
+set_target_properties(rift PROPERTIES CXX_EXTENSIONS OFF)
+target_compile_definitions(rift PRIVATE WLR_USE_UNSTABLE)
+target_compile_options(rift PRIVATE -Wall -Wextra -Wpedantic)
+target_link_libraries(rift PRIVATE PkgConfig::WAYLAND PkgConfig::WLROOTS PkgConfig::XKB)
