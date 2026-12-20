@@ -25,7 +25,8 @@ public:
     bool launch(const std::string& display, std::string& error) const;
     [[nodiscard]] std::vector<std::string_view> names() const;
 };
-constexpr int launcher_width = 480, launcher_height = 234;
+// Output-relative paint box, inset from the work area (not an input target).
+[[nodiscard]] std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&);
 Panel render_launcher(int width, int height, const Style&, std::string_view query,
                       std::span<const std::string_view> names, std::size_t selected, bool failed);
 }

@@ -15,17 +15,30 @@ window titles or buttons. By default it sits at the top and takes 28 logical
 pixels. [Graphite](themes/graphite.lua) is the default look;
 [Tide](themes/tide.lua) uses a taller blue strip at the bottom.
 
-To try Tide without touching your config, start the built executable with
-`RIFT_THEME="$PWD/themes/tide.lua" /path/to/rift` from this checkout.
-Normally Rift reads `$XDG_CONFIG_HOME/rift/theme.lua` (or
-`~/.config/rift/theme.lua`). Put one example there, edit or replace it and
-press **Super+R** inside Rift (**Alt+R** with `RIFT_MOD=alt`). The strip and
-work area change together without restarting clients. A bad reload keeps the
-last good style; a missing or bad initial theme uses the built-in default.
+### Styling the shell
 
-A theme returns one Lua table: `edge` (top/bottom), integer `height` (18–80)
-and `background`/`foreground` (`#RRGGBB` or `#RRGGBBAA`). Omitted fields use
-built-in defaults. The same table controls tile appearance:
+Start with [the annotated style sheet](themes/style.lua) or
+[Ember](themes/ember.lua), a warm bottom strip with a rounded launcher that
+fades in near the top. To preview either without changing your config, run
+`RIFT_STYLE="$PWD/themes/ember.lua" /path/to/rift` from the checkout.
+
+Copy your choice to `~/.config/rift/style.lua` (or `$XDG_CONFIG_HOME/rift/style.lua`).
+Edit it and press **Mod+R** inside Rift, including while searching. No client
+restart is needed. A bad style keeps the last good one. Priority: explicit
+`RIFT_STYLE`, explicit `RIFT_THEME`, then `style.lua`; when that file is absent,
+Rift still reads the original `theme.lua`. Existing flat themes remain valid.
+
+The style sheet is a restricted Lua table, not a second language. Named
+locals act like palette or spacing tokens. The `panel` and `launcher` tables
+group typography, spacing, placement, corners and colors by component. Use
+`placeholder`, `input_text`, `selected_bg`, `selected_text` and `error` to style
+launcher states. `background` and `foreground` in the launcher inherit the
+root colors when omitted. Set `launcher.duration_ms` and `launcher.ease` for
+a texture fade without animating the input region. The launcher stays
+keyboard-modal even in its transparent corners. For reduced motion set all
+three duration fields to zero. Values, ranges and defaults are in the example.
+
+The same table controls tile appearance:
 
 | Theme key | Default | Meaning |
 | --- | --- | --- |

@@ -3,6 +3,9 @@
 #include <lua.hpp>
 #include <charconv>
 #include <cstdlib>
+#include <cerrno>
+#include <sys/stat.h>
+#include <glib.h>
 #include <memory>
 
 namespace rift::eidos {
@@ -39,6 +42,82 @@ std::uint32_t parse_color(lua_State* l) {
     if (r.ec != std::errc{} || r.ptr != end) luaL_error(l,"invalid color");
     return s.size()==7 ? ((rgb<<8) | 255) : rgb;
 }
+// Helpers run under lua_pcall: do not leave owning C++ temporaries live across Lua errors.
+int number(lua_State* l, const char* field, int lo, int hi) {
+    auto n = lua_tointeger(l,-1);
+    if (!lua_isinteger(l,-1) || n < lo || n > hi)
+        luaL_error(l,"%s must be an integer in %d..%d",field,lo,hi);
+    return static_cast<int>(n);
+}
+Align alignment(lua_State* l) {
+    const auto v = string_at(l,-1);
+    if (v == "start") return Align::Start;
+    if (v == "center") return Align::Center;
+    if (v == "end") return Align::End;
+    luaL_error(l,"expected start, center or end");
+    return Align::Start;
+}
+void font(lua_State* l, std::string& out) {
+    const auto v = string_at(l,-1);
+    if (v.empty() || v.size() > 96 || !g_utf8_validate(v.data(),v.size(),nullptr) ||
+        v.find_first_of("\t\r\n") != v.npos || v.find_first_not_of(' ') == v.npos)
+        luaL_error(l,"font must be a nonempty single-line UTF-8 description (at most 96 bytes)");
+    out.assign(v);
+}
+void section(lua_State* l, Style& s, bool panel) {
+    const int table = lua_gettop(l);
+    if (!lua_istable(l,table)) luaL_error(l,"%s must be a table",panel?"panel":"launcher");
+    lua_pushnil(l);
+    while (lua_next(l,table)) {
+        const auto k = string_at(l,-2);
+        if (panel) {
+            auto& p = s.panel;
+            if (k == "font") font(l,p.font);
+            else if (k == "font_size") p.font_size = number(l,"panel.font_size",8,48);
+            else if (k == "padding") p.padding = number(l,"panel.padding",0,96);
+            else if (k == "radius") p.radius = number(l,"panel.radius",0,40);
+            else if (k == "align") p.align = alignment(l);
+            else luaL_error(l,"unknown panel field: %s",lua_tostring(l,-2));
+        } else {
+            auto& a = s.launcher;
+            struct Metric { const char* name; int& value; int lo, hi; };
+            const Metric metrics[] = {
+                {"width",a.width,160,1600},{"height",a.height,100,1000},
+                {"padding",a.padding,0,40},{"text_padding",a.text_padding,0,40},
+                {"row_height",a.row_height,16,96},{"row_gap",a.row_gap,0,24},
+                {"input_height",a.input_height,18,96},{"gap",a.gap,0,32},
+                {"radius",a.radius,0,64},{"item_radius",a.item_radius,0,48},
+                {"border_width",a.border_width,0,8},{"margin",a.margin,0,128},
+                {"duration_ms",a.duration_ms,0,1000},
+            };
+            bool matched = false;
+            for (const auto& m : metrics) if (k == m.name) {
+                m.value = number(l,m.name,m.lo,m.hi); matched=true; break;
+            }
+            if (!matched) {
+                if (k == "font") font(l,a.font);
+                else if (k == "anchor") a.anchor = alignment(l);
+                else if (k == "background") a.background = parse_color(l);
+                else if (k == "foreground") a.foreground = parse_color(l);
+                else if (k == "border") a.border = parse_color(l);
+                else if (k == "input") a.input = parse_color(l);
+                else if (k == "placeholder") a.placeholder = parse_color(l);
+                else if (k == "input_text") a.input_text = parse_color(l);
+                else if (k == "selected_bg") a.selected_bg = parse_color(l);
+                else if (k == "selected_text") a.selected_text = parse_color(l);
+                else if (k == "error") a.error = parse_color(l);
+                else if (k == "ease") {
+                    const auto v = string_at(l,-1);
+                    if (v == "linear") a.ease = Ease::Linear;
+                    else if (v == "out-cubic") a.ease = Ease::OutCubic;
+                    else if (v == "in-out") a.ease = Ease::InOut;
+                    else luaL_error(l,"launcher.ease must be linear, out-cubic or in-out");
+                } else luaL_error(l,"unknown launcher field: %s",lua_tostring(l,-2));
+            }
+        }
+        lua_pop(l,1);
+    }
+}
 // Runs inside lua_pcall. Do not keep nontrivial C++ locals across Lua errors.
 int decode(lua_State* l) {
     auto& c = *static_cast<Context*>(lua_touserdata(l,1));
@@ -52,7 +131,8 @@ int decode(lua_State* l) {
     lua_pushnil(l);
     while (lua_next(l,1)) {
         auto key = string_at(l,-2);
-        if (key == "height") {
+        if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
+        else if (key == "height") {
             if (!lua_isinteger(l,-1)) return luaL_error(l,"height must be an integer");
             auto h = lua_tointeger(l,-1);
             if (h < min_height || h > max_height) return luaL_error(l,"height outside 18..80");
@@ -116,7 +196,12 @@ bool load_theme(const std::string& path, Style& out, std::string& error) {
     return text && parse_theme(*text, out, error);
 }
 std::string theme_path() {
+    if (auto* p = std::getenv("RIFT_STYLE"); p && *p) return p;
     if (auto* p = std::getenv("RIFT_THEME"); p && *p) return p;
-    return config_path("theme.lua");
+    auto path = config_path("style.lua");
+    struct stat st{};
+    // Only absence falls back. A broken or insecure style is never bypassed.
+    if (!path.empty() && lstat(path.c_str(),&st) < 0 && errno == ENOENT) return config_path("theme.lua");
+    return path;
 }
 }

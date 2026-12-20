@@ -1,48 +1,68 @@
 #include "launcher.hpp"
-#include <pango/pangocairo.h>
-#include <stdexcept>
+#include "eidos_draw.hpp"
 
 namespace rift::eidos {
+namespace {
+constexpr int min_w = 160, min_h = 100;
+}
+std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style& style) {
+    if (output.width < 180 || output.height < 110) return std::nullopt;
+    const auto reserved = std::clamp(reserve.height,0,output.height);
+    const int body_h = output.height-reserved;
+    if (body_h < 110) return std::nullopt;
+    const auto& s = style.launcher;
+    const auto mx = std::clamp(s.margin,0,(output.width-min_w)/2);
+    const auto my = std::clamp(s.margin,0,(body_h-min_h)/2);
+    const auto w = std::clamp(s.width,min_w,std::min(max_width,output.width-2*mx));
+    const auto h = std::clamp(s.height,min_h,std::min(max_width,body_h-2*my));
+    const auto free = body_h-h;
+    const auto top = reserve.edge == PanelEdge::Top ? reserved : 0;
+    const auto y = s.anchor == Align::Start ? my : s.anchor == Align::End ? free-my : free/2;
+    return Rect{(output.width-w)/2,top+y,w,h};
+}
 Panel render_launcher(int width, int height, const Style& style, std::string_view query,
                       std::span<const std::string_view> names, std::size_t selected, bool failed) {
-    Panel out{width,height,std::vector<std::uint32_t>(std::size_t(width)*height)};
-    std::unique_ptr<cairo_surface_t,decltype(&cairo_surface_destroy)> surface{
-        cairo_image_surface_create_for_data(reinterpret_cast<unsigned char*>(out.argb.data()),
-        CAIRO_FORMAT_ARGB32,width,height,width*4),cairo_surface_destroy};
-    std::unique_ptr<cairo_t,decltype(&cairo_destroy)> cr{cairo_create(surface.get()),cairo_destroy};
-    auto rect = [&](unsigned rgb,int x,int y,int w,int h) {
-        cairo_set_source_rgb(cr.get(),(rgb>>16)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.);
-        cairo_rectangle(cr.get(),x,y,w,h); cairo_fill(cr.get());
-    };
-    rect(0x515969,0,0,width,height);
-    rect(style.background>>8,1,1,width-2,height-2);
-    rect(0x101217,10,10,width-20,34);
-    std::unique_ptr<PangoLayout,decltype(&g_object_unref)> layout{pango_cairo_create_layout(cr.get()),g_object_unref};
-    std::unique_ptr<PangoFontDescription,decltype(&pango_font_description_free)> font{
-        pango_font_description_from_string("Sans Medium"),pango_font_description_free};
-    pango_layout_set_font_description(layout.get(),font.get());
-    pango_layout_set_single_paragraph_mode(layout.get(),TRUE);
-    pango_layout_set_ellipsize(layout.get(),PANGO_ELLIPSIZE_END);
-    pango_layout_set_width(layout.get(),(width-40)*PANGO_SCALE);
-    auto label = [&](std::string_view s,int y,unsigned rgb) {
-        cairo_set_source_rgb(cr.get(),(rgb>>16)/255.,((rgb>>8)&255)/255.,(rgb&255)/255.);
-        pango_layout_set_text(layout.get(),s.data(),static_cast<int>(s.size()));
-        cairo_move_to(cr.get(),20,y); pango_cairo_show_layout(cr.get(),layout.get());
-    };
-    label(query.empty() ? "Search applications" : query,18,query.empty()?0xafb9c9:0xffffff);
-    if (names.empty()) label("No matching applications",59,style.foreground>>8);
-    const auto rows = static_cast<std::size_t>((height-74)/28);
+    if (width < min_w || height < min_h || width > max_width || height > max_width)
+        throw std::invalid_argument("invalid launcher dimensions");
+    const auto& s = style.launcher;
+    draw::Canvas canvas(width,height);
+    auto* cr = canvas.cr.get();
+    const Rect outer{0,0,width,height};
+    const int border = std::clamp(s.border_width,0,(height-78)/2);
+    draw::frame(cr,outer,std::min(s.radius,std::min(width,height)/2),border,
+                s.background.value_or(style.background),s.border);
+    draw::path(cr,outer,s.radius);
+    cairo_clip(cr);
+
+    const int padx = std::clamp(s.padding,border,(width-48)/2);
+    const int pady = std::clamp(s.padding,border,(height-78)/2);
+    const int inset = std::clamp(s.text_padding,0,(width-2*padx-24)/2);
+    const int inner_h = height-2*pady;
+    const int gap = std::clamp(s.gap,0,(inner_h-74)/2);
+    const int footer_h = std::clamp(s.row_height,18,std::max(18,(inner_h-2*gap)/3));
+    const int footer_y = height-pady-footer_h;
+    const int input_h = std::clamp(s.input_height,18,inner_h-2*gap-footer_h-18);
+    const int rows_y = pady+input_h+gap;
+    const int rows_h = footer_y-gap-rows_y;
+    const int row = std::clamp(s.row_height,18,rows_h);
+    const int steps = row+s.row_gap;
+    const auto rows = static_cast<std::size_t>((rows_h+s.row_gap)/steps);
     const auto offset = selected >= rows ? selected+1-rows : 0;
-    for (std::size_t i=offset; i<names.size() && i-offset<rows; ++i) {
-        const int y = 52+28*static_cast<int>(i-offset);
-        if (i==selected) rect(0x334663,10,y,width-20,26);
-        label(names[i],y+3,i==selected?0xffffff:style.foreground>>8);
+    const int inner_w = width-2*padx, label_x = padx+inset, label_w = inner_w-2*inset;
+    const auto fg = s.foreground.value_or(style.foreground);
+    draw::Text text(cr,s.font);
+    draw::box(cr,{padx,pady,inner_w,input_h},s.item_radius,s.input);
+    text.label(query.empty() ? "Search applications" : query,{label_x,pady,label_w,input_h},
+               query.empty() ? s.placeholder : s.input_text);
+    if (names.empty())
+        text.label("No matching applications",{label_x,rows_y,label_w,row},fg);
+    for (auto i = offset; i < names.size() && i-offset < rows; ++i) {
+        const int y = rows_y+steps*static_cast<int>(i-offset);
+        if (i==selected) draw::box(cr,{padx,y,inner_w,row},s.item_radius,s.selected_bg);
+        text.label(names[i],{label_x,y,label_w,row},i==selected ? s.selected_text : fg);
     }
-    label(failed ? "Could not launch  ·  see Rift log" : "↑↓  Select     Enter  Open     Esc  Close",
-          height-29,failed?0xffab8b:style.foreground>>8);
-    cairo_surface_flush(surface.get());
-    for (auto s : {cairo_status(cr.get()),cairo_surface_status(surface.get())})
-        if (s != CAIRO_STATUS_SUCCESS) throw std::runtime_error(cairo_status_to_string(s));
-    return out;
+    text.label(failed ? "Could not launch  ·  see Rift log" : "↑↓  Select     Enter  Open     Esc  Close",
+               {label_x,footer_y,label_w,footer_h},failed ? s.error : fg);
+    return canvas.finish();
 }
 }

@@ -57,6 +57,8 @@ def check_seat(ctx):
     check_appearance(ctx, chord)
     from motion_checks import check_motion
     check_motion(ctx, chord)
+    from style_checks import check_styles
+    check_styles(ctx, chord, key)
     clients = []
     for name, color in [('D', 'ffaa2211'), ('E', 'ff19c963'), ('F', 'ffab6655')]:
         clients.append(fixture(name, color))

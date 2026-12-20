@@ -403,6 +403,14 @@ bool rift_output_overlay(struct rift_output *g, const uint32_t *argb, int w, int
     g->overlay_x = x; g->overlay_y = y; g->overlay_w = w; g->overlay_h = h;
     return true;
 }
+// Called before the next paint. Keep the rasterized text/texture and damage
+// only its bounds; there is no animation clock when the fade has finished.
+void rift_overlay_opacity(struct rift_output *g, float opacity) {
+    if (!g->overlay || g->overlay_opacity == opacity) return;
+    g->overlay_opacity = opacity;
+    wlr_damage_ring_add_box(&g->viewport->damage_ring,
+        &(struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h});
+}
 static bool paint_output(struct rift_output *g) {
     // This backend owns one untransformed scale-1 Wayland output. Keep the
     // scene's cropped surface geometry, stacking, damage ring and callbacks.
@@ -439,7 +447,7 @@ static bool paint_output(struct rift_output *g) {
             .texture = g->panel, .dst_box = {0, g->panel_y, g->panel_w, g->panel_h}, .clip = &damage,
         });
         if (g->overlay) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
-            .texture = g->overlay, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
+            .texture = g->overlay, .alpha = &g->overlay_opacity, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
         });
         wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
         ok = wlr_render_pass_submit(pass) && wlr_output_commit_state(g->output, &state);

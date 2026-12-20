@@ -193,19 +193,29 @@ struct Session {
     bool paint_launcher() {
         int w{}, h{};
         rift_output_size(&graphics, &w, &h);
-        const int body_h = h-reserve.height;
-        if (w < 180 || body_h < 110) return false;
-        int lw = std::min(w-16,rift::eidos::launcher_width);
-        int lh = std::min(body_h-8,rift::eidos::launcher_height);
-        const int y = (body_h-lh)/2 + (reserve.edge == rift::PanelEdge::Top ? reserve.height : 0);
+        const auto box = rift::eidos::launcher_box({w,h},reserve,style);
+        if (!box) return false;
         try {
-            auto pixels = rift::eidos::render_launcher(lw,lh,style,launcher.query,launcher.names(),
-                                                       launcher.selected,launch_failed);
-            return rift_output_overlay(&graphics,pixels.argb.data(),lw,lh,(w-lw)/2,y);
+            auto pixels = rift::eidos::render_launcher(box->width,box->height,style,launcher.query,
+                                                       launcher.names(),launcher.selected,launch_failed);
+            return rift_output_overlay(&graphics,pixels.argb.data(),box->width,box->height,box->x,box->y);
         } catch (const std::exception& e) {
             std::fprintf(stderr,"rift: Eidos launcher: %s\n",e.what());
             return false;
         }
+    }
+    std::optional<Window::Clock::time_point> launcher_opened;
+    bool animate_launcher(Window::Clock::time_point now) {
+        if (!launcher_opened) return false;
+        const auto& a = style.launcher;
+        const double t = a.duration_ms ? std::clamp(std::chrono::duration<double,std::milli>(
+            now-*launcher_opened).count()/a.duration_ms, 0., 1.) : 1.;
+        double value = t;
+        if (a.ease == rift::eidos::Ease::OutCubic) value = 1.-(1.-t)*(1.-t)*(1.-t);
+        if (a.ease == rift::eidos::Ease::InOut) value = t*t*(3.-2.*t);
+        rift_overlay_opacity(&graphics,static_cast<float>(value));
+        if (t >= 1.) launcher_opened.reset();
+        return launcher_opened.has_value();
     }
     void open_launcher() {
         if (seat->pointer_state.button_count || wlr_seat_pointer_has_grab(seat)) return;
@@ -213,6 +223,8 @@ struct Session {
         launch_failed = false;
         if (!paint_launcher()) return;
         launcher.visible = true;
+        launcher_opened = Window::Clock::now();
+        animate_launcher(*launcher_opened);
         // Held keys must not be re-sent to the client upon re-entry.
         for (auto k : std::span(kb->keycodes,kb->num_keycodes))
             if (!pending_mod.contains(k)) consumed.insert(k);
@@ -222,6 +234,7 @@ struct Session {
     void close_launcher() {
         if (!launcher.visible) return;
         launcher.visible = false;
+        launcher_opened.reset();
         if (graphics.output) rift_output_overlay(&graphics,nullptr,0,0,0,0);
         focus();
         pointer.refresh();
@@ -259,13 +272,18 @@ struct Session {
         rift::eidos::Style next;
         std::string error;
         if (!rift::eidos::load_theme(path, next, error)) {
-            if (!startup || std::getenv("RIFT_THEME") || error != std::strerror(ENOENT))
+            if (!startup || std::getenv("RIFT_STYLE") || std::getenv("RIFT_THEME") || error != std::strerror(ENOENT))
                 std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
             return;
         }
         if (!update_panel(next)) { std::fputs("rift: Eidos theme upload failed\n", stderr); return; }
         arrange();
+        if (launcher.visible) {
+            if (!paint_launcher()) close_launcher();
+            else { launcher_opened.reset(); rift_overlay_opacity(&graphics,1.f); }
+        }
         focus();
+        pointer.refresh();
     }
     void spawn_terminal() {
         const char* configured = std::getenv("RIFT_TERMINAL");
@@ -408,7 +426,11 @@ struct Session {
         const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
         if (launcher.visible) {
             if (released) pending_mod.erase(code);
-            else { consumed.insert(code); launcher_key(sym,code); }
+            else {
+                consumed.insert(code);
+                if (binding(sym) == Action::reload) perform(Action::reload);
+                else launcher_key(sym,code);
+            }
             return;
         }
         const bool mod_key = binding_mod == WLR_MODIFIER_ALT
@@ -549,7 +571,7 @@ struct Session {
     }
     void on_frame(void*) {
         const auto now = Window::Clock::now();
-        bool again = false;
+        bool again = animate_launcher(now);
         for (auto& win : windows) again |= win.animate(now);
         if (!rift_output_frame(&graphics)) { fail("cannot present nested frame"); return; }
         pointer.refresh();

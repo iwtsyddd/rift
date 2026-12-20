@@ -107,6 +107,7 @@ try:
     themefile.parent.mkdir(parents=True)
     themefile.write_text('return {')  # Broken first launch must still paint the default panel.
     rift_env.pop('RIFT_THEME', None)
+    rift_env.pop('RIFT_STYLE', None)
     if seat_test:
         # Kitty reads only our temporary configuration. The hotkey still spawns
         # the real default binary; its test shell records exactly which socket.
