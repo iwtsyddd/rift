@@ -32,11 +32,16 @@ built-in defaults. The same table controls tile appearance:
 | `border_width` | `2` | Inside rounded outline in logical pixels (0–8; 0 hides it) |
 | `border_active` | `"#87abd6"` | Focused tile outline |
 | `border_inactive` | `"#393f4a"` | Other tile outlines |
-| `open_duration_ms` | `140` | Opening fade in milliseconds (0–1000; 0 disables it) |
+| `open_mode` | `"fade-scale"` | `"fade"` for only the original fade; `"scale"` for center zoom without fade |
+| `open_duration_ms` | `140` | Opening transition in milliseconds (0–1000; 0 disables it) |
+| `layout_duration_ms` | `180` | Reflow on map/unmap in milliseconds (0–1000; 0 disables it) |
 
 Both outline colors also accept `#RRGGBBAA`. Mod+R repaints existing outlines.
-The fade duration is captured at map time: focus, resizing and reload never
-replay it. The tile and its input area remain in place throughout.
+Opening options are captured at map time; focus, output resize and reload
+do not replay the effect. Tiles animate between layout positions when other
+tiles map or unmap. Clients are configured for the final size only; pointer
+coordinates follow the currently drawn tile. When tiles cross in a
+transition, their normal stacking order determines what you see and click.
 Load **only local themes you trust**. The loader accepts an
 owner-controlled regular file (not a symlink); it opens no Lua libraries and
 limits file size to 16 KiB, Lua memory to 512 KiB and VM work to 50k

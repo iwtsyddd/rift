@@ -112,17 +112,22 @@ struct Pointer::State {
     }
     void route(uint32_t t, bool movement) {
         if (!inside) return;
-        double ox, oy;
-        if (target && !rift_surface_origin(target, &ox, &oy)) lost_target(nullptr);
-        auto* s = target ? target : rift_surface_at(g, x, y);
-        if (!s || !rift_surface_origin(s, &ox, &oy)) {
+        double sx = x, sy = y;
+        auto* s = target;
+        if (s && !rift_surface_coords(s, &sx, &sy)) { lost_target(nullptr); s = nullptr; }
+        if (!s) {
+            sx = x; sy = y;
+            s = rift_surface_at(g, x, y);
+            if (s && !rift_surface_coords(s, &sx, &sy)) s = nullptr;
+        }
+        if (!s) {
             wlr_seat_pointer_notify_clear_focus(seat); return;
         }
         if (!target && seat->pointer_state.focused_surface != s)
-            wlr_seat_pointer_notify_enter(seat, s, x - ox, y - oy);
+            wlr_seat_pointer_notify_enter(seat, s, sx, sy);
         auto& p = seat->pointer_state;
-        if (p.focused_surface == s && (movement || p.sx != x - ox || p.sy != y - oy))
-            wlr_seat_pointer_notify_motion(seat, t, x - ox, y - oy);
+        if (p.focused_surface == s && (movement || p.sx != sx || p.sy != sy))
+            wlr_seat_pointer_notify_motion(seat, t, sx, sy);
     }
     void move(double lx, double ly, uint32_t t) {
         x = lx; y = ly;

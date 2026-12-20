@@ -35,11 +35,13 @@ struct rift_window_scene {
     pixman_region32_t border; // inside the tile; paint only, never an input node
     int x, y, width, height, border_width;
     uint32_t border_color;
+    int source_width, source_height;
     float opacity;
 };
 bool rift_window_create(struct rift_output *, struct wlr_xdg_surface *, struct rift_window_scene *);
 void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
-    bool visible, int x, int y, int width, int height);
+    bool visible, int scene_x, int scene_y, int source_width, int source_height,
+    int x, int y, int width, int height);
 void rift_window_style(struct rift_window_scene *, int border_width, uint32_t color);
 void rift_window_opacity(struct rift_window_scene *, float opacity);
 void rift_schedule_frame(struct rift_output *);
@@ -54,9 +56,9 @@ void rift_cursor_surface(struct rift_cursor_image *, struct wlr_surface *, int x
 void rift_cursor_destroy(struct rift_cursor_image *);
 struct wl_surface *rift_parent_surface(struct rift_output *);
 struct wlr_surface *rift_surface_at(struct rift_output *, double x, double y);
-// Even outside this surface during an implicit grab. Account for nested
-// subsurface offsets and the xdg window-geometry origin, not clipped pixels.
-bool rift_surface_origin(struct wlr_surface *, double *x, double *y);
+// Convert presented output coordinates to surface-local coordinates, even
+// outside the surface during an implicit grab.
+bool rift_surface_coords(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 bool rift_output_frame(struct rift_output *);

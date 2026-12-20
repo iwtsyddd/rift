@@ -66,13 +66,21 @@ int decode(lua_State* l) {
         else if (key == "foreground") c.style.foreground = parse_color(l);
         else if (key == "border_active") c.style.border_active = parse_color(l);
         else if (key == "border_inactive") c.style.border_inactive = parse_color(l);
-        else if (key == "border_width" || key == "open_duration_ms") {
+        else if (key == "open_mode") {
+            auto mode = string_at(l,-1);
+            if (mode == "fade") c.style.open_mode = OpenMode::Fade;
+            else if (mode == "scale") c.style.open_mode = OpenMode::Scale;
+            else if (mode == "fade-scale") c.style.open_mode = OpenMode::FadeScale;
+            else return luaL_error(l,"open_mode must be fade, scale or fade-scale");
+        } else if (key == "border_width" || key == "open_duration_ms" || key == "layout_duration_ms") {
             const bool width = key == "border_width";
-            if (!lua_isinteger(l,-1)) return luaL_error(l,"expected integer border_width or open_duration_ms");
+            if (!lua_isinteger(l,-1)) return luaL_error(l,"expected integer width or duration");
             const auto v = lua_tointeger(l,-1);
             if (v < 0 || v > (width ? 8 : 1000))
-                return luaL_error(l, width ? "border_width outside 0..8" : "open_duration_ms outside 0..1000");
-            (width ? c.style.border_width : c.style.open_duration_ms) = static_cast<int>(v);
+                return luaL_error(l, width ? "border_width outside 0..8" : "duration outside 0..1000 ms");
+            auto& field = width ? c.style.border_width : key == "open_duration_ms" ?
+                c.style.open_duration_ms : c.style.layout_duration_ms;
+            field = static_cast<int>(v);
         } else return luaL_error(l,"unknown style field");
         lua_pop(l,1);
     }

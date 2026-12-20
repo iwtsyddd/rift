@@ -14,7 +14,16 @@ origin. ACK does not submit content; the scene uses the wl_surface commit.
 A popup scene is attached to its parent's geometry origin, independently
 of the toplevel content clip. It is not a layout client.
 
-## Local acceptance
+## Animated presentation
+
+Clients receive the final layout size, not a series of intermediate
+configures. While a previously full-sized client draws the new size, Rift
+can fit its last committed buffer to the drawn rectangle. Popups remain
+attached to their owner; the same transform is inverted for pointer
+hit-testing and grab coordinates. See the [theme settings](../README.md#eidos)
+for the opening modes and independent layout duration.
+
+## Original local acceptance before animated presentation
 
 Debug CMake/Ninja, wlroots 0.20.2, Pixman, scale 1, disposable nested
 Hyprland. The two Wofi 1.5.3 instances used native normal-window mode on

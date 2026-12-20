@@ -16,6 +16,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <bit>
 #include <cstdlib>
 #include <cstring>
@@ -41,15 +42,20 @@ struct Window {
     std::string title, app_id;
     bool mapped{};
     using Clock = std::chrono::steady_clock;
-    std::optional<Clock::time_point> opened;
-    std::chrono::milliseconds duration{};
-    bool animate(Clock::time_point now) {
-        if (!opened || !tile) return false;
-        const double t = std::clamp(std::chrono::duration<double>(now - *opened) / duration, 0., 1.);
-        rift_window_opacity(&scene, static_cast<float>(1. - .82 * (1.-t)*(1.-t)));
-        if (t >= 1.) opened.reset();
-        return opened.has_value();
-    }
+    struct Motion {
+        Clock::time_point start;
+        std::chrono::milliseconds length;
+        double remaining(Clock::time_point now) const {
+            const double t = std::clamp(std::chrono::duration<double>(now - start) / length, 0., 1.);
+            return (1.-t)*(1.-t)*(1.-t);
+        }
+    };
+    std::optional<Motion> opening, retiling;
+    rift::eidos::OpenMode open_mode{};
+    rift::Rect from{}, layout_box{}, displayed{};
+    bool fit_pending_buffer{};
+    bool animate(Clock::time_point now);
+    void retile(std::optional<rift::Rect> next, Clock::time_point now, bool animate_layout);
     rift::WindowSpec spec;
     std::optional<rift::Rect> tile;
     Hook gone, commit, map, unmap, set_title, set_app_id, maximize, fullscreen;
@@ -468,16 +474,16 @@ struct Session {
         return rift::tile_layout({width, height}, reserve, specs,
                     selected ? std::optional{selected->id} : std::nullopt);
     }
-    void arrange() {
+    void arrange(bool animate_layout = false) {
         if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
         auto layout = placements();
         auto it = layout.begin();
+        const auto now = Window::Clock::now();
         for (auto& win : windows) {
             if (!win.mapped) continue;
             const auto next = (it++)->rect;
             if (next != win.tile) {
-                win.tile = next;
-                win.place(); // Clip the currently committed content immediately.
+                win.retile(next, now, animate_layout);
                 if (next && (next->width != win.top->scheduled.width ||
                              next->height != win.top->scheduled.height))
                     wlr_xdg_toplevel_set_size(win.top, next->width, next->height);
@@ -510,9 +516,9 @@ struct Session {
         const auto now = Window::Clock::now();
         bool again = false;
         for (auto& win : windows) again |= win.animate(now);
+        if (!rift_output_frame(&graphics)) { fail("cannot present nested frame"); return; }
         pointer.refresh();
-        if (!rift_output_frame(&graphics)) fail("cannot present nested frame");
-        else if (again) rift_schedule_frame(&graphics);
+        if (again) rift_schedule_frame(&graphics);
     }
     void on_resize(void* p) {
         if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
@@ -596,9 +602,65 @@ void Window::attach() {
     on_title(nullptr);
     on_app_id(nullptr);
 }
+static rift::Rect between(rift::Rect a, rift::Rect b, double remaining) {
+    auto edge = [remaining](int x, int y) { return static_cast<int>(std::lround(std::lerp(y, x, remaining))); };
+    const int x = edge(a.x,b.x), y = edge(a.y,b.y);
+    return {x,y,std::max(1,edge(a.x+a.width,b.x+b.width)-x),
+                std::max(1,edge(a.y+a.height,b.y+b.height)-y)};
+}
+bool Window::animate(Clock::time_point now) {
+    if (!tile) return false;
+    const auto old = displayed;
+    layout_box = *tile;
+    if (retiling) {
+        const double left = retiling->remaining(now);
+        if (left > 0) layout_box = between(from, *tile, left);
+        else retiling.reset();
+    }
+    displayed = layout_box;
+    float opacity = 1.f;
+    if (opening) {
+        const double left = opening->remaining(now);
+        if (left <= 0) opening.reset();
+        else {
+            if (open_mode != rift::eidos::OpenMode::Scale) opacity = static_cast<float>(1. - .82 * left);
+            if (open_mode != rift::eidos::OpenMode::Fade) {
+                const auto& r = layout_box;
+                displayed = between({r.x+r.width/2,r.y+r.height/2,1,1}, r, .38 * left);
+            }
+        }
+    }
+    if (old != displayed) place();
+    rift_window_opacity(&scene, opacity);
+    return opening.has_value() || retiling.has_value();
+}
+void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool animate_layout) {
+    const auto& geo = top->base->geometry;
+    if (tile && next && (tile->width != next->width || tile->height != next->height)) {
+        // Keep a previously full-sized buffer filling its tile while the
+        // client asynchronously draws the new size. Don't stretch windows
+        // that deliberately committed content smaller than their configure.
+        fit_pending_buffer |= geo.width == tile->width && geo.height == tile->height;
+    }
+    const auto d = std::chrono::milliseconds{session.style.layout_duration_ms};
+    if (tile && next && animate_layout && d.count()) {
+        from = layout_box;
+        retiling = Motion{now, d};
+    } else retiling.reset();
+    tile = next;
+    if (!tile) fit_pending_buffer = false;
+    animate(now);
+    place();
+}
 void Window::place() {
-    const auto r = tile.value_or(rift::Rect{});
-    rift_window_place(&scene, top->base, tile.has_value(), r.x, r.y, r.width, r.height);
+    const auto target = tile.value_or(rift::Rect{});
+    const auto& geo = top->base->geometry;
+    if (geo.width == target.width && geo.height == target.height) fit_pending_buffer = false;
+    const int source_w = fit_pending_buffer && geo.width > 0 ? geo.width : target.width;
+    const int source_h = fit_pending_buffer && geo.height > 0 ? geo.height : target.height;
+    const auto& r = displayed;
+    rift_window_place(&scene, top->base, tile.has_value(), target.x, target.y, source_w, source_h,
+                      r.x, r.y, r.width, r.height);
 }
 void Window::on_commit(void*) {
     const bool min_changed = spec.min_width != top->current.min_width ||
@@ -619,23 +681,26 @@ void Window::on_commit(void*) {
 }
 void Window::on_map(void*) {
     mapped = true;
-    duration = std::chrono::milliseconds{session.style.open_duration_ms};
-    if (duration.count()) opened = Clock::now();
+    const auto duration = std::chrono::milliseconds{session.style.open_duration_ms};
+    open_mode = session.style.open_mode;
+    if (duration.count()) opening = Motion{Clock::now(), duration};
     else rift_window_opacity(&scene, 1.f);
     if (!session.active || (!session.launcher.visible && !session.seat->pointer_state.button_count && !wlr_seat_keyboard_has_grab(session.seat)))
         session.active = this; // A new map must not steal an in-progress client gesture.
-    session.arrange();
+    session.arrange(true);
     session.focus();
 }
 void Window::on_unmap(void*) {
     mapped = false;
-    opened.reset();
+    opening.reset();
+    retiling.reset();
+    fit_pending_buffer = false;
     tile.reset();
     place();
     if (session.active == this) {
         session.active = session.neighbor(this, true);
     }
-    session.arrange();
+    session.arrange(true);
     session.focus();
 }
 void Window::on_destroy(void*) {

@@ -14,7 +14,7 @@ def check_appearance(ctx, chord):
                               env=ctx['pe'],timeout=3)
         return Image.open(io.BytesIO(raw)).getpixel((0,0))
     def style(width,ms):
-        theme.write_text(f'return {{border_width={width},open_duration_ms={ms},'
+        theme.write_text(f'return {{border_width={width},open_duration_ms={ms},open_mode="fade",layout_duration_ms=0,'
                          'border_active="#eeee66",border_inactive="#235678"}')
         chord(19)
     style(3,1000)

@@ -113,6 +113,10 @@ static void update_border(struct rift_window_scene *win) {
     rounded(&win->border, win->x+d, win->y+d, win->width-2*d, win->height-2*d, r > d ? r-d : 0);
     pixman_region32_subtract(&win->border, &win->shape, &win->border);
 }
+static bool transformed(const struct rift_window_scene *win) {
+    return win->width != win->source_width || win->height != win->source_height ||
+        win->x != win->root->node.x || win->y != win->root->node.y;
+}
 static void invalidate(struct rift_window_scene *win, const pixman_region32_t *area) {
     if (!win->output->output || !pixman_region32_not_empty(area)) return;
     wlr_damage_ring_add(&win->output->viewport->damage_ring, area);
@@ -145,17 +149,26 @@ static void update_shape(struct rift_window_scene *win, int x, int y, int w, int
     invalidate(win, &win->shape);
 }
 void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xdg,
-        bool visible, int x, int y, int width, int height) {
+        bool visible, int scene_x, int scene_y, int source_width, int source_height,
+        int x, int y, int width, int height) {
+    bool was_transformed = win->root->node.enabled && transformed(win);
     if (visible) {
         update_shape(win, x, y, width, height);
-        struct wlr_box clip = { xdg->geometry.x, xdg->geometry.y, width, height };
-        wlr_scene_node_set_position(&win->root->node, x, y);
+        win->source_width = source_width;
+        win->source_height = source_height;
+        struct wlr_box clip = { xdg->geometry.x, xdg->geometry.y, source_width, source_height };
+        wlr_scene_node_set_position(&win->root->node, scene_x, scene_y);
         wlr_scene_node_set_position(&win->content->node, -clip.x, -clip.y);
         // Only crop this toplevel's content, not its popup subtree.
         wlr_scene_subsurface_tree_set_clip(&win->content->node, &clip);
     }
     if (visible != win->root->node.enabled) invalidate(win, &win->shape);
     wlr_scene_node_set_enabled(&win->root->node, visible);
+    if (win->output->output && was_transformed && (!visible || !transformed(win))) {
+        // Clear transformed popups, which may have extended outside the tile.
+        wlr_damage_ring_add_whole(&win->output->viewport->damage_ring);
+        rift_schedule_frame(win->output);
+    }
 }
 void rift_window_destroy(struct rift_window_scene *win) {
     if (win->root) wlr_scene_node_destroy(&win->root->node);
@@ -203,6 +216,10 @@ void rift_cursor_destroy(struct rift_cursor_image *i) {
 struct wl_surface *rift_parent_surface(struct rift_output *g) {
     return wlr_wl_output_get_surface(g->output);
 }
+static void scene_coords(const struct rift_window_scene *win, double *x, double *y) {
+    *x = (*x - win->x) * win->source_width / win->width + win->root->node.x;
+    *y = (*y - win->y) * win->source_height / win->height + win->root->node.y;
+}
 struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     if (g->overlay) return NULL; // The keyboard launcher is modal.
     if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
@@ -213,10 +230,12 @@ struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     wl_list_for_each_reverse(root, &g->scene->tree.children, link) {
         struct rift_window_scene *win = root->data;
         if (!root->enabled || !win) continue;
+        double sx = x, sy = y;
+        scene_coords(win, &sx, &sy);
         wl_list_for_each_reverse(part, &win->root->children, link) {
             if (part == &win->content->node &&
                     !pixman_region32_contains_point(&win->shape, floor(x), floor(y), NULL)) continue;
-            struct wlr_scene_node *hit = wlr_scene_node_at(part, x, y, NULL, NULL);
+            struct wlr_scene_node *hit = wlr_scene_node_at(part, sx, sy, NULL, NULL);
             if (!hit || hit->type != WLR_SCENE_NODE_BUFFER) continue;
             struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(hit));
             if (ss) return ss->surface;
@@ -224,13 +243,13 @@ struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     }
     return NULL;
 }
-bool rift_surface_origin(struct wlr_surface *s, double *x, double *y) {
-    *x = *y = 0;
+bool rift_surface_coords(struct wlr_surface *s, double *x, double *y) {
+    double ox = 0, oy = 0;
     while (s && s->mapped) {
         struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(s);
         if (!sub) break;
-        *x += sub->current.x;
-        *y += sub->current.y;
+        ox += sub->current.x;
+        oy += sub->current.y;
         s = sub->parent;
     }
     if (!s || !s->mapped) return false;
@@ -238,15 +257,20 @@ bool rift_surface_origin(struct wlr_surface *s, double *x, double *y) {
     struct wlr_scene_tree *tree = xdg ? xdg->data : NULL;
     int lx, ly;
     if (!tree || !wlr_scene_node_coords(&tree->node, &lx, &ly)) return false;
-    *x += (double)lx - xdg->geometry.x;
-    *y += (double)ly - xdg->geometry.y;
+    struct wlr_scene_node *node = &tree->node;
+    while (node->parent && node->parent->node.parent) node = &node->parent->node;
+    const struct rift_window_scene *win = node->data;
+    if (!win) return false;
+    scene_coords(win, x, y);
+    *x -= ox + lx - xdg->geometry.x;
+    *y -= oy + ly - xdg->geometry.y;
     return true;
 }
 struct paint {
     struct wlr_render_pass *pass;
     const pixman_region32_t *damage;
-    int origin_x, origin_y; // wlroots walks from each part, relative to its parent
-    const struct rift_window_scene *tile; // null for popup subtrees
+    const struct rift_window_scene *win;
+    bool content;
 };
 static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data) {
     struct paint *p = data;
@@ -257,12 +281,19 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     pixman_region32_t clip;
     pixman_region32_init(&clip);
     pixman_region32_copy(&clip, p->damage);
-    if (p->tile) pixman_region32_intersect(&clip, &clip, &p->tile->shape);
-    float alpha = buf->opacity * (p->tile ? p->tile->opacity : 1.f);
-    if (pixman_region32_not_empty(&clip)) {
+    const struct rift_window_scene *win = p->win;
+    if (p->content) pixman_region32_intersect(&clip, &clip, &win->shape);
+    float alpha = buf->opacity * (p->content ? win->opacity : 1.f);
+    // Iteration starts at the tile part, so x and y omit the root origin.
+    const double sx = (double)win->width / win->source_width;
+    const double sy = (double)win->height / win->source_height;
+    const int left = win->x + lround(x*sx), top = win->y + lround(y*sy);
+    const int w = lround((x+buf->dst_width)*sx) - lround(x*sx);
+    const int h = lround((y+buf->dst_height)*sy) - lround(y*sy);
+    if (w > 0 && h > 0 && pixman_region32_not_empty(&clip)) {
         wlr_render_pass_add_texture(p->pass, &(struct wlr_render_texture_options){
             .texture = tex, .src_box = buf->src_box,
-            .dst_box = {p->origin_x+x, p->origin_y+y, buf->dst_width, buf->dst_height}, .clip = &clip,
+            .dst_box = {left, top, w, h}, .clip = &clip,
             .alpha = &alpha, .filter_mode = buf->filter_mode,
             .transform = wlr_output_transform_invert(buf->transform),
         });
@@ -276,12 +307,12 @@ static void paint_windows(struct rift_output *g, struct paint *p) {
     wl_list_for_each(root, &g->scene->tree.children, link) {
         struct rift_window_scene *win = root->data;
         if (!root->enabled || !win) continue;
-        p->origin_x = root->x; p->origin_y = root->y;
+        p->win = win;
         wl_list_for_each(part, &win->root->children, link) {
             if (!part->enabled) continue;
-            p->tile = part == &win->content->node ? win : NULL;
+            p->content = part == &win->content->node;
             wlr_scene_node_for_each_buffer(part, paint_surface, p);
-            if (!p->tile || !win->border_width || !(win->border_color & 255)) continue;
+            if (!p->content || !win->border_width || !(win->border_color & 255)) continue;
             pixman_region32_t clip;
             pixman_region32_init(&clip);
             pixman_region32_intersect(&clip, &win->border, p->damage);
@@ -329,6 +360,17 @@ static bool paint_output(struct rift_output *g) {
     // This backend owns one untransformed scale-1 Wayland output. Keep the
     // scene's cropped surface geometry, stacking, damage ring and callbacks.
     struct wlr_damage_ring *ring = &g->viewport->damage_ring;
+    // wlroots tracks damage in the underlying, untransformed scene. A
+    // requested frame must also cover scaled content and floating popups.
+    // This does not schedule frames on its own.
+    struct wlr_scene_node *node;
+    wl_list_for_each(node, &g->scene->tree.children, link) {
+        const struct rift_window_scene *win = node->data;
+        if (win && node->enabled && transformed(win)) {
+            wlr_damage_ring_add_whole(ring);
+            break;
+        }
+    }
     if (!g->output->needs_frame && !pixman_region32_not_empty(&ring->current)) return true;
     struct wlr_output_state state;
     wlr_output_state_init(&state);

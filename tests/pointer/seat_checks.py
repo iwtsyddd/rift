@@ -55,12 +55,15 @@ def check_seat(ctx):
 
     from appearance_checks import check_appearance
     check_appearance(ctx, chord)
+    from motion_checks import check_motion
+    check_motion(ctx, chord)
     clients = []
     for name, color in [('D', 'ffaa2211'), ('E', 'ff19c963'), ('F', 'ffab6655')]:
         clients.append(fixture(name, color))
         marker(name, 'COMMIT root')
     d, e, f = clients
     time.sleep(.15)
+    time.sleep(.15) # default layout transition settles
     img = snap('seat-three')
     colors = [(170,34,17), (25,201,99), (171,102,85)]
     rects = [ctx['tile_bbox'](img, c) for c in colors]
