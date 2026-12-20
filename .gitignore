@@ -2,3 +2,6 @@
 *.swp
 *.swo
 *~
+
+# Local CMake/Ninja output
+/build/
