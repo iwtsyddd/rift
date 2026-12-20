@@ -64,7 +64,16 @@ int decode(lua_State* l) {
             else return luaL_error(l,"edge must be top or bottom");
         } else if (key == "background") c.style.background = parse_color(l);
         else if (key == "foreground") c.style.foreground = parse_color(l);
-        else return luaL_error(l,"unknown style field");
+        else if (key == "border_active") c.style.border_active = parse_color(l);
+        else if (key == "border_inactive") c.style.border_inactive = parse_color(l);
+        else if (key == "border_width" || key == "open_duration_ms") {
+            const bool width = key == "border_width";
+            if (!lua_isinteger(l,-1)) return luaL_error(l,"expected integer border_width or open_duration_ms");
+            const auto v = lua_tointeger(l,-1);
+            if (v < 0 || v > (width ? 8 : 1000))
+                return luaL_error(l, width ? "border_width outside 0..8" : "open_duration_ms outside 0..1000");
+            (width ? c.style.border_width : c.style.open_duration_ms) = static_cast<int>(v);
+        } else return luaL_error(l,"unknown style field");
         lua_pop(l,1);
     }
     return 0;

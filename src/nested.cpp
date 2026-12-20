@@ -15,6 +15,7 @@ extern "C" {
 }
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <bit>
 #include <cstdlib>
 #include <cstring>
@@ -39,6 +40,16 @@ struct Window {
     rift_window_scene scene{};
     std::string title, app_id;
     bool mapped{};
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> opened;
+    std::chrono::milliseconds duration{};
+    bool animate(Clock::time_point now) {
+        if (!opened || !tile) return false;
+        const double t = std::clamp(std::chrono::duration<double>(now - *opened) / duration, 0., 1.);
+        rift_window_opacity(&scene, static_cast<float>(1. - .82 * (1.-t)*(1.-t)));
+        if (t >= 1.) opened.reset();
+        return opened.has_value();
+    }
     rift::WindowSpec spec;
     std::optional<rift::Rect> tile;
     Hook gone, commit, map, unmap, set_title, set_app_id, maximize, fullscreen;
@@ -75,7 +86,7 @@ struct Popup {
 };
 
 // Negotiate SSD with clients such as kitty; Rift's server-side policy is
-// borderless. Do not suppress UI that an application draws as actual content.
+// a thin outline only. Do not suppress UI that an application draws as actual content.
 struct Decoration {
     Session& session;
     wlr_xdg_toplevel_decoration_v1* handle;
@@ -472,6 +483,7 @@ struct Session {
                     wlr_xdg_toplevel_set_size(win.top, next->width, next->height);
             }
             const bool activated = active == &win;
+            rift_window_style(&win.scene, style.border_width, activated ? style.border_active : style.border_inactive);
             if (win.top->scheduled.activated != activated)
                 wlr_xdg_toplevel_set_activated(win.top, activated);
         }
@@ -494,7 +506,14 @@ struct Session {
         child.gone.connect<&Popup::on_destroy>(&popup->events.destroy, &child);
         child.commit.connect<&Popup::on_commit>(&popup->base->surface->events.commit, &child);
     }
-    void on_frame(void*) { pointer.refresh(); if (!rift_output_frame(&graphics)) fail("cannot present nested frame"); }
+    void on_frame(void*) {
+        const auto now = Window::Clock::now();
+        bool again = false;
+        for (auto& win : windows) again |= win.animate(now);
+        pointer.refresh();
+        if (!rift_output_frame(&graphics)) fail("cannot present nested frame");
+        else if (again) rift_schedule_frame(&graphics);
+    }
     void on_resize(void* p) {
         if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
         arrange();
@@ -600,6 +619,9 @@ void Window::on_commit(void*) {
 }
 void Window::on_map(void*) {
     mapped = true;
+    duration = std::chrono::milliseconds{session.style.open_duration_ms};
+    if (duration.count()) opened = Clock::now();
+    else rift_window_opacity(&scene, 1.f);
     if (!session.active || (!session.launcher.visible && !session.seat->pointer_state.button_count && !wlr_seat_keyboard_has_grab(session.seat)))
         session.active = this; // A new map must not steal an in-progress client gesture.
     session.arrange();
@@ -607,6 +629,7 @@ void Window::on_map(void*) {
 }
 void Window::on_unmap(void*) {
     mapped = false;
+    opened.reset();
     tile.reset();
     place();
     if (session.active == this) {

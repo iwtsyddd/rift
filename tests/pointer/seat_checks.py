@@ -53,6 +53,8 @@ def check_seat(ctx):
     def type_line(code): key(code); key(28)
     mods(0)
 
+    from appearance_checks import check_appearance
+    check_appearance(ctx, chord)
     clients = []
     for name, color in [('D', 'ffaa2211'), ('E', 'ff19c963'), ('F', 'ffab6655')]:
         clients.append(fixture(name, color))
@@ -61,7 +63,7 @@ def check_seat(ctx):
     time.sleep(.15)
     img = snap('seat-three')
     colors = [(170,34,17), (25,201,99), (171,102,85)]
-    rects = [bbox(img, c) for c in colors]
+    rects = [ctx['tile_bbox'](img, c) for c in colors]
     assert all(rects)
 
     def logs(name): return read(name + '.out')
@@ -113,7 +115,7 @@ def check_seat(ctx):
     part = logs('E')[off:]
     assert part.index(f'MOD {mask} ') < part.index('BTN 272 1'), part
     pic = snap('seat-static')
-    assert [bbox(pic, c) for c in colors] == rects
+    assert [ctx['tile_bbox'](pic, c) for c in colors] == rects
     # Valid held button serial, explicit xdg_popup.grab. The keyboard chord
     # now belongs to the client and the first outside click dismisses, not focuses.
     move(dx+140, dy+108); click(1); feed(d, 'grab'); marker('D', 'COMMIT menu 48x32'); click(0)
@@ -141,7 +143,7 @@ def check_seat(ctx):
     def lines(name, expected): wait(lambda: record(name) == expected)
     def term_rects(tag):
         pic = snap(tag)
-        return [bbox(pic, col) for col in [(57,68,92), (57,76,68)]]
+        return [ctx['tile_bbox'](pic, col) for col in [(57,68,92), (57,76,68)]]
     move(1,1)  # keep the nested cursor off the contents for pixel assertions
     from PIL import Image
     def ready_terms():
@@ -223,6 +225,8 @@ def check_seat(ctx):
     wait(lambda:'key bindings unchanged:' in read('rift.err')[off:])
     (ctx['appdir']/'rift-qa-new.desktop').write_text('[Desktop Entry]\nType=Application\nName=ZZZNew\n'
         'Exec=kitty --config NONE -o linux_display_server=wayland /usr/bin/python3 '+str(ctx['recorder'])+' must-not-start\n')
+    # Closing Beta restored focus to A: the two visible rings have swapped.
+    baseline = panel_region('before-launcher-refocused')
     chord(66); visual('launcher-f8-kept')
     key(44);key(44);key(44);key(28)
     assert not read('must-not-start.record')

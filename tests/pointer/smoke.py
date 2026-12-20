@@ -48,6 +48,11 @@ def bbox(path, rgb):
     eq = ImageChops.difference(im, Image.new('RGB', im.size, rgb))
     r, g, b = eq.split()
     return ImageChops.invert(ImageChops.lighter(r, ImageChops.lighter(g, b)).point(lambda v: 255 if v > 3 else 0)).getbbox()
+def tile_bbox(path, color):
+    # Content is inset by the default two-pixel painted ring.
+    b = bbox(path, color)
+    return (b[0]-2, b[1]-2, b[2]+2, b[3]+2) if b else None
+
 home = tmp / 'home'
 home.mkdir()
 hostsocket = pathlib.Path(os.environ['XDG_RUNTIME_DIR']) / os.environ['WAYLAND_DISPLAY']
@@ -184,8 +189,8 @@ try:
     time.sleep(0.4)
     check_strip('eidos-two', 2)
     pic = snap('pair')
-    aa = bbox(pic, (170, 34, 17))
-    bb = bbox(pic, (25, 201, 99))
+    aa = tile_bbox(pic, (170, 34, 17))
+    bb = tile_bbox(pic, (25, 201, 99))
     assert aa and bb and (aa[2] + 10 == bb[0])
     # Sample the actual Rift output, exclusively on the disposable parent.
     def check_pair(pic, aa, bb, colors):
@@ -195,13 +200,15 @@ try:
         assert aa == (x+4, y+28+4, x+w//2-5, y+h-4), (aa, (x,y,w,h))
         assert bb == (x+w//2+5, y+28+4, x+w-4, y+h-4), (bb, (x,y,w,h))
         bg = im.getpixel((x+w//2, y+h//3))
-        for rect, color in zip([aa, bb], colors):
+        for rect, color, border in zip([aa, bb], colors, [(57,63,74), (135,171,214)]):
             l,t,r,b = rect
             for i in range(16):
                 for j in range(16):
                     inside = (i+.5-16)**2 + (j+.5-16)**2 <= 16**2
+                    inner = i >= 2 and j >= 2 and (i+.5-16)**2 + (j+.5-16)**2 <= 14**2
+                    expected = color if inner else border if inside else bg
                     for px,py in [(l+i,t+j),(r-1-i,t+j),(l+i,b-1-j),(r-1-i,b-1-j)]:
-                        assert im.getpixel((px,py)) == (color if inside else bg), (px,py,i,j,inside,im.getpixel((px,py)),color,bg)
+                        assert im.getpixel((px,py)) == expected, (px,py,i,j,inside,im.getpixel((px,py)),color,bg)
         assert all(im.getpixel((px,y+h//3)) == bg for px in range(aa[2],bb[0]))
         assert all(im.getpixel((px,y+h//3)) == bg for px in [x, x+3, x+w-4, x+w-1])
         return bg
@@ -216,7 +223,7 @@ try:
     time.sleep(.20)
     p = snap('resize-old-buffer')
     def pair_at(p):
-        return bbox(p, (170,34,17)), bbox(p, (25,201,99))
+        return tile_bbox(p, (170,34,17)), tile_bbox(p, (25,201,99))
     check_pair(p, *pair_at(p), [(170,34,17), (25,201,99)])
     feed(A, 'resume'); time.sleep(.15)
     p = snap('resize-new-buffer')

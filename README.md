@@ -25,7 +25,19 @@ last good style; a missing or bad initial theme uses the built-in default.
 
 A theme returns one Lua table: `edge` (top/bottom), integer `height` (18–80)
 and `background`/`foreground` (`#RRGGBB` or `#RRGGBBAA`). Omitted fields use
-built-in defaults. Load **only local themes you trust**. The loader accepts an
+built-in defaults. The same table controls tile appearance:
+
+| Theme key | Default | Meaning |
+| --- | --- | --- |
+| `border_width` | `2` | Inside rounded outline in logical pixels (0–8; 0 hides it) |
+| `border_active` | `"#87abd6"` | Focused tile outline |
+| `border_inactive` | `"#393f4a"` | Other tile outlines |
+| `open_duration_ms` | `140` | Opening fade in milliseconds (0–1000; 0 disables it) |
+
+Both outline colors also accept `#RRGGBBAA`. Mod+R repaints existing outlines.
+The fade duration is captured at map time: focus, resizing and reload never
+replay it. The tile and its input area remain in place throughout.
+Load **only local themes you trust**. The loader accepts an
 owner-controlled regular file (not a symlink); it opens no Lua libraries and
 limits file size to 16 KiB, Lua memory to 512 KiB and VM work to 50k
 instructions. These in-process limits are not isolation for untrusted code.

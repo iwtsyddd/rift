@@ -32,11 +32,17 @@ struct rift_window_scene {
     struct wlr_scene_tree *root, *content;
     struct rift_output *output;
     pixman_region32_t shape; // output coordinates; shared by rendering and input
-    int x, y, width, height;
+    pixman_region32_t border; // inside the tile; paint only, never an input node
+    int x, y, width, height, border_width;
+    uint32_t border_color;
+    float opacity;
 };
 bool rift_window_create(struct rift_output *, struct wlr_xdg_surface *, struct rift_window_scene *);
 void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
     bool visible, int x, int y, int width, int height);
+void rift_window_style(struct rift_window_scene *, int border_width, uint32_t color);
+void rift_window_opacity(struct rift_window_scene *, float opacity);
+void rift_schedule_frame(struct rift_output *);
 void rift_window_destroy(struct rift_window_scene *);
 struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *);
 struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *);
