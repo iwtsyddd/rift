@@ -65,7 +65,22 @@ struct Session {
         auto* dev = static_cast<wlr_input_device*>(p);
         if (dev->type != WLR_INPUT_DEVICE_KEYBOARD || kb) return;
         kb = wlr_keyboard_from_input_device(dev);
-        // Keep the host keymap supplied by the Wayland backend.
+        // A nested seat can announce its keyboard before sending a usable map.
+        // Do not expose NO_KEYMAP to clients: install the local XKB rules default
+        // only if needed. wlroots forwards any later host keymap through the seat.
+        if (!kb->keymap) {
+            auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+            auto* keymap = context ? xkb_keymap_new_from_names(
+                context, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
+            const bool mapped = keymap && wlr_keyboard_set_keymap(kb, keymap);
+            if (keymap) xkb_keymap_unref(keymap);
+            if (context) xkb_context_unref(context);
+            if (!mapped) {
+                kb = nullptr;
+                std::fputs("rift: unable to load a keyboard keymap\n", stderr);
+                return;
+            }
+        }
         wlr_seat_set_keyboard(seat, kb);
         wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD);
         key.connect<&Session::on_key>(&kb->events.key, this);
