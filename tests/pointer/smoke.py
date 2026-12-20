@@ -1,0 +1,293 @@
+"""Opt-in nested integration smoke. All input targets the newly created private
+Hyprland socket. No existing input destination or socket is accepted as an argument.
+Keep the printed private /tmp directory for screenshot and event-log inspection.
+"""
+import os, subprocess as sp, time, tempfile, pathlib, re, json, sys, stat
+from PIL import Image
+if len(sys.argv) != 2:
+    raise SystemExit('usage: smoke.py /path/to/rift/build-directory')
+if not __debug__:
+    raise RuntimeError('run without -O: assertions are acceptance checks')
+D = pathlib.Path(sys.argv[1]).resolve()
+QA = pathlib.Path(__file__).resolve().parent
+tmp = pathlib.Path(tempfile.mkdtemp(prefix='rift-pointer-', dir='/tmp'))
+print('RUN', tmp, flush=True)
+files = []
+procs = []
+
+def outfile(name):
+    f = (tmp / name).open('w')
+    files.append(f)
+    return f
+
+def read(name):
+    return (tmp / name).read_text(errors='replace') if (tmp / name).exists() else ''
+
+def wait(fn):
+    end = time.monotonic() + 7
+    while time.monotonic() < end:
+        v = fn()
+        if v:
+            return v
+        time.sleep(0.04)
+    raise RuntimeError('timeout ' + str(fn))
+
+def proc(args, env, name, **kw):
+    p = sp.Popen(list(map(str, args)), env=env, stdout=outfile(name + '.out'), stderr=outfile(name + '.err'), **kw)
+    procs.append(p)
+    return p
+
+def feed(p, s):
+    p.stdin.write(s.encode() + b'\n')
+    p.stdin.flush()
+
+def bbox(path, rgb):
+    im = Image.open(path).convert('RGB')
+    from PIL import ImageChops
+    eq = ImageChops.difference(im, Image.new('RGB', im.size, rgb))
+    r, g, b = eq.split()
+    return ImageChops.invert(ImageChops.lighter(r, ImageChops.lighter(g, b)).point(lambda v: 255 if v > 3 else 0)).getbbox()
+home = tmp / 'home'
+home.mkdir()
+hostsocket = pathlib.Path(os.environ['XDG_RUNTIME_DIR']) / os.environ['WAYLAND_DISPLAY']
+assert hostsocket.is_socket() and tmp.stat().st_uid == os.getuid() and (stat.S_IMODE(tmp.stat().st_mode) == 448)
+base = {k: v for k, v in os.environ.items() if not k.startswith(('XDG_', 'DBUS_', 'HYPR', 'WAYLAND_', 'DISPLAY'))}
+base.update(XDG_RUNTIME_DIR=str(tmp), HOME=str(home), XDG_CONFIG_HOME=str(home / 'cfg'), XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'), XDG_STATE_HOME=str(home / 'state'), LIBSEAT_BACKEND='seatd', SEATD_SOCK=str(tmp / 'no-seat'), NO_AT_BRIDGE='1', GTK_USE_PORTAL='0', GDK_BACKEND='wayland')
+try:
+    host = proc(['dbus-run-session', '--', 'Hyprland', '--config', QA / 'hyprland.lua'], dict(base, WAYLAND_DISPLAY=str(hostsocket)), 'parent', start_new_session=True)
+    parent = wait(lambda: next((p for p in tmp.glob('wayland-*') if p.is_socket()), None))
+    sig = wait(lambda: next((p.parent.name for p in (tmp / 'hypr').glob('*/.socket.sock') if p.is_socket()), None))
+    assert host.poll() == None and parent.parent == tmp and (not parent.samefile(hostsocket))
+    pe = dict(base, WAYLAND_DISPLAY=str(parent), HYPRLAND_INSTANCE_SIGNATURE=sig)
+
+    def ctl(*args):
+        assert (tmp / 'hypr' / sig / '.socket.sock').is_socket() and pe['XDG_RUNTIME_DIR'] == str(tmp)
+        return sp.check_output(['hyprctl', '-i', sig, *args], env=pe, text=True, timeout=4).strip()
+
+    def wrapper():
+        a = json.loads(ctl('-j', 'clients'))
+        assert len(a) <= 1
+        if a:
+            assert a[0]['pid'] == rift.pid and a[0]['class'] == 'org.rift.Nested'
+            return a[0]
+
+    def snap(tag):
+        target = tmp / (tag + '.png')
+        sp.run(['grim', str(target)], env=pe, check=True, timeout=5)
+        return target
+    rift = proc([D / 'rift'], dict(pe), 'rift')
+    wait(lambda: 'WAYLAND_DISPLAY=' in read('rift.out'))
+    child = tmp / read('rift.out').strip().split('=')[1]
+    assert child.parent == tmp and child.name == f'rift-{rift.pid}' and child.is_socket() and (not child.samefile(parent))
+    ce = dict(base, WAYLAND_DISPLAY=str(child))
+    a = wait(wrapper)
+    print('wrapper', a['size'], flush=True)
+
+    def marker(name, marker):
+        return wait(lambda: marker in read(name + '.out'))
+
+    def fixture(name, color, *extra):
+        return proc([tmp / 'client', name, color, *extra], ce, name, stdin=sp.PIPE)
+    proto = pathlib.Path(sp.check_output(['pkg-config', '--variable=pkgdatadir', 'wayland-protocols'], text=True).strip())
+    xdg = proto / 'stable/xdg-shell/xdg-shell.xml'
+    rel = proto / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml'
+    for xml, stem, header in [(xdg, 'xdg', 'xdg-shell-client-protocol.h'), (rel, 'relative', 'relative-pointer-client.h')]:
+        for mode, dest in [('client-header', header), ('private-code', stem + '.c')]:
+            sp.run(['wayland-scanner', mode, xml, tmp / dest], check=True)
+    sp.run(['cc', '-std=c11', QA / 'probe.c', tmp / 'xdg.c', tmp / 'relative.c', '-I', tmp, '-lwayland-client', '-o', tmp / 'client'], check=True)
+    A = fixture('A', 'ffaa2211')
+    marker('A', 'COMMIT root')
+    B = fixture('B', 'ff19c963')
+    marker('B', 'COMMIT root')
+    time.sleep(0.4)
+    pic = snap('pair')
+    aa = bbox(pic, (170, 34, 17))
+    bb = bbox(pic, (25, 201, 99))
+    assert aa and bb and (aa[2] == bb[0])
+    print('two real colored clients', aa, bb, flush=True)
+    import socket, struct
+
+    def ints(*v):
+        return struct.pack('=' + str(len(v)) + 'I', *v)
+
+    def string(s):
+        v = s.encode() + b'\x00'
+        return ints(len(v)) + v + b'\x00' * (-len(v) % 4)
+    sock = socket.socket(socket.AF_UNIX)
+    sock.settimeout(3)
+    assert parent.is_socket() and parent.parent == tmp and (not parent.samefile(hostsocket)) and (host.poll() is None) and (wrapper()['pid'] == rift.pid)
+    # Never point the virtual input socket at the desktop.
+    sock.connect(str(parent))
+
+    def req(obj, op, payload=b''):
+        sock.sendall(ints(obj, (8 + len(payload)) * 65536 + op) + payload)
+
+    def get(n):
+        b = b''
+        while len(b) < n:
+            c = sock.recv(n - len(b))
+            assert c
+            b += c
+        return b
+    req(1, 1, ints(2))
+    req(1, 0, ints(3))
+    names = {}
+    while True:
+        obj, hdr = struct.unpack('=II', get(8))
+        data = get((hdr >> 16) - 8)
+        if (obj, hdr & 65535) == (3, 0):
+            break
+        if (obj, hdr & 65535) == (2, 0):
+            n, l = struct.unpack_from('=II', data)
+            names[data[8:8 + l - 1].decode()] = n
+    for iface, num in [('zwlr_virtual_pointer_manager_v1', 4), ('wl_seat', 5)]:
+        req(2, 0, ints(names[iface]) + string(iface) + ints(1, num))
+    req(4, 0, ints(5, 6))
+
+    def t():
+        return int(time.monotonic() * 1000) & 4294967295
+
+    def send(op, *v):
+        req(6, op, ints(*v))
+        req(6, 4)
+        time.sleep(0.12)
+    mw, mh = Image.open(pic).size
+
+    def move(x, y):
+        send(1, t(), x, y, mw, mh)
+
+    def click(v, b=272):
+        send(2, t(), b, v)
+
+    def last(name):
+        return read(name + '.out')
+
+    def pos(name, tag):
+        m = re.findall('(?:ENTER ' + tag + '|MOVE) ([-\\d.]+) ([-\\d.]+)', last(name))
+        return tuple(map(float, m[-1]))
+    move(aa[0] + 30, aa[1] + 40)
+    marker('A', 'ENTER root')
+    move(aa[0] + 34, aa[1] + 45)
+    assert all((abs(a - b) <= 1 for a, b in zip(pos('A', 'root'), (34, 45)))), pos('A', 'root')
+    feed(A, 'show')
+    marker('A', 'SHOW')
+    time.sleep(0.2)
+
+    def cursorpic(tag):
+        target = tmp / (tag + '.png')
+        sp.run(['grim', '-c', str(target)], env=pe, check=True, timeout=4)
+        return bbox(target, (17, 254, 34))
+    shown = cursorpic('cursor-client')
+    assert shown, shown
+    feed(A, 'hide')
+    marker('A', 'HIDE')
+    time.sleep(0.2)
+    assert cursorpic('cursor-hide') is None
+    feed(A, 'show')
+    time.sleep(0.2)
+    click(1)
+    marker('A', 'BTN 272 1')
+    move(bb[0] + 32, bb[1] + 47)
+    assert 'BTN' not in last('B') and pos('A', 'root')[0] > aa[2] - aa[0]
+    click(1, 273)
+    click(0)
+    assert 'BTN 273 1' in last('A') and 'BTN 272 0' in last('A')
+    move(bb[0] + 38, bb[1] + 49)
+    click(0, 273)
+    marker('B', 'ENTER root')
+    assert 'BTN 273 0' in last('A') and 'BTN' not in last('B')
+    feed(A, 'show')
+    time.sleep(0.18)
+    assert cursorpic('old-client-ignored') is None
+    from PIL import ImageChops
+    assert ImageChops.difference(Image.open(tmp / 'old-client-ignored.png').convert('RGB'), Image.open(snap('no-cursor')).convert('RGB')).getbbox() is not None
+    req(6, 5, ints(0))
+    send(7, t(), 0, 2560, 1)
+    marker('B', 'AXIS 0 10.0')
+    assert 'STEP 120' in last('B') and 'SOURCE 0' in last('B')
+    print('wheel delivered', flush=True)
+    send(0, t(), 256 * 6, 256 * 3)
+    marker('B', 'REL 6.0 3.0 6.0 3.0')
+    assert 'REL ' not in last('A')
+    print('real relative event', flush=True)
+    feed(B, 'menu')
+    marker('B', 'COMMIT menu')
+    time.sleep(0.15)
+    move(bb[0] + 20, bb[1] + 17)
+    marker('B', 'ENTER menu')
+    assert all((abs(a - b) <= 1 for a, b in zip(pos('B', 'menu'), (10, 9))))
+    feed(A, 'sub')
+    time.sleep(0.12)
+    move(aa[0] + 70, aa[1] + 66)
+    marker('A', 'ENTER sub')
+    assert all((abs(a - b) <= 1 for a, b in zip(pos('A', 'sub'), (10, 11))))
+    feed(A, 'show')
+    time.sleep(0.12)
+    assert cursorpic('sub-show')
+    feed(A, 'stale')
+    time.sleep(0.12)
+    assert cursorpic('stale-ignored')
+    feed(A, 'hole')
+    time.sleep(0.12)
+    move(aa[0] + 71, aa[1] + 67)
+    assert all((abs(a - b) <= 1 for a, b in zip(pos('A', 'root'), (71, 67))))
+    move(aa[0] + 62, aa[1] + 58)
+    time.sleep(0.1)
+    assert all((abs(a - b) <= 1 for a, b in zip(pos('A', 'sub'), (2, 3))))
+    click(1)
+    move(bb[0] + 22, bb[1] + 18)
+    n = len(last('B'))
+    feed(A, 'unmap')
+    marker('A', 'UNMAP')
+    time.sleep(0.2)
+    click(0)
+    assert 'BTN 272 0' not in last('B')[n:]
+    feed(A, 'quit')
+    assert A.wait(3) == 0
+    move(aa[0] + 190, aa[1] + 90)
+    marker('B', 'ENTER root')
+    click(1)
+    marker('B', 'BTN 272 1')
+    feed(B, 'quit')
+    assert B.wait(3) == 0
+    click(0)
+    assert rift.poll() is None
+    C = fixture('C', 'ff19c963')
+    marker('C', 'COMMIT root')
+    time.sleep(0.2)
+    move(aa[0] + 40, aa[1] + 30)
+    marker('C', 'ENTER root')
+    click(1)
+    click(0)
+    marker('C', 'BTN 272 0')
+    move(1, 1)
+    marker('C', 'LEAVE')
+    feed(C, 'quit')
+    assert C.wait(3) == 0
+    assert 'NO_CONSTRAINTS' in last('C')
+    sock.close()
+    print('drag across clients + 2 buttons + popup + subsurface + unmap/destroy + outer leave PASS', flush=True)
+    msg = ctl('eval', 'hl.dispatch(hl.dsp.window.close())')
+    print('normal wrapper close', msg, flush=True)
+    assert rift.wait(4) == 0 and (not child.exists()) and hostsocket.is_socket()
+    print('PASS', tmp, flush=True)
+finally:
+    import signal
+    for p in reversed(procs):
+        if p.poll() is None:
+            try:
+                if p is host:
+                    os.killpg(p.pid, signal.SIGTERM)
+                else:
+                    p.terminate()
+                p.wait(2)
+            except sp.TimeoutExpired:
+                if p is host:
+                    os.killpg(p.pid, signal.SIGKILL)
+                else:
+                    p.kill()
+                p.wait(2)
+            except ProcessLookupError:
+                pass
+    for f in files:
+        f.close()

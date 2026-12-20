@@ -1,5 +1,10 @@
 #include "output.h"
 #include <time.h>
+#include <stdlib.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_subcompositor.h>
 #include <wlr/backend/wayland.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
@@ -32,7 +37,8 @@ bool rift_output_start(struct rift_output *g, struct wl_display *d) {
     bool ok = wlr_output_commit_state(g->output, &state);
     wlr_output_state_finish(&state);
     if (!ok) return false;
-    wlr_output_create_global(g->output, d);
+    g->layout = wlr_output_layout_create(d);
+    if (!g->layout || !wlr_output_layout_add(g->layout, g->output, 0, 0)) return false;
     g->viewport = wlr_scene_output_create(g->scene, g->output);
     g->frame = &g->output->events.frame;
     g->request_state = &g->output->events.request_state;
@@ -75,6 +81,66 @@ struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct w
 struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *tree) {
     return &tree->node.events.destroy;
 }
+struct rift_cursor_image {
+    struct wlr_cursor *cursor;
+    struct wlr_xcursor_manager *theme;
+};
+struct rift_cursor_image *rift_cursor_create(struct rift_output *g) {
+    struct rift_cursor_image *image = calloc(1, sizeof(*image));
+    if (!image) return NULL;
+    image->cursor = wlr_cursor_create();
+    image->theme = wlr_xcursor_manager_create(NULL, 24);
+    if (!image->cursor || !image->theme || !wlr_xcursor_manager_load(image->theme, 1)) {
+        rift_cursor_destroy(image); return NULL;
+    }
+    wlr_cursor_attach_output_layout(image->cursor, g->layout);
+    rift_cursor_shape(image, "default");
+    return image;
+}
+void rift_cursor_move(struct rift_cursor_image *i, double x, double y) {
+    wlr_cursor_warp_closest(i->cursor, NULL, x, y);
+}
+void rift_cursor_shape(struct rift_cursor_image *i, const char *name) {
+    wlr_cursor_set_xcursor(i->cursor, i->theme,
+        wlr_xcursor_manager_get_xcursor(i->theme, name, 1) ? name : "left_ptr");
+}
+void rift_cursor_surface(struct rift_cursor_image *i, struct wlr_surface *s, int x, int y) {
+    wlr_cursor_set_surface(i->cursor, s, x, y);
+}
+void rift_cursor_destroy(struct rift_cursor_image *i) {
+    if (!i) return;
+    if (i->cursor) wlr_cursor_destroy(i->cursor);
+    if (i->theme) wlr_xcursor_manager_destroy(i->theme);
+    free(i);
+}
+struct wl_surface *rift_parent_surface(struct rift_output *g) {
+    return wlr_wl_output_get_surface(g->output);
+}
+struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
+    double sx, sy;
+    struct wlr_scene_node *node = wlr_scene_node_at(&g->scene->tree.node, x, y, &sx, &sy);
+    if (!node || node->type != WLR_SCENE_NODE_BUFFER) return NULL;
+    struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+    return ss ? ss->surface : NULL;
+}
+bool rift_surface_origin(struct wlr_surface *s, double *x, double *y) {
+    *x = *y = 0;
+    while (s && s->mapped) {
+        struct wlr_subsurface *sub = wlr_subsurface_try_from_wlr_surface(s);
+        if (!sub) break;
+        *x += sub->current.x;
+        *y += sub->current.y;
+        s = sub->parent;
+    }
+    if (!s || !s->mapped) return false;
+    struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(s);
+    struct wlr_scene_tree *tree = xdg ? xdg->data : NULL;
+    int lx, ly;
+    if (!tree || !wlr_scene_node_coords(&tree->node, &lx, &ly)) return false;
+    *x += (double)lx - xdg->geometry.x;
+    *y += (double)ly - xdg->geometry.y;
+    return true;
+}
 bool rift_output_frame(struct rift_output *g) {
     if (!wlr_scene_output_commit(g->viewport, NULL)) return false;
     struct timespec now;
@@ -84,6 +150,7 @@ bool rift_output_frame(struct rift_output *g) {
 }
 void rift_output_finish(struct rift_output *g) {
     if (g->scene) wlr_scene_node_destroy(&g->scene->tree.node);
+    if (g->layout) wlr_output_layout_destroy(g->layout);
     if (g->backend) wlr_backend_destroy(g->backend);
     if (g->allocator) wlr_allocator_destroy(g->allocator);
     if (g->renderer) wlr_renderer_destroy(g->renderer);

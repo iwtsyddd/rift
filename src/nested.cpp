@@ -1,3 +1,5 @@
+#include "pointer.hpp"
+#include "hook.hpp"
 #include "nested.hpp"
 #include "layout.hpp"
 #include "output.h"
@@ -13,26 +15,7 @@ extern "C" {
 #include <type_traits>
 
 namespace {
-struct Hook {
-    wl_listener listener{};
-    void* owner{};
-    Hook() { wl_list_init(&listener.link); }
-    Hook(const Hook&) = delete;
-    Hook& operator=(const Hook&) = delete;
-    void reset() { wl_list_remove(&listener.link); wl_list_init(&listener.link); }
-    ~Hook() { reset(); }
-    template<auto Method, class T> void connect(wl_signal* signal, T* object) {
-        reset();
-        owner = object;
-        listener.notify = [](wl_listener* node, void* data) {
-            auto* hook = reinterpret_cast<Hook*>(node);
-            (static_cast<T*>(hook->owner)->*Method)(data);
-        };
-        wl_signal_add(signal, &listener);
-    }
-};
-static_assert(std::is_standard_layout_v<Hook> && offsetof(Hook, listener) == 0);
-
+using rift::Hook;
 struct Session;
 struct Window {
     Session& session;
@@ -82,6 +65,7 @@ struct Session {
     rift_output graphics{};
     wlr_seat* seat{};
     wlr_keyboard* kb{};
+    rift::Pointer pointer;
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
     std::list<Popup> popups;
     rift::WindowId next_id = 1;
@@ -112,7 +96,7 @@ struct Session {
         keyboard_gone.reset(); key.reset(); mods.reset();
         kb = nullptr;
         wlr_seat_set_keyboard(seat, nullptr);
-        wlr_seat_set_capabilities(seat, 0);
+        wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
     }
     void on_input(void* p) {
         auto* dev = static_cast<wlr_input_device*>(p);
@@ -135,7 +119,7 @@ struct Session {
             }
         }
         wlr_seat_set_keyboard(seat, kb);
-        wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD);
+        wlr_seat_set_capabilities(seat, seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
         key.connect<&Session::on_key>(&kb->events.key, this);
         mods.connect<&Session::on_modifiers>(&kb->events.modifiers, this);
         keyboard_gone.connect<&Session::on_keyboard_gone>(&dev->events.destroy, this);
@@ -188,17 +172,19 @@ struct Session {
         child.gone.connect<&Popup::on_destroy>(&popup->events.destroy, &child);
         child.commit.connect<&Popup::on_commit>(&popup->base->surface->events.commit, &child);
     }
-    void on_frame(void*) { if (!rift_output_frame(&graphics)) fail("cannot present nested frame"); }
+    void on_frame(void*) { pointer.refresh(); if (!rift_output_frame(&graphics)) fail("cannot present nested frame"); }
     void on_resize(void* p) {
         if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
         arrange();
         focus();
     }
     void on_output_gone(void*) {
+        pointer.stop();
         frame.reset(); resize.reset(); output_gone.reset(); graphics.output = nullptr;
         wl_display_terminate(display);
     }
     void on_backend_gone(void*) {
+        pointer.stop();
         input.reset(); backend_gone.reset(); graphics.backend = nullptr;
         wl_display_terminate(display);
     }
@@ -216,12 +202,14 @@ struct Session {
         frame.connect<&Session::on_frame>(graphics.frame, this);
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
+        if (!pointer.start(display, seat, &graphics)) return false;
         std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
         std::fflush(stdout);
         wl_display_run(display);
         return ok;
     }
     ~Session() {
+        pointer.stop();
         wl_display_destroy_clients(display);
         // Tear down the server-owned graphics while callback storage still exists.
         rift_output_finish(&graphics);

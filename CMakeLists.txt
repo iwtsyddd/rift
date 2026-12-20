@@ -5,12 +5,21 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-server)
 pkg_check_modules(WLROOTS REQUIRED IMPORTED_TARGET wlroots-0.20>=0.20.2)
 pkg_check_modules(XKB REQUIRED IMPORTED_TARGET xkbcommon)
-add_executable(rift src/main.cpp src/nested.cpp src/layout.cpp src/output.c)
+pkg_check_modules(WLCLIENT REQUIRED IMPORTED_TARGET wayland-client>=1.24)
+pkg_get_variable(PROTOCOLS wayland-protocols pkgdatadir)
+find_program(SCANNER wayland-scanner REQUIRED)
+set(REL_XML "${PROTOCOLS}/unstable/relative-pointer/relative-pointer-unstable-v1.xml")
+add_custom_command(OUTPUT relative-pointer-client.h relative-pointer-code.c
+    COMMAND "${SCANNER}" client-header "${REL_XML}" relative-pointer-client.h
+    COMMAND "${SCANNER}" private-code "${REL_XML}" relative-pointer-code.c
+    DEPENDS "${REL_XML}" VERBATIM)
+add_executable(rift src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/main.cpp src/nested.cpp src/layout.cpp src/output.c)
+target_include_directories(rift PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(rift PRIVATE c_std_11 cxx_std_20)
 set_target_properties(rift PROPERTIES CXX_EXTENSIONS OFF)
 target_compile_definitions(rift PRIVATE WLR_USE_UNSTABLE)
 target_compile_options(rift PRIVATE -Wall -Wextra -Wpedantic)
-target_link_libraries(rift PRIVATE PkgConfig::WAYLAND PkgConfig::WLROOTS PkgConfig::XKB)
+target_link_libraries(rift PRIVATE PkgConfig::WAYLAND PkgConfig::WLROOTS PkgConfig::XKB PkgConfig::WLCLIENT)
 
 include(CTest)
 if(BUILD_TESTING)

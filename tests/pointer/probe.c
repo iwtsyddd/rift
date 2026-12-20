@@ -1,0 +1,252 @@
+#define _GNU_SOURCE
+#include <wayland-client.h>
+#include "xdg-shell-client-protocol.h"
+#include <sys/mman.h>
+#include <unistd.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <assert.h>
+
+static struct wl_compositor *com;
+static struct wl_shm *shm;
+static struct xdg_wm_base *wm;
+static struct wl_display *d;
+static struct wl_surface *root, *menu;
+static struct xdg_surface *xs, *ms;
+static struct xdg_popup *pop;
+static struct xdg_toplevel *top;
+static int w = 1, h = 1, lastw, lasth, paused, small;
+static uint32_t color;
+#include "relative-pointer-client.h"
+static struct wl_pointer *pointer;
+static struct wl_seat *seat;
+static struct wl_surface *cursor, *sub;
+static struct wl_subcompositor *subcom;
+static struct zwp_relative_pointer_manager_v1 *rm;
+static unsigned latest, previous;
+static int constraints;
+static void rel(void *d, struct zwp_relative_pointer_v1 *p, uint32_t hi, uint32_t lo, wl_fixed_t x,
+                wl_fixed_t y, wl_fixed_t ux, wl_fixed_t uy) {
+    printf("REL %.1f %.1f %.1f %.1f\n", wl_fixed_to_double(x), wl_fixed_to_double(y), wl_fixed_to_double(ux),
+           wl_fixed_to_double(uy));
+}
+static const struct zwp_relative_pointer_v1_listener rel_events = {rel};
+static void enter(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *ws, wl_fixed_t x,
+                  wl_fixed_t y) {
+    previous = latest;
+    latest = s;
+    printf("ENTER %s %.1f %.1f\n",
+           ws == root  ? "root"
+           : ws == sub ? "sub"
+                       : "menu",
+           wl_fixed_to_double(x), wl_fixed_to_double(y));
+}
+static void leave(void *d, struct wl_pointer *p, uint32_t s, struct wl_surface *ws) { puts("LEAVE"); }
+static void motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+    printf("MOVE %.1f %.1f\n", wl_fixed_to_double(x), wl_fixed_to_double(y));
+}
+static void button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32_t b, uint32_t v) {
+    printf("BTN %u %u\n", b, v);
+}
+static void axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
+    printf("AXIS %u %.1f\n", a, wl_fixed_to_double(v));
+}
+static void frame(void *d, struct wl_pointer *p) { puts("FRAME"); }
+static void source(void *d, struct wl_pointer *p, uint32_t s) { printf("SOURCE %u\n", s); }
+static void stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) {}
+static void step(void *d, struct wl_pointer *p, uint32_t a, int32_t n) { printf("STEP %d\n", n); }
+static const struct wl_pointer_listener ptr = {.enter = enter,
+                                               .leave = leave,
+                                               .motion = motion,
+                                               .button = button,
+                                               .axis = axis,
+                                               .frame = frame,
+                                               .axis_source = source,
+                                               .axis_stop = stop,
+                                               .axis_discrete = step,
+                                               .axis_value120 = step};
+static void caps(void *d, struct wl_seat *s, uint32_t c) {
+    if ((c & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
+        pointer = wl_seat_get_pointer(s);
+        wl_pointer_add_listener(pointer, &ptr, NULL);
+        if (rm)
+            zwp_relative_pointer_v1_add_listener(
+                zwp_relative_pointer_manager_v1_get_relative_pointer(rm, pointer), &rel_events, NULL);
+    }
+}
+static void sname(void *d, struct wl_seat *s, const char *n) {}
+static const struct wl_seat_listener sl = {caps, sname};
+static void ping(void *unused, struct xdg_wm_base *a, uint32_t serial) { xdg_wm_base_pong(a, serial); }
+static const struct xdg_wm_base_listener wml = {.ping = ping};
+static void global(void *unused, struct wl_registry *r, uint32_t name, const char *iface, uint32_t version) {
+    if (!strcmp(iface, "zwp_pointer_constraints_v1"))
+        constraints = 1;
+    if (!strcmp(iface, "wl_seat")) {
+        seat = wl_registry_bind(r, name, &wl_seat_interface, version < 8 ? version : 8);
+        wl_seat_add_listener(seat, &sl, NULL);
+    }
+    if (!strcmp(iface, "wl_subcompositor"))
+        subcom = wl_registry_bind(r, name, &wl_subcompositor_interface, 1);
+    if (!strcmp(iface, "zwp_relative_pointer_manager_v1"))
+        rm = wl_registry_bind(r, name, &zwp_relative_pointer_manager_v1_interface, 1);
+    if (!strcmp(iface, "wl_compositor"))
+        com = wl_registry_bind(r, name, &wl_compositor_interface, 4);
+    if (!strcmp(iface, "wl_shm"))
+        shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
+    if (!strcmp(iface, "xdg_wm_base")) {
+        wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 2);
+        xdg_wm_base_add_listener(wm, &wml, NULL);
+    }
+}
+static const struct wl_registry_listener reg = {.global = global};
+static void release(void *_, struct wl_buffer *b) { wl_buffer_destroy(b); }
+static const struct wl_buffer_listener bl = {.release = release};
+static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {
+    assert(width > 0 && height > 0 && width < 8000 && height < 5000);
+    int fd = memfd_create("rift-fixture", 0), len = width * height * 4;
+    assert(fd >= 0 && ftruncate(fd, len) == 0);
+    uint32_t *p = mmap(NULL, len, PROT_WRITE, MAP_SHARED, fd, 0);
+    assert(p != MAP_FAILED);
+    for (int i = 0; i < width * height; i++)
+        p[i] = argb;
+    munmap(p, len);
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, len);
+    struct wl_buffer *b =
+        wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_XRGB8888);
+    wl_buffer_add_listener(b, &bl, NULL);
+    wl_shm_pool_destroy(pool);
+    close(fd);
+    wl_surface_attach(s, b, 0, 0);
+    wl_surface_damage(s, 0, 0, width, height);
+    wl_surface_commit(s);
+    printf("COMMIT %s %dx%d\n", s == root ? "root" : "menu", width, height);
+}
+static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
+    xdg_surface_ack_configure(s, serial);
+    printf("ACK %s %u %dx%d\n", s == xs ? "root" : "menu", serial, w, h);
+    if (s == ms) {
+        draw(menu, 48, 32, 0xffff00ff);
+        return;
+    }
+    if (!paused) {
+        lastw = small ? 80 : w;
+        lasth = small ? 50 : h;
+        draw(root, lastw, lasth, color);
+    }
+}
+static const struct xdg_surface_listener xsl = {.configure = cfg};
+static void tcfg(void *unused, struct xdg_toplevel *t, int width, int height, struct wl_array *states) {
+    if (width > 0)
+        w = width;
+    if (height > 0)
+        h = height;
+}
+static void closed(void *unused, struct xdg_toplevel *t) { exit(0); }
+static const struct xdg_toplevel_listener tl = {.configure = tcfg, .close = closed};
+static void pcfg(void *unused, struct xdg_popup *p, int x, int y, int width, int height) {
+    printf("POPUP %d,%d %dx%d\n", x, y, width, height);
+}
+static void done(void *unused, struct xdg_popup *p) { puts("POPUP_DONE"); }
+static const struct xdg_popup_listener pl = {.configure = pcfg, .popup_done = done};
+static void open_menu(void) {
+    struct xdg_positioner *pos = xdg_wm_base_create_positioner(wm);
+    xdg_positioner_set_size(pos, 48, 32);
+    xdg_positioner_set_anchor_rect(pos, 9, 7, 1, 1);
+    xdg_positioner_set_anchor(pos, XDG_POSITIONER_ANCHOR_BOTTOM_RIGHT);
+    xdg_positioner_set_gravity(pos, XDG_POSITIONER_GRAVITY_BOTTOM_RIGHT);
+    menu = wl_compositor_create_surface(com);
+    ms = xdg_wm_base_get_xdg_surface(wm, menu);
+    xdg_surface_add_listener(ms, &xsl, NULL);
+    pop = xdg_surface_get_popup(ms, xs, pos);
+    xdg_popup_add_listener(pop, &pl, NULL);
+    xdg_positioner_destroy(pos);
+    wl_surface_commit(menu);
+}
+int main(int argc, char **argv) {
+    assert(argc >= 3);
+    setbuf(stdout, NULL);
+    color = strtoul(argv[2], NULL, 16);
+    small = argc > 3;
+    d = wl_display_connect(NULL);
+    assert(d);
+    struct wl_registry *r = wl_display_get_registry(d);
+    wl_registry_add_listener(r, &reg, NULL);
+    assert(wl_display_roundtrip(d) >= 0 && com && shm && wm);
+    puts(constraints ? "HAS_CONSTRAINTS" : "NO_CONSTRAINTS");
+    root = wl_compositor_create_surface(com);
+    xs = xdg_wm_base_get_xdg_surface(wm, root);
+    xdg_surface_add_listener(xs, &xsl, NULL);
+    top = xdg_surface_get_toplevel(xs);
+    xdg_toplevel_add_listener(top, &tl, NULL);
+    xdg_toplevel_set_title(top, argv[1]);
+    xdg_toplevel_set_app_id(top, "rift.lifecycle-probe");
+    wl_surface_commit(root);
+    for (;;) {
+        assert(wl_display_dispatch_pending(d) >= 0);
+        wl_display_flush(d);
+        struct pollfd fds[] = {{wl_display_get_fd(d), POLLIN, 0}, {0, POLLIN, 0}};
+        if (poll(fds, 2, 1000) < 0)
+            continue;
+        if (fds[0].revents)
+            assert(wl_display_dispatch(d) >= 0);
+        if (fds[1].revents) {
+            char cmd[64];
+            if (!fgets(cmd, sizeof cmd, stdin))
+                return 0;
+            if (!strncmp(cmd, "pause", 5)) {
+                paused = 1;
+                puts("PAUSE");
+            }
+            if (!strncmp(cmd, "resume", 6)) {
+                paused = 0;
+                draw(root, small ? 80 : w, small ? 50 : h, color);
+            }
+            if (!strncmp(cmd, "sub", 3)) {
+                sub = wl_compositor_create_surface(com);
+                struct wl_subsurface *ss = wl_subcompositor_get_subsurface(subcom, sub, root);
+                wl_subsurface_set_position(ss, 60, 55);
+                draw(sub, 30, 30, 0xff8822ff);
+                wl_surface_commit(root);
+            }
+            if (!strncmp(cmd, "stale", 5)) {
+                wl_pointer_set_cursor(pointer, previous, NULL, 0, 0);
+                puts("STALE");
+            }
+            if (!strncmp(cmd, "hole", 4)) {
+                struct wl_region *r = wl_compositor_create_region(com);
+                wl_region_add(r, 0, 0, 6, 6);
+                wl_surface_set_input_region(sub, r);
+                wl_region_destroy(r);
+                wl_surface_commit(sub);
+                wl_surface_commit(root);
+            }
+            if (!strncmp(cmd, "show", 4)) {
+                if (!cursor)
+                    cursor = wl_compositor_create_surface(com);
+                wl_pointer_set_cursor(pointer, latest, cursor, 1, 1);
+                draw(cursor, 12, 12, 0xff11fe22);
+                puts("SHOW");
+            }
+            if (!strncmp(cmd, "hide", 4)) {
+                wl_pointer_set_cursor(pointer, latest, NULL, 0, 0);
+                puts("HIDE");
+            }
+            if (!strncmp(cmd, "menu", 4))
+                open_menu();
+            if (!strncmp(cmd, "unmap", 5)) {
+                wl_surface_attach(root, NULL, 0, 0);
+                wl_surface_commit(root);
+                puts("UNMAP");
+            }
+            if (!strncmp(cmd, "remap", 5)) {
+                wl_surface_commit(root);
+                puts("REMAP");
+            }
+            if (!strncmp(cmd, "quit", 4))
+                return 0;
+        }
+    }
+}

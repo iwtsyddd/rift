@@ -6,11 +6,15 @@
 extern "C" {
 #endif
 struct wlr_xdg_surface;
+struct wlr_surface;
+struct wl_surface;
+struct wlr_output_layout;
 struct rift_output {
     struct wlr_backend *backend;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct wlr_scene *scene;
+    struct wlr_output_layout *layout;
     struct wlr_output *output;
     struct wlr_scene_output *viewport;
     struct wl_signal *input, *frame, *request_state, *destroy, *backend_destroy;
@@ -29,6 +33,17 @@ void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
 void rift_window_destroy(struct rift_window_scene *);
 struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *);
 struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *);
+struct rift_cursor_image;
+struct rift_cursor_image *rift_cursor_create(struct rift_output *);
+void rift_cursor_move(struct rift_cursor_image *, double x, double y);
+void rift_cursor_shape(struct rift_cursor_image *, const char *name);
+void rift_cursor_surface(struct rift_cursor_image *, struct wlr_surface *, int x, int y);
+void rift_cursor_destroy(struct rift_cursor_image *);
+struct wl_surface *rift_parent_surface(struct rift_output *);
+struct wlr_surface *rift_surface_at(struct rift_output *, double x, double y);
+// Even outside this surface during an implicit grab. Account for nested
+// subsurface offsets and the xdg window-geometry origin, not clipped pixels.
+bool rift_surface_origin(struct wlr_surface *, double *x, double *y);
 bool rift_output_frame(struct rift_output *);
 void rift_output_finish(struct rift_output *);
 #ifdef __cplusplus
