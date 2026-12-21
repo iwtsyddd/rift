@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <cstdint>
 #include <functional>
 
 struct wl_display;
@@ -14,6 +15,7 @@ public:
     Pointer();
     ~Pointer();
     bool start(wl_display*, wlr_seat*, rift_output*,
+               std::function<bool(double,double,uint32_t)> shell_press,
                std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                std::function<void(wlr_surface*)> on_hover);
     void stop();

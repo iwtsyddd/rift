@@ -8,6 +8,8 @@ off/disconnected; a dim icon with a dot means absent or unknown. Neither
 uses the system bus, scans nearby devices, nor displays SSIDs, addresses,
 peer names or notification content.
 
+Click the status end of the bar for [quick settings](quick-settings.md). The optional quick field in the same Lua table configures the popover; it does not add more strip widgets.
+
 ## Make your own row in Lua
 Copy the optional example [widgets.lua](../config/widgets.lua) to
 `$XDG_CONFIG_HOME/rift/widgets.lua` (normally `~/.config/rift/widgets.lua`).
@@ -63,6 +65,5 @@ This is fault isolation, **not** a sandbox: trusted code runs with your user's
 normal filesystem and network permissions. Do not copy unreviewed scripts here.
 
 This is Rift's own widget API, not a freedesktop StatusNotifierItem/AppIndicator
-host or an XEmbed tray. It does not discover running apps' tray menus, take a
-D-Bus name, provide notifications, or toggle hardware. Named PNG lookup is not
+host or an XEmbed tray. The strip does not discover apps' tray menus or provide notifications. System controls live only in the quick-settings card. Named PNG lookup is not
 a full implementation of icon-theme inheritance.

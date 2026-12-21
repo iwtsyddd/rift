@@ -31,7 +31,7 @@ void radio_icon(cairo_t* c, std::string_view icon, int x, int y, int size, Signa
     cairo_restore(c);
 }
 }
-Panel render(int width, int height, const Style& style, std::size_t mapped, const std::vector<Widget>& widgets, std::size_t workspace) {
+Panel render(int width, int height, const Style& style, std::size_t mapped, const std::vector<Widget>& widgets, std::size_t workspace, int* status_left) {
     if (width <= 0 || width > max_width || height < 1 || height > max_height)
         throw std::invalid_argument("invalid panel dimensions");
     draw::Canvas canvas(width,height);
@@ -69,6 +69,7 @@ Panel render(int width, int height, const Style& style, std::size_t mapped, cons
         slots.push_back(slot);
     }
     int x = end - total;
+    if(status_left)*status_left=slots.empty()?width:std::max(0,x-6);
     for (const auto& slot : slots) {
         const auto& item = *slot.widget;
         auto rgba = style.foreground;

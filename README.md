@@ -38,6 +38,7 @@ wlroots prefix, manual client connection, or Vulkan requirements, see
 | --- | --- |
 | Mod+Enter / Mod+T | Open your terminal |
 | Mod+Space | Search installed apps in Eidos |
+| Mod+S / click the status icons | Open Eidos quick settings |
 | Mod+J / Mod+K | Cycle focus on the current workspace; hovering also focuses by default |
 | Mod+1…9 | Switch workspace |
 | Mod+Shift+1…9 | Send the focused window to another workspace without following |
@@ -69,7 +70,7 @@ shortcuts take precedence over implicit workspace defaults. See
   Local app icons are opt-in: set `launcher.show_icons` in your style.
 - **Panel:** shows the workspace number, its window count and read-only Wi-Fi /
   Bluetooth indicators. Add Lua widgets or opt in to your own trusted Python adapters.
-  See [widgets](docs/widgets.md) for setup, limits and examples.
+  Click the indicators for [quick settings](docs/quick-settings.md): sound, playback, links and optional hardware rows. See [widgets](docs/widgets.md) for bar setup, limits and examples.
 - **Styles:** [Graphite](themes/graphite.lua) is the default look. Try
   [Tide](themes/tide.lua), [Ember](themes/ember.lua), or the
   [Kiln and Meniscus presets](docs/style-presets.md) without replacing your config:

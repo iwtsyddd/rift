@@ -6,7 +6,7 @@ until the last pressed button is up. This works across tiles, subsurfaces and
 popups. Leaving the outer window or losing the target clears the gesture. A
 later physical button-up cannot become a stray release in a different client.
 By default real pointer motion over client content also focuses its owning
-window for typing, without moving the tiles. The launcher and grabs block
+window for typing, without moving the tiles. The launcher, quick settings and grabs block
 hover activation. Set `focus_follows_mouse = false` to keep click-only focus;
 see [keyboard and focus](seat.md).
 

@@ -12,6 +12,7 @@ int main() {
         b.alt || !b.focus_follows_mouse) return 1;
     if (!parse_bindings("# sample\n modifier = alt\nlauncher = Mod+F8\r\nnext=Mod+k\nprevious=Mod+j",b,err) ||
         !b.alt || !is(XKB_KEY_F8,Action::launcher) || !is(XKB_KEY_k,Action::next) || b.lookup({XKB_KEY_space})) return 1;
+    if (!is(XKB_KEY_s,Action::quick_settings) || !parse_bindings("next=Mod+s",b,err) || !is(XKB_KEY_s,Action::next)) return 1;
     // The new alias must give way to an older config; original Return stays.
     if (!parse_bindings("next=Mod+t",b,err) || !is(XKB_KEY_t,Action::next) || !is(XKB_KEY_Return,Action::terminal)) return 1;
     if (!parse_bindings("modifier=alt\ntoggle_maximize= Mod+F9, Mod+F10\nclose=none\n"

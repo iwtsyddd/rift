@@ -58,6 +58,8 @@ Entries must belong to root or the current user and not be group/other writable.
 
 GIO expands the installed entry's `Exec` directly; search text never becomes a shell command. D-Bus entries need a usable `Exec` fallback. Terminal entries need Wayland foot or kitty in `/usr/bin`; these two fallback modes skip entries requiring the original `%k` filename. Rift supplies its own Wayland display and does not provide XWayland. Being listed does not guarantee a window: X11-only apps can't map one and some single-instance apps may forward to a running instance.
 
+The [quick settings card](quick-settings.md) shares the launcher palette, font and fade but owns its own status rows and click targets.
+
 Icons are **off by default**. Set `launcher = { show_icons = true }` in `style.lua` and press Mod+R. Only visible application rows look up icons. Eidos checks trusted local hicolor directories (including HiDPI and scalable icons) and pixmaps, then a short list of Breeze and Adwaita fallbacks. PNGs are limited to 512 KiB and 1024×1024. With librsvg 2.52+ and libxml2 available at build time, Eidos can also render a passive SVG subset: at most 96 KiB, 512 active elements and 24 levels. It rejects external resources, DTDs, filters and embedded images. All thumbnails render at 32×32; up to 128 are cached. Missing or unsupported artwork gets a small grid in the theme's text color. No downloads or image previews.
 
 ## Tile appearance

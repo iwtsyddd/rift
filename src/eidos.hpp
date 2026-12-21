@@ -53,5 +53,5 @@ struct Panel {
     std::vector<std::uint32_t> argb; // Cairo native premultiplied AARRGGBB
 };
 Panel render(int width, int height, const Style&, std::size_t mapped,
-             const std::vector<Widget>& widgets = {}, std::size_t workspace = 1);
+             const std::vector<Widget>& widgets = {}, std::size_t workspace = 1, int* status_left = nullptr);
 }

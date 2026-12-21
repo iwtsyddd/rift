@@ -1,4 +1,4 @@
-#include "widgets.hpp"
+#include "quick.hpp"
 #include <lua.hpp>
 #include <glib.h>
 #include <algorithm>
@@ -20,6 +20,7 @@ struct Context {
     std::string_view src;
     const Sample& sample;
     std::vector<WidgetSpec> specs{};
+    std::vector<CardSpec> cards=default_cards();
     std::size_t heap{};
 };
 void* alloc(void* ctx, void* ptr, std::size_t old, std::size_t n) {
@@ -61,10 +62,47 @@ int decode(lua_State* l) {
     lua_sethook(l,stop,LUA_MASKCOUNT,50000);
     lua_call(l,0,LUA_MULTRET);
     if (lua_gettop(l) != 1 || !lua_istable(l,1)) return luaL_error(l,"return one widget array");
+    lua_getfield(l,1,"quick");
+    if(!lua_isnil(l,-1)) {
+        if(!lua_istable(l,-1))return luaL_error(l,"quick expects an ordered array");
+        ctx.cards.clear(); const int arr=lua_gettop(l); const auto count=lua_rawlen(l,arr);
+        if(count>kind_names.size())return luaL_error(l,"too many quick cards");
+        lua_pushnil(l);
+        while(lua_next(l,arr)) {
+            if(!lua_isinteger(l,-2)||lua_tointeger(l,-2)<1||size_t(lua_tointeger(l,-2))>count)return luaL_error(l,"invalid quick order");
+            lua_pop(l,1);
+        }
+        for(size_t j=1;j<=count;++j) {
+            lua_rawgeti(l,arr,j); const bool table=lua_istable(l,-1);
+            if(table)lua_getfield(l,-1,"kind");
+            auto kind=str(l,-1); auto it=std::ranges::find(kind_names,kind);
+            if(it==kind_names.end())return luaL_error(l,"unknown quick card");
+            auto k=static_cast<Kind>(it-kind_names.begin());
+            if(std::ranges::find(ctx.cards,k,&CardSpec::kind)!=ctx.cards.end())return luaL_error(l,"duplicate quick card");
+            auto& spec=ctx.cards.emplace_back(); spec.kind=k;
+            if(table) {
+                lua_pop(l,1); int tbl=lua_gettop(l);lua_pushnil(l);
+                while(lua_next(l,tbl)){
+                    auto key=str(l,-2), val=str(l,-1);
+                    if(key!="kind"){
+                        int idx=key=="on"?0:key=="off"?1:key=="unknown"?2:-1;
+                        if(idx<0 || val.empty() || val.size()>64 || val.front()=='.' || val.find("..")!=val.npos ||
+                            val.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.")!=val.npos)
+                            return luaL_error(l,"invalid quick status icon");
+                        spec.icons[idx]=val;
+                    }
+                    lua_pop(l,1);
+                }
+            }
+            lua_pop(l,1);
+        }
+    }
+    lua_pop(l,1);
     const auto n = lua_rawlen(l,1);
     if (n > 8) return luaL_error(l,"at most eight widgets");
     lua_pushnil(l);
     while (lua_next(l,1)) {
+        if(lua_type(l,-2)==LUA_TSTRING && str(l,-2)=="quick"){lua_pop(l,1); continue;}
         if (!lua_isinteger(l,-2) || lua_tointeger(l,-2) < 1 ||
             static_cast<size_t>(lua_tointeger(l,-2)) > n) return luaL_error(l,"expected a dense widget array");
         lua_pop(l,1);
@@ -120,6 +158,9 @@ int decode(lua_State* l) {
 }
 }
 bool widget_config(std::string_view src, const Sample& sample, std::vector<WidgetSpec>& out, std::string& error) {
+    return widget_config(src,sample,out,error,nullptr);
+}
+bool widget_config(std::string_view src, const Sample& sample, std::vector<WidgetSpec>& out, std::string& error,std::vector<CardSpec>* cards) {
     if (src.empty() || src.size() > 16384) { error = "empty or oversized widgets.lua"; return false; }
     Context ctx{src,sample};
 #if LUA_VERSION_NUM == 505
@@ -137,6 +178,7 @@ bool widget_config(std::string_view src, const Sample& sample, std::vector<Widge
         return false;
     }
     out = std::move(ctx.specs);
+    if(cards)*cards=std::move(ctx.cards);
     error.clear();
     return true;
 }

@@ -2,6 +2,7 @@
 #include "widget_service.hpp"
 #include "eidos.hpp"
 #include <chrono>
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -69,6 +70,40 @@ void icon_test(const fs::path& dir) {
     CHECK(chmod(path.c_str(),0666)==0); svc.reload(); snapshot=receive(svc);
     CHECK(!snapshot[0].image && snapshot[0].icon=="*");
 }
+void quick_worker(const fs::path& dir) {
+    auto config=dir/"quick-test.lua";
+    put(config,"return {'wifi',quick={{kind='music',on='note.svg',off='paused.svg'}}}");
+    auto icons=dir/"data"/"pixmaps";
+    for(auto name:{"note.svg","paused.svg"})put(icons/name,"<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><rect width='24' height='24' fill='red'/></svg>");
+    std::atomic_int queries{},writes{};bool playing=true;
+    WidgetService svc([&](const Args& a)->Reply{
+        ++queries;
+        if(a==Args{"playerctl","--list-all"})return "test";
+        if(a.back()=="status")return playing?"Playing":"Paused";
+        if(a.back()=="xesam:title")return "Sample";
+        if(a==Args{"playerctl","--player","test","play-pause"}){++writes;playing=!playing;return "";}
+        return {};
+    });
+    CHECK(svc.start(config,dir/"sys",false));
+    receive(svc);CHECK(queries==0 && !svc.activate({"untrusted"}));
+    svc.show(true);receive(svc);
+    std::vector<Card> c;std::string note;bool ready;svc.snapshot(c,ready,note);
+    CHECK(ready && c.size()==1 && c[0].value=="Sample" && c[0].state==Signal::On && queries==3);
+#ifdef RIFT_ENABLE_SVG
+    CHECK(c[0].image);
+    auto previous=c[0].image;
+#endif
+    CHECK(!svc.activate({"not","in","snapshot"}));
+    CHECK(svc.activate(c[0].buttons[1].command));receive(svc);svc.snapshot(c,ready,note);
+    CHECK(ready && writes==1 && c[0].state==Signal::Off);
+#ifdef RIFT_ENABLE_SVG
+    CHECK(c[0].image && c[0].image!=previous);
+#endif
+    auto action=c[0].buttons[1].command;
+    svc.show(false);CHECK(!svc.activate(action));
+    auto before=queries.load();svc.reload();std::this_thread::sleep_for(milliseconds(80));
+    CHECK(before==queries && writes==1);
+}
 void adapters(const fs::path& dir) {
     auto t = steady_clock::now();
     CHECK(!python_sample("import time; time.sleep(8)") && steady_clock::now()-t < seconds(2));
@@ -108,7 +143,7 @@ int main(int argc,char** argv) {
         char tmp[]="/tmp/rift-widget-test-XXXXXX";
         CHECK(mkdtemp(tmp)); fs::path dir(tmp);
         struct Cleanup { fs::path dir; ~Cleanup(){ fs::remove_all(dir); } } cleanup{dir};
-        specs(); system_test(dir/"sys"); icon_test(dir); adapters(dir);
+        specs(); system_test(dir/"sys"); icon_test(dir); quick_worker(dir); adapters(dir);
         auto a=render(180,28,Style{},0,{{"wifi","",Signal::Off}});
         auto b=render(180,28,Style{},0,{{"wifi","",Signal::On}});
         CHECK(a.argb!=b.argb && b.argb!=render(180,28,Style{},0).argb);

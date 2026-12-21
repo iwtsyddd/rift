@@ -286,9 +286,9 @@ static void scene_coords(const struct rift_window_scene *win, double *x, double 
     *y = (*y - win->y) * win->source_height / win->height + win->root->node.y;
 }
 struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
-    if (g->overlay) return NULL; // The keyboard launcher is modal.
+    if (g->overlay) return NULL; // Eidos overlays are modal; no hit-through into clients.
     if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
-        return NULL; // The strip has no input targets and covers any protruding popup.
+        return NULL; // The strip belongs to Eidos, never a protruding client popup.
     // Root children are windows. Test their popup trees normally, including
     // outside their owner. Skip only rounded-away *content* and keep walking.
     struct wlr_scene_node *root, *part;

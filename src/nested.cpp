@@ -4,6 +4,8 @@
 #include "layout.hpp"
 #include "theme.hpp"
 #include "widget_service.hpp"
+#include "quick_view.hpp"
+#include <linux/input-event-codes.h>
 #include "config_file.hpp"
 #include "launcher.hpp"
 #include "seat_clipboard.hpp"
@@ -134,7 +136,7 @@ struct Session {
     Modes& mode() { return desks.here().mode; }
     bool here(const Window& win) const { return win.workspace == desks.current(); }
     bool focus_available() const {
-        return !launcher.visible && !seat->pointer_state.button_count &&
+        return !launcher.visible && !quick && !seat->pointer_state.button_count &&
                !wlr_seat_keyboard_has_grab(seat) && !wlr_seat_pointer_has_grab(seat);
     }
     rift::PanelReserve reserve{};
@@ -175,10 +177,95 @@ struct Session {
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
     wl_event_source* widget_events{};
+    bool quick{},outputs{},card_ready{};
+    int quick_page{}, selected_hit=-1,status_left{};
+    std::string feedback;
+    std::vector<rift::eidos::Card> cards;
+    std::vector<rift::eidos::Hit> hits;
+    rift::Rect quick_box{};
+    bool paint_quick(){
+        int w{},h{}; rift_output_size(&graphics,&w,&h);
+        try {
+            auto view=rift::eidos::quick_view({w,h},reserve,style,cards,card_ready,feedback,outputs,quick_page,selected_hit);
+            if(!view || !rift_output_overlay(&graphics,view->pixels.argb.data(),view->box.width,view->box.height,view->box.x,view->box.y))return false;
+            hits=std::move(view->hits);quick_box=view->box;quick_page=view->page;
+            return true;
+        } catch(const std::exception&){return false;}
+    }
+    void close_quick() {
+        if(!quick)return;
+        quick=false;widget_service.show(false); cards.clear();hits.clear();feedback.clear();launcher_opened.reset();
+        if(graphics.output)rift_output_overlay(&graphics,nullptr,0,0,0,0);
+        focus();pointer.refresh();
+    }
+    void open_quick() {
+        if(quick || launcher.visible || !widget_events || !graphics.panel || seat->pointer_state.button_count ||
+           wlr_seat_pointer_has_grab(seat) || wlr_seat_keyboard_has_grab(seat))return;
+        outputs=false;quick_page=0;selected_hit=-1;card_ready=false;feedback.clear();cards.clear();
+        if(!paint_quick())return;
+        quick=true;widget_service.show(true);
+        launcher_opened=Window::Clock::now();animate_launcher(*launcher_opened);
+        if(kb)for(auto k:std::span(kb->keycodes,kb->num_keycodes))if(!pending_mod.contains(k))consumed.insert(k);
+        focus();pointer.refresh();
+    }
+    void quick_action(rift::eidos::Hit hit){
+        using rift::eidos::Nav;
+        switch(hit.nav){
+        case Nav::Close:close_quick();return;
+        case Nav::Outputs:outputs=true;quick_page=0;break;
+        case Nav::Back:outputs=false;quick_page=0;break;
+        case Nav::Prev:--quick_page;break;
+        case Nav::Next:++quick_page;break;
+        case Nav::Run:
+            if(!widget_service.activate(hit.command))return;
+            feedback="Updating…";
+            if(outputs){outputs=false;quick_page=0;}
+            break;
+        }
+        selected_hit=-1;if(!paint_quick())close_quick();
+    }
+    bool shell_press(double x,double y,uint32_t b){
+        if(!quick) {
+            if(b!=BTN_LEFT || launcher.visible || !graphics.panel || x<status_left || x>=graphics.panel_w ||
+               y<graphics.panel_y || y>=graphics.panel_y+graphics.panel_h)return false;
+            open_quick();return true;
+        }
+        if(b!=BTN_LEFT)return true;
+        x-=quick_box.x;y-=quick_box.y;
+        if(x<0 || y<0 || x>=quick_box.width || y>=quick_box.height){close_quick();return true;}
+        for(const auto& hit:hits){const auto& a=hit.area;if(x>=a.x && y>=a.y && x<a.x+a.width && y<a.y+a.height){
+            quick_action(hit);return true;}}
+        return true;
+    }
+    void quick_key(xkb_keysym_t sym){
+        if(sym==XKB_KEY_Escape){
+            if(outputs){outputs=false;quick_page=0;selected_hit=-1;if(!paint_quick())close_quick();}
+            else close_quick();
+            return;
+        }
+        if(hits.empty())return;
+        if(sym==XKB_KEY_Return || sym==XKB_KEY_KP_Enter || sym==XKB_KEY_space){
+            if(selected_hit>=0 && selected_hit<int(hits.size()))quick_action(hits[selected_hit]);
+            return;
+        }
+        bool reverse=sym==XKB_KEY_ISO_Left_Tab || sym==XKB_KEY_Up || sym==XKB_KEY_Left;
+        if(!reverse && sym!=XKB_KEY_Tab && sym!=XKB_KEY_Down && sym!=XKB_KEY_Right)return;
+        int n=hits.size();
+        selected_hit=(selected_hit<0?(reverse?n-1:0):(selected_hit+n+(reverse?-1:1))%n);
+        if(!paint_quick())close_quick();
+    }
     static int widgets_ready(int, uint32_t, void* data) {
         auto& self = *static_cast<Session*>(data);
         self.widgets = self.widget_service.consume();
         self.update_panel(self.style);
+        if(self.quick){
+            std::vector<rift::eidos::Card> now;bool ready;std::string note;
+            self.widget_service.snapshot(now,ready,note);
+            if(self.cards!=now || self.card_ready!=ready || self.feedback!=note){
+                self.cards=std::move(now);self.card_ready=ready;self.feedback=std::move(note);self.selected_hit=-1;
+                if(!self.paint_quick())self.close_quick();
+            }
+        }
         return 0;
     }
     // Update the pixels and their exclusive area in the same event-loop turn.
@@ -192,13 +279,13 @@ struct Session {
         const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
         if (mode().fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
             if (graphics.panel) rift_output_panel(&graphics, nullptr, 0, 0, 0);
-            reserve = {}; style = candidate;
+            close_quick(); reserve = {}; style = candidate;
             return true;
         }
         if (graphics.panel && candidate == style && widgets == painted_widgets && count == panel_count &&
             painted_workspace == desks.current() && graphics.panel_w == w && graphics.panel_h == ph && graphics.panel_y == y) return true;
         try {
-            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets, desks.current()+1);
+            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets, desks.current()+1,&status_left);
             if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos render: %s\n", e.what());
@@ -370,6 +457,7 @@ struct Session {
             return;
         }
         arrange();
+        if(quick && !paint_quick())close_quick();
         if (launcher.visible) {
             if (!paint_launcher()) close_launcher();
             else { launcher_opened.reset(); rift_overlay_opacity(&graphics,1.f); }
@@ -466,6 +554,7 @@ struct Session {
         switch (cmd) {
         case Action::next: case Action::previous: select(neighbor(active(), cmd == Action::next)); break;
         case Action::reload: load_bindings(false); reload_theme(); widget_service.reload(); break;
+        case Action::quick_settings: open_quick(); break;
         case Action::launcher: open_launcher(); break;
         case Action::toggle_maximize: case Action::fullscreen:
             if (active() && focus_available()) {
@@ -527,7 +616,7 @@ struct Session {
         wl_display_terminate(display);
     }
     void focus() {
-        auto* surface = !launcher.visible && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
+        auto* surface = !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
         if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
         else if (kb && seat->keyboard_state.focused_surface != surface) {
             std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};
@@ -546,12 +635,13 @@ struct Session {
             return; // Includes repeat and release even if the modifier was released first.
         }
         const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
-        if (launcher.visible) {
+        if (launcher.visible || quick) {
             if (released) pending_mod.erase(code);
             else {
                 consumed.insert(code);
                 auto match = binding(code,sym);
                 if (match && *match == rift::Bindings::Target(Action::reload)) perform(Action::reload);
+                else if(quick) {if(match && *match==rift::Bindings::Target(Action::quick_settings))close_quick();else quick_key(sym);}
                 else launcher_key(sym,code);
             }
             return;
@@ -593,13 +683,13 @@ struct Session {
             pass_modifier = false;
         }
         auto m = visible_mods();
-        if (!launcher.visible) wlr_seat_keyboard_notify_modifiers(seat, &m);
+        if (!launcher.visible && !quick) wlr_seat_keyboard_notify_modifiers(seat, &m);
     }
     void on_keyboard_gone(void*) {
         keyboard_gone.reset(); key.reset(); mods.reset();
         kb = nullptr;
         consumed.clear(); pending_mod.clear(); modifier_used = pass_modifier = false;
-        close_launcher();
+        close_launcher();close_quick();
         wlr_seat_set_keyboard(seat, nullptr);
         wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
     }
@@ -730,6 +820,7 @@ struct Session {
     void on_resize(void* p) {
         if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
         arrange();
+        if(quick && !paint_quick())close_quick();
         if (launcher.visible && !paint_launcher()) close_launcher();
         focus();
     }
@@ -776,8 +867,8 @@ struct Session {
         frame.connect<&Session::on_frame>(graphics.frame, this);
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
-        if (!pointer.start(display, seat, &graphics, [this]{ publish_for_mouse(); },
-                           [this](wlr_surface* s){ if (!launcher.visible) select_surface(s); },
+        if (!pointer.start(display, seat, &graphics, [this](double x,double y,uint32_t b){return shell_press(x,y,b);}, [this]{ publish_for_mouse(); },
+                           [this](wlr_surface* s){ if (!launcher.visible && !quick) select_surface(s); },
                            [this](wlr_surface* s){
                                if (bindings.focus_follows_mouse && focus_available()) select_surface(s);
                            })) return false;

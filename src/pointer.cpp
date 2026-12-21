@@ -36,6 +36,7 @@ struct Pointer::State {
     wlr_relative_pointer_manager_v1* relative_manager{};
     rift_cursor_image* image{};
     Hook set_cursor, set_shape, focus_changed, target_unmap, target_gone;
+    std::function<bool(double,double,uint32_t)> shell_press;
     std::function<void()> before_press;
     std::function<void(wlr_surface*)> on_click, on_hover;
     wlr_surface* target{};
@@ -148,6 +149,7 @@ struct Pointer::State {
             [b](const auto& k){ return k.button == b; });
         if (value == WL_POINTER_BUTTON_STATE_PRESSED) {
             if (held || p.button_count >= WLR_POINTER_BUTTONS_CAP) return;
+            if (!p.button_count && !wlr_seat_pointer_has_grab(seat) && shell_press(x,y,b)) return;
             // Popup grabs need the outside click even when the hit is empty.
             if (!p.focused_surface && !wlr_seat_pointer_has_grab(seat)) return;
             before_press(); // A pending modifier belongs to the client for a mouse chord.
@@ -300,9 +302,11 @@ struct Pointer::State {
 Pointer::Pointer() = default;
 Pointer::~Pointer() = default;
 bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
+                    std::function<bool(double,double,uint32_t)> shell_press,
                     std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                     std::function<void(wlr_surface*)> on_hover) {
     auto& p = *(state = std::make_unique<State>());
+    p.shell_press = std::move(shell_press);
     p.before_press = std::move(before_press);
     p.on_click = std::move(on_click);
     p.on_hover = std::move(on_hover);

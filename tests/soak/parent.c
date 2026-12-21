@@ -6,6 +6,7 @@
 #error "Acceptance checks must not be compiled out"
 #endif
 #include <assert.h>
+#include <linux/input-event-codes.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -121,6 +122,24 @@ static int input(int fd, uint32_t mask, void *x) {
     return 0;
   }
   for (int i = 0; i < n; ++i) {
+    // QA-only extension: zero then two little-endian uint16 coordinates.
+    // Send a complete click only to our mapped private wrapper.
+    static uint8_t xy[4]; static unsigned wanted;
+    if (wanted) {
+      xy[4-wanted]=b[i];
+      if (--wanted==0 && t && t->base->surface->mapped) {
+        double px=xy[0]+256*xy[1],py=xy[2]+256*xy[3];
+        assert(px<W && py<H);
+        uint32_t time=(uint32_t)(ns()/1000000);
+        wlr_seat_pointer_notify_enter(seat,t->base->surface,px,py);
+        wlr_seat_pointer_notify_motion(seat,time,px,py);
+        wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_PRESSED);
+        wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_RELEASED);
+        wlr_seat_pointer_notify_frame(seat);
+      }
+      continue;
+    }
+    if (!b[i]) {wanted=4;continue;}
     unsigned k = b[i] & 127;
     unsigned v = b[i] >> 7;
     struct wlr_keyboard_key_event e = {.keycode = k,
@@ -166,7 +185,7 @@ int main(void) {
   assert(wlr_keyboard_set_keymap(&kb, km));
   wlr_keyboard_set_repeat_info(&kb, 0, 500);
   wlr_seat_set_keyboard(seat, &kb);
-  wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD);
+  wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD | WL_SEAT_CAPABILITY_POINTER);
   LIST(&kb.events.key, lk, key);
   LIST(&kb.events.modifiers, lmods, mods);
   o = wlr_headless_add_output(b, W, H);
