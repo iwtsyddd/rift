@@ -26,6 +26,32 @@ int main() {
     assert(loaded && err.empty());
     assert(cairo_image_surface_get_width(loaded.get())==8 && cairo_image_surface_get_height(loaded.get())==2);
     assert(*reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(loaded.get()))==0xff902030);
+    // A small image, even with alpha, is never resampled or enlarged.
+    auto small = decode_wallpaper(file->png, 0x204060ff, err, WallpaperQuality::Economy);
+    assert(small && cairo_image_surface_get_width(small.get()) == 8 && cairo_image_surface_get_height(small.get()) == 2);
+    assert(*reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(small.get())) == 0xff902030);
+    auto check_size = [&](int width, int height, int expected_w, int expected_h, cairo_format_t format) {
+        const auto test_path = path.parent_path() / "size.png";
+        Image src(cairo_image_surface_create(format, width, height), cairo_surface_destroy);
+        auto* ctx = cairo_create(src.get());
+        cairo_set_source_rgba(ctx,1,0,0,format == CAIRO_FORMAT_RGB24 ? 1.0 : .5);
+        cairo_paint(ctx); cairo_destroy(ctx);
+        assert(cairo_surface_write_to_png(src.get(), test_path.c_str()) == CAIRO_STATUS_SUCCESS);
+        const auto original = read_wallpaper(test_path,err); assert(original);
+        auto full = decode_wallpaper(original->png,0x204060ff,err,WallpaperQuality::Original);
+        auto reduced = decode_wallpaper(original->png,0x204060ff,err,WallpaperQuality::Economy);
+        assert(full && reduced && cairo_image_surface_get_width(full.get()) == width && cairo_image_surface_get_height(full.get()) == height);
+        assert(cairo_image_surface_get_width(reduced.get()) == expected_w && cairo_image_surface_get_height(reduced.get()) == expected_h);
+        const auto expected = *reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(full.get())) & 0x00ffffffu;
+        const auto stride = cairo_image_surface_get_stride(reduced.get());
+        const auto* data = cairo_image_surface_get_data(reduced.get());
+        for (const int y : {0, expected_h-1}) for (const int x : {0, expected_w-1})
+            assert((reinterpret_cast<const uint32_t*>(data+y*stride)[x] & 0x00ffffffu) == expected);
+    };
+    check_size(4096,2156,2048,1078,CAIRO_FORMAT_RGB24);
+    check_size(1097,3001,749,2048,CAIRO_FORMAT_ARGB32);
+    check_size(4096,1,2048,1,CAIRO_FORMAT_RGB24);
+    check_size(2048,1,2048,1,CAIRO_FORMAT_ARGB32);
     auto reject=[&](const fs::path& p) { assert(!read_wallpaper(p,err) && !err.empty()); };
     reject(dir); reject("in.png"); reject(path.parent_path()/"missing.png");
     assert(chmod(path.c_str(),0666)==0); reject(path);

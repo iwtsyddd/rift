@@ -145,6 +145,11 @@ void wallpaper(lua_State* l, WallpaperStyle& style) {
             const auto color = parse_color(l);
             if ((color & 255) != 255) luaL_error(l,"wallpaper.color must be opaque");
             style.color=color;
+        } else if (key == "quality") {
+            const auto v = string_at(l,-1);
+            if (v == "original") style.quality = WallpaperQuality::Original;
+            else if (v == "economy") style.quality = WallpaperQuality::Economy;
+            else luaL_error(l,"wallpaper.quality must be original or economy");
         } else luaL_error(l,"unknown wallpaper field");
         lua_pop(l,1);
     }

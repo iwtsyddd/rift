@@ -128,13 +128,13 @@ void Session::reload_theme(bool startup) {
             auto file = (std::filesystem::path(path).parent_path() / next.wallpaper.path).string();
             const auto color = next.wallpaper.color;
             if (wallpaper_identity && wallpaper_identity->path == file && wallpaper_identity->color == color &&
+                    wallpaper_identity->quality == next.wallpaper.quality &&
                     rift::eidos::wallpaper_unchanged(file, wallpaper_identity->file)) {
-                // The live texture contains the original pixels, so output resizes
-                // and fullscreen transitions do not invalidate this reuse.
+                // Both policies keep the prepared texture independent of output size.
                 staged.reuse = true;
             } else {
                 auto source = rift::eidos::read_wallpaper(file, error);
-                auto image = source ? rift::eidos::decode_wallpaper(source->png, color, error) : rift::eidos::Image{};
+                auto image = source ? rift::eidos::decode_wallpaper(source->png, color, error, next.wallpaper.quality) : rift::eidos::Image{};
                 if (!image) {
                     std::fprintf(stderr, "rift: Eidos theme unchanged: wallpaper: %s\n", error.c_str());
                     return;
@@ -144,7 +144,7 @@ void Session::reload_theme(bool startup) {
                     std::fputs("rift: Eidos theme unchanged: cannot upload wallpaper texture\n", stderr);
                     return;
                 }
-                staged.identity.emplace(WallpaperIdentity{std::move(file), source->identity, color});
+                staged.identity.emplace(WallpaperIdentity{std::move(file), source->identity, color, next.wallpaper.quality});
             }
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos theme unchanged: wallpaper: %s\n", e.what());

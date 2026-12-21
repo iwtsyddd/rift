@@ -57,7 +57,7 @@ In the root of `~/.config/rift/style.lua`, add a local PNG and press **Mod+R**:
 
 ```lua
 return {
-    wallpaper = { path = "wallpapers/ridge.png", color = "#141a26" },
+    wallpaper = { path = "wallpapers/ridge.png", color = "#141a26", quality = "original" },
 }
 ```
 
@@ -72,11 +72,25 @@ still keep the panel.
 
 Use a trusted regular PNG you own (not group/world writable or a final
 symlink). Limits: 16 MiB encoded, 4096 px per side, 8,847,360 pixels total
-(enough for 4096×2160); no additional build dependencies. Rift reads and uploads the image at startup and when Mod+R sees a changed
-file or backdrop color. It checks the identity of an unchanged PNG without
-opening it again. The Pixman texture uses the decoded pixels directly. Both
-renderers keep the original pixel dimensions, so resize recrops without
-opening the file, decoding it again, or enlarging a downsampled copy.
+(enough for 4096×2160); no additional build dependencies.
+
+| `wallpaper.quality` | Texture stored by Rift |
+| --- | --- |
+| `"original"` (default) | Full source resolution, exactly as before. Omit the key or use this value for the sharpest image. |
+| `"economy"` | If the long side exceeds 2048 px, downsample the wallpaper once with a high-quality filter, preserving its aspect ratio. Smaller images are unchanged. Fine details can look softer, especially on a 4K monitor. |
+
+For a 4096×2156 PNG, economy stores 2048×1078 pixels: roughly 8.4 MiB
+instead of 33.7 MiB raw at four bytes per pixel, before driver overhead.
+This is downsampling, not PNG recompression or a GPU block-compression
+format. It never writes to the original file. The panel, text, windows,
+screenshots and output resolution are not downsampled. Both modes initially
+decode the full image; a lower startup peak is not guaranteed.
+
+Rift reads and uploads the image at startup and when Mod+R sees a changed
+file, backdrop color or quality. Other reloads only check the file identity.
+Both renderers recrop the stored texture on resize without reopening or
+decoding the file. Set `quality = "original"` and press Mod+R to load the
+full-resolution source again.
 A bad or missing image rejects the whole style change and keeps the previous
 theme. If the style also changes a GLSL effect, the panel and wallpaper wait
 for that shader to compile successfully. At startup, a rejected style leaves

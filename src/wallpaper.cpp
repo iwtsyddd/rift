@@ -1,8 +1,11 @@
 #include "wallpaper.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
+#include <utility>
 #include <unistd.h>
 #include <vector>
 
@@ -54,7 +57,59 @@ std::optional<WallpaperFile> read_wallpaper(const std::string& path, std::string
     // including every short read, metadata rejection and exception.
     return file;
 }
-Image decode_wallpaper(std::span<const unsigned char> data, std::uint32_t color, std::string& error) {
+// Economy is a texture-size policy, not a change to the PNG, output or GPU format.
+// The upload owns only the result. Resizing an output never re-runs this filter.
+static Image prepare_wallpaper(Image image, WallpaperQuality quality, std::string& error) {
+    constexpr int max_edge = 2048;
+    const int w = cairo_image_surface_get_width(image.get()), h = cairo_image_surface_get_height(image.get());
+    const int edge = std::max(w, h);
+    if (quality == WallpaperQuality::Original || edge <= max_edge) return image;
+    // At most 4096 per side (checked before decoding); round the short edge to nearest.
+    const auto fit = [edge](int n) { return std::max(1, (n * max_edge + edge / 2) / edge); };
+    const int dw = fit(w), dh = fit(h);
+    // Vulkan releases the CPU upload after import; Pixman can retain a Cairo
+    // reference, independent of Image. Return large pixel pages at the last
+    // Cairo reference rather than leaving them in the process allocator.
+    const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, dw);
+    const auto bytes = static_cast<std::size_t>(stride) * dh;
+    struct Mapping {
+        void* data = MAP_FAILED;
+        std::size_t bytes = 0;
+        ~Mapping() { if (data != MAP_FAILED) munmap(data, bytes); }
+    };
+    auto stored = std::make_unique<Mapping>();
+    stored->bytes = bytes;
+    stored->data = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (stored->data == MAP_FAILED) { error = "could not allocate economy wallpaper"; return {}; }
+    Image reduced(cairo_image_surface_create_for_data(static_cast<unsigned char*>(stored->data), CAIRO_FORMAT_RGB24,
+                                                       dw, dh, stride), cairo_surface_destroy);
+    static cairo_user_data_key_t pixel_storage;
+    // Keep ownership local if Cairo cannot attach it.
+    if (cairo_surface_set_user_data(reduced.get(), &pixel_storage, stored.get(), [](void* p) {
+            delete static_cast<Mapping*>(p);
+        }) != CAIRO_STATUS_SUCCESS) {
+        error = "could not attach economy wallpaper storage"; return {};
+    }
+    stored.release();
+    cairo_t* cr = cairo_create(reduced.get());
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_scale(cr, double(dw) / w, double(dh) / h);
+    cairo_set_source_surface(cr, image.get(), 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+    cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
+    cairo_paint(cr);
+    const auto status = cairo_status(cr);
+    cairo_destroy(cr);
+    cairo_surface_flush(reduced.get());
+    if (status != CAIRO_STATUS_SUCCESS || cairo_surface_status(reduced.get()) != CAIRO_STATUS_SUCCESS) {
+        error = "could not resize economy wallpaper";
+        return {};
+    }
+    return reduced;
+}
+
+Image decode_wallpaper(std::span<const unsigned char> data, std::uint32_t color, std::string& error,
+                       WallpaperQuality quality) {
     error.clear();
     auto image = decode_png(data, max_side, max_pixels);
     if (!image) {
@@ -62,7 +117,7 @@ Image decode_wallpaper(std::span<const unsigned char> data, std::uint32_t color,
         return {};
     }
     const auto format = cairo_image_surface_get_format(image.get());
-    if (format == CAIRO_FORMAT_RGB24) return image;
+    if (format == CAIRO_FORMAT_RGB24) return prepare_wallpaper(std::move(image), quality, error);
     if (format != CAIRO_FORMAT_ARGB32) { error="unsupported PNG pixel format"; return {}; }
     // Flatten premultiplied Cairo pixels in place. Pixman and Vulkan then
     // display the same transparency result with just one opaque texture and
@@ -84,6 +139,6 @@ Image decode_wallpaper(std::span<const unsigned char> data, std::uint32_t color,
         }
     }
     cairo_surface_mark_dirty(image.get());
-    return image;
+    return prepare_wallpaper(std::move(image), quality, error);
 }
 }

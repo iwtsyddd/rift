@@ -1,6 +1,7 @@
 #pragma once
 #include "layout.hpp"
 #include "widgets.hpp"
+#include "wallpaper_style.hpp"
 #include "workspaces.hpp"
 #include "motion.hpp"
 #include <cstddef>
@@ -38,11 +39,6 @@ struct LauncherStyle {
     int duration_ms = 0;
     Ease ease = Ease::OutCubic;
     bool operator==(const LauncherStyle&) const = default;
-};
-struct WallpaperStyle {
-    std::string path; // Local PNG relative to style.lua, or an absolute path.
-    std::uint32_t color = 0x000000ff;
-    bool operator==(const WallpaperStyle&) const = default;
 };
 struct Style {
     PanelEdge edge = PanelEdge::Top;

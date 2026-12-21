@@ -21,11 +21,18 @@ int main() {
     if (!parse_theme("return {wallpaper={path='pictures/ridge.png',color='#123456'}}",current,err) ||
         current.wallpaper.path != "pictures/ridge.png" || current.wallpaper.color != 0x123456ff ||
         current.background != Style{}.background) return 1;
+    if (current.wallpaper.quality != WallpaperQuality::Original) return 1;
+    const auto implicit_original = current;
+    if (!parse_theme("return {wallpaper={path='pictures/ridge.png',color='#123456',quality='economy'}}",current,err) ||
+        current.wallpaper.quality != WallpaperQuality::Economy || current == implicit_original) return 1;
+    if (!parse_theme("return {wallpaper={path='pictures/ridge.png',color='#123456',quality='original'}}",current,err) ||
+        current != implicit_original) return 1;
     if (!parse_theme("return {wallpaper={color='#151515ff'}}",current,err) ||
         !current.wallpaper.path.empty() || current.wallpaper.color != 0x151515ff) return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
          "return {panel={desk_radius=41}}","return {panel={desk_accent=false}}","return {panel={desk_marks=1}}",
+         "return {wallpaper={quality='low'}}","return {wallpaper={quality=false}}",
          "return {wallpaper='ridge.png'}","return {wallpaper={mode='stretch'}}",
          "return {wallpaper={path=true}}","return {wallpaper={path=''}}",
          "return {wallpaper={path='a\\0b'}}","return {wallpaper={path='a\\nb'}}",

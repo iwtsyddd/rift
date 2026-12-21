@@ -21,6 +21,8 @@ ap.add_argument('reference', type=Path)
 ap.add_argument('candidate', type=Path)
 ap.add_argument('--render-node')
 ap.add_argument('--icd')
+ap.add_argument('--check-qualities', action='store_true',
+                help='also hot-reload economy/original in the candidate and resize with the source absent')
 args = ap.parse_args()
 q = Path(tempfile.mkdtemp(prefix='rift-wallpaper-quality-'))
 print(q, flush=True)
@@ -84,10 +86,12 @@ def measure(label, binary):
         pos = len(log()); sent = time.monotonic_ns()
         host.stdin.write(struct.pack('<BHH', 255, w, h)); host.stdin.flush()
         def commit():
-            for ln in log()[pos:].splitlines():
-                if ln.startswith('B ') and ln.endswith(f' {w}x{h}'):
-                    return int(ln.split()[1])
-        return round((wait(commit,f'private configure {w}x{h}')-sent)/1e6, 2)
+            # The first same-sized wrapper buffer may only acknowledge the
+            # configure (blank). Wait for the actual painted buffer as well.
+            commits = [ln for ln in log()[pos:].splitlines()
+                       if ln.startswith('B ') and ln.endswith(f' {w}x{h}')]
+            if len(commits) >= 2: return int(commits[1].split()[1])
+        return round((wait(commit,f'painted private configure {w}x{h}')-sent)/1e6, 2)
     try:
         host = start('parent', [args.parent.resolve(),'3840x2160'], penv)
         wait(lambda: (run/'qa-outer').is_socket(),'parent')
@@ -99,6 +103,34 @@ def measure(label, binary):
         size(*states[0])
         wait(lambda:shot().getpixel((40,0)) == (33,57,87),'initial wallpaper/theme')
         timings = []; hashes = []; startup_ms=(time.monotonic_ns()-began)/1e6
+        if args.check_qualities and label == 'candidate':
+            w,h = states[0]
+            def digest(w,h):
+                return hashlib.sha256(shot().crop((0,32,w,h)).tobytes()).hexdigest()
+            def reload(quality, bg):
+                pos = (scratch/'rift.log').stat().st_size
+                (cfg/'style.lua').write_text(f"return {{wallpaper={{path='pattern.png',color='#406080',quality='{quality}'}},background='#{bg}'}}")
+                # EV_KEY left meta + R to the private wrapper only.
+                host.stdin.write(bytes([125|128,19|128,19,125])); host.stdin.flush()
+                if quality == 'invalid':
+                    wait(lambda: 'wallpaper.quality' in (scratch/'rift.log').read_text()[pos:], 'reject invalid mode')
+                else:
+                    wait(lambda: shot().getpixel((40,0)) == tuple(bytes.fromhex(bg)), 'publish '+quality)
+            original = digest(w,h)
+            reload('original','224567'); assert digest(w,h) == original
+            reload('economy','345678'); economy = digest(w,h); assert economy != original
+            reload('invalid','124578'); assert digest(w,h) == economy
+            # Resize non-proportionally without access to the source file. Each
+            # result must still match once the same output dimensions return.
+            hidden = asset.with_suffix('.hidden'); asset.rename(hidden)
+            seen = {(w,h): economy}
+            for shape in [states[1],states[2],states[3],states[1],states[2],states[0]]:
+                size(*shape); got = digest(*shape)
+                if shape in seen: assert got == seen[shape], shape
+                seen[shape] = got
+            hidden.rename(asset)
+            reload('original','213957'); assert digest(w,h) == original
+            print('PASS: original/economy/invalid/original reload plus cached economy resize', flush=True)
         for i, (w,h) in enumerate(states):
             if i:
                 if i == 2: asset.write_bytes(b'changed source without Mod+R'*32)

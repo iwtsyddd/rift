@@ -265,6 +265,7 @@ struct Session {
         std::string path;
         struct stat file{};
         uint32_t color{};
+        rift::eidos::WallpaperQuality quality{};
     };
     struct StagedWallpaper {
         bool reuse{};
