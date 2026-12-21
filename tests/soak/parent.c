@@ -135,10 +135,17 @@ static int input(int fd, uint32_t mask, void *x) {
   for (int i = 0; i < n; ++i) {
     // QA-only extension: zero then two little-endian uint16 coordinates.
     // Send a complete click only to our mapped private wrapper.
-    static uint8_t xy[4]; static unsigned wanted;
+    static uint8_t xy[4]; static unsigned wanted; static bool resize;
     if (wanted) {
       xy[4-wanted]=b[i];
       if (--wanted==0 && t && t->base->surface->mapped) {
+        if (resize) {
+          const unsigned w=xy[0]+256*xy[1], h=xy[2]+256*xy[3];
+          assert(w && h && w<=W && h<=H);
+          wlr_xdg_toplevel_set_size(t,w,h);
+          wlr_xdg_surface_schedule_configure(t->base);
+          continue;
+        }
         // High two x bits: 0 click, 1 down, 2 up, 3 motion only.
         unsigned action=xy[1] >> 6;
         double px=xy[0]+256*(xy[1]&63),py=xy[2]+256*xy[3];
@@ -152,7 +159,8 @@ static int input(int fd, uint32_t mask, void *x) {
       }
       continue;
     }
-    if (!b[i]) {wanted=4;continue;}
+    // 0xff reserves key 127 press for a wrapper resize in the harness.
+    if (!b[i] || b[i]==255) {resize=b[i]==255;wanted=4;continue;}
     unsigned k = b[i] & 127;
     unsigned v = b[i] >> 7;
     struct wlr_keyboard_key_event e = {.keycode = k,

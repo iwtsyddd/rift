@@ -129,6 +129,26 @@ void section(lua_State* l, Style& s, bool panel) {
         lua_pop(l,1);
     }
 }
+void wallpaper(lua_State* l, WallpaperStyle& style) {
+    const int table = lua_gettop(l);
+    if (!lua_istable(l,table)) luaL_error(l,"wallpaper must be a table");
+    lua_pushnil(l);
+    while (lua_next(l,table)) {
+        const auto key = string_at(l,-2);
+        if (key == "path") {
+            const auto v = string_at(l,-1);
+            if (v.empty() || v.size()>1024 || v.find_first_of("\r\n")!=v.npos ||
+                v.find(char(0))!=v.npos || v.find("://")!=v.npos)
+                luaL_error(l,"expected a local wallpaper path (up to 1024 bytes)");
+            style.path.assign(v);
+        } else if (key == "color") {
+            const auto color = parse_color(l);
+            if ((color & 255) != 255) luaL_error(l,"wallpaper.color must be opaque");
+            style.color=color;
+        } else luaL_error(l,"unknown wallpaper field");
+        lua_pop(l,1);
+    }
+}
 // Runs inside lua_pcall. Do not keep nontrivial C++ locals across Lua errors.
 int decode(lua_State* l) {
     auto& c = *static_cast<Context*>(lua_touserdata(l,1));
@@ -144,6 +164,7 @@ int decode(lua_State* l) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
         else if (key == "animations") motion::decode_tracks(l,c.style.animations);
+        else if (key == "wallpaper") wallpaper(l,c.style.wallpaper);
         else if (key == "effect") {
             const auto path = string_at(l,-1);
             if (path.empty() || path.size()>1024 || path.find_first_of("\r\n")!=path.npos ||

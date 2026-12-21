@@ -51,6 +51,34 @@ limits file size to 16 KiB, Lua memory to 512 KiB and VM work to 50k
 instructions. These in-process limits are not isolation for untrusted code.
 See [window motion](window-motion.md) for all four animation events.
 
+## Wallpaper
+
+In the root of `~/.config/rift/style.lua`, add a local PNG and press **Mod+R**:
+
+```lua
+return {
+    wallpaper = { path = "wallpapers/ridge.png", color = "#141a26" },
+}
+```
+
+If you already have a style table, add only the `wallpaper = ...` line to
+that table. Paths are absolute or relative to the selected style file
+(there is no shell or `~` expansion). The image fills Rift's output with a
+center crop and does not stretch. The color shows through PNG transparency.
+Use just `wallpaper = { color = "#141a26" }` for a solid or omit the table for
+black. This does not change `background` (the panel color) or the host's
+desktop. Fullscreen keeps its black letterbox and no panel; maximized windows
+still keep the panel.
+
+Use a trusted regular PNG you own (not group/world writable or a final
+symlink). Limits: 16 MiB encoded, 4096 px per side, 8,847,360 pixels total
+(enough for 4096×2160); no additional build dependencies. Rift reads and
+uploads the image at startup or on Mod+R, including when you replace the file
+without renaming it. Resize recrops the same texture without decoding again.
+A bad or missing image rejects the whole style change and keeps the previous
+theme. At startup, a rejected style leaves the black default. No URL,
+slideshow or background watcher.
+
 ## Workspace strip
 
 Click a numbered cell to switch to that workspace. The solid accent is your
@@ -85,7 +113,7 @@ GIO expands the installed entry's `Exec` directly; search text never becomes a s
 
 The [quick settings card](quick-settings.md) shares the launcher palette, font and fade but owns its own status rows and click targets.
 
-Icons are **off by default**. Set `launcher = { show_icons = true }` in `style.lua` and press Mod+R. Only visible application rows look up icons. Eidos checks trusted local hicolor directories (including HiDPI and scalable icons) and pixmaps, then a short list of Breeze and Adwaita fallbacks. PNGs are limited to 512 KiB and 1024×1024. With librsvg 2.52+ and libxml2 available at build time, Eidos can also render a passive SVG subset: at most 96 KiB, 512 active elements and 24 levels. It rejects external resources, DTDs, filters and embedded images. All thumbnails render at 32×32; up to 128 are cached. Missing or unsupported artwork gets a small grid in the theme's text color. No downloads or image previews.
+Launcher app artwork is **off by default**. Set `launcher = { show_icons = true }` in `style.lua` and press Mod+R. Only visible application rows look up icons. Eidos checks trusted local hicolor directories (including HiDPI and scalable icons) and pixmaps, then a short list of Breeze and Adwaita fallbacks. PNGs are limited to 512 KiB and 1024×1024. With librsvg 2.52+ and libxml2 available at build time, Eidos can also render a passive SVG subset: at most 96 KiB, 512 active elements and 24 levels. It rejects external resources, DTDs, filters and embedded images. All thumbnails render at 32×32; up to 128 are cached. Missing or unsupported artwork gets a small grid in the theme's text color. No downloads or image previews.
 
 ## Tile appearance
 

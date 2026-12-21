@@ -18,9 +18,18 @@ int main() {
         current.launcher.background != 0x102030ff || current.launcher.foreground != 0xcddcdeff ||
         current.launcher.border_width != 0 || current.launcher.duration_ms != 80 || current.launcher.ease != Ease::InOut)
         return 1;
+    if (!parse_theme("return {wallpaper={path='pictures/ridge.png',color='#123456'}}",current,err) ||
+        current.wallpaper.path != "pictures/ridge.png" || current.wallpaper.color != 0x123456ff ||
+        current.background != Style{}.background) return 1;
+    if (!parse_theme("return {wallpaper={color='#151515ff'}}",current,err) ||
+        !current.wallpaper.path.empty() || current.wallpaper.color != 0x151515ff) return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
          "return {panel={desk_radius=41}}","return {panel={desk_accent=false}}","return {panel={desk_marks=1}}",
+         "return {wallpaper='ridge.png'}","return {wallpaper={mode='stretch'}}",
+         "return {wallpaper={path=true}}","return {wallpaper={path=''}}",
+         "return {wallpaper={path='a\\0b'}}","return {wallpaper={path='a\\nb'}}",
+         "return {wallpaper={path='https://invalid/ridge.png'}}","return {wallpaper={color='#12121280'}}",
          "return {panel=1}", "return {launcher=function() end}", "return {panel={font_size=0}}",
          "return {panel={font='  '}}", "return {panel={font='a\\0b'}}", "return {launcher={anchor='west'}}",
          "return {launcher={radius=-1}}", "return {launcher={width=999999999}}", "return {launcher={border='#zzff00'}}",

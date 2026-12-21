@@ -3,6 +3,7 @@
 #include "nested.hpp"
 #include "layout.hpp"
 #include "theme.hpp"
+#include "wallpaper.hpp"
 #include "widget_service.hpp"
 #include "quick_view.hpp"
 #include <linux/input-event-codes.h>
@@ -491,6 +492,29 @@ struct Session {
                 std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
             return;
         }
+        std::unique_ptr<wlr_texture,decltype(&rift_wallpaper_destroy)> wallpaper(nullptr,rift_wallpaper_destroy);
+        bool opaque = false;
+        if (!next.wallpaper.path.empty()) {
+            try {
+                auto file = std::filesystem::path(path).parent_path() / next.wallpaper.path;
+                auto image = rift::eidos::load_wallpaper(file.string(),error);
+                if (!image) {
+                    std::fprintf(stderr,"rift: Eidos theme unchanged: wallpaper: %s\n",error.c_str());
+                    return;
+                }
+                opaque = cairo_image_surface_get_format(image.get()) == CAIRO_FORMAT_RGB24;
+                wallpaper.reset(rift_wallpaper_upload(&graphics,cairo_image_surface_get_data(image.get()),
+                    cairo_image_surface_get_width(image.get()),cairo_image_surface_get_height(image.get()),
+                    cairo_image_surface_get_stride(image.get()),opaque));
+                if (!wallpaper) {
+                    std::fputs("rift: Eidos theme unchanged: cannot upload wallpaper texture\n",stderr);
+                    return;
+                }
+            } catch (const std::exception& e) {
+                std::fprintf(stderr,"rift: Eidos theme unchanged: wallpaper: %s\n",e.what());
+                return;
+            }
+        }
 #ifndef RIFT_HAS_EFFECTS
         if (!next.effect.empty())
             std::fputs("rift: GLSL effect skipped: this build lacks optional EGL/GLES2 support\n", stderr);
@@ -522,6 +546,7 @@ struct Session {
             std::fputs("rift: Eidos theme upload failed\n", stderr);
             return;
         }
+        rift_output_wallpaper(&graphics,wallpaper.release(),next.wallpaper.color,opaque);
         arrange();
         if(quick && !paint_quick())close_quick();
         if (launcher.visible) {
@@ -823,6 +848,7 @@ struct Session {
         return result;
     }
     void arrange(bool animate_layout = false) {
+        rift_output_wallpaper_hidden(&graphics,mode().fullscreen);
         if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
         if (mode().exclusive() || !style.animations.close || !style.animations.close->ms) remove_ghosts();
         auto layout = placements(nullptr, mode());
@@ -1046,7 +1072,7 @@ void Window::place() {
     const auto& geo = top->base->geometry;
     if (tile && session.mode().exclusive() && session.active() == this && geo.width > 0 && geo.height > 0) {
         // XDG allows a fixed-size client not to fill the output. Center the
-        // real content on black, without stretching or forwarding clicks
+        // real content without stretching or forwarding clicks
         // in the letterbox. The same geometry drives popup origins and hits.
         const int w = std::min(target.width, geo.width), h = std::min(target.height, geo.height);
         const int x = target.x + (target.width-w)/2, y = target.y + (target.height-h)/2;

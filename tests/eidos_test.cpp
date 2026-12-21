@@ -40,6 +40,34 @@ int main(int argc, char** argv) {
         const auto r=hits.desks[next]; if(r.width<12 || hits.desk_at(r.x+1,14)!=next) return 1;
     }
     style=Style{};
+    // Each built-in glyph is distinct, confined to its square and evenly
+    // weighted. The tray uses the configured foreground, not baked-in white.
+    style.foreground=0x9de653ff;
+    const auto empty=render(700,28,style,{}).argb;
+    std::vector<std::vector<std::uint32_t>> masks;
+    for (const auto* key : {"wifi","bluetooth","network","speaker","mute","bell","bell-off","keyboard",
+                            "clock","battery","sun","music","moon"}) {
+        const auto row=render(700,28,style,{},{{key,"",Signal::On}},&hits);
+        if(hits.status_left!=668) return 1;
+        std::vector<std::uint32_t> mask;
+        for(int y=0;y<28;++y) for(int x=674;x<700;++x) {
+            const auto idx=700*y+x;
+            const auto v=row.argb[idx];
+            if (v!=empty[idx]) {
+                if (y<6 || y>=22 || x>=690 || ((v>>8)&255)<((v>>16)&255)) return 1;
+            }
+            mask.push_back(v);
+        }
+        if(std::ranges::count(mask,0xff171a21)>26*28-15 ||
+           std::ranges::count(mask,0xff171a21)<26*28-150 ||
+           std::ranges::find(masks,mask)!=masks.end()) return 1;
+        masks.push_back(mask);
+    }
+    const auto on=render(700,28,style,{},{{"wifi","",Signal::On}}).argb;
+    const auto off=render(700,28,style,{},{{"wifi","",Signal::Off}}).argb;
+    const auto unknown=render(700,28,style,{},{{"wifi","",Signal::Unknown}}).argb;
+    if(on==off || on==unknown || off==unknown) return 1;
+
     if (argc == 1) return 0;
     if (argc != 7) return 2;
     style.background = std::stoul(argv[5], nullptr, 16);

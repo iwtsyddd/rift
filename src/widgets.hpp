@@ -11,7 +11,7 @@ struct _cairo_surface;
 namespace rift::eidos {
 enum class Signal { On, Off, Unknown };
 struct Widget {
-    // wifi and bluetooth are drawn as vectors; other icons are literal UTF-8 glyphs.
+    // Built-in symbolic names draw vectors; unrecognized names remain literal UTF-8.
     std::string icon, text;
     Signal state{Signal::On};
     std::shared_ptr<_cairo_surface> image{};

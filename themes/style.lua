@@ -6,6 +6,9 @@ return {
     -- Strip: top or bottom. Its entire height is reserved for Eidos.
     edge = "top", height = 28,                  -- height: 18..80
     background = "#171a21", foreground = ink,   -- also the launcher's base palette
+    -- Local PNG relative to this style file (or an absolute path); centered cover.
+    -- Omit path for a solid fill or omit the table to keep the default black.
+    -- wallpaper = { path = "wallpapers/ridge.png", color = "#141a26" },
     panel = {
         font = "Sans Medium", font_size = 13,    -- Pango family/weight; absolute px 8..48
         align = "start",                        -- workspace strip: start | center | end

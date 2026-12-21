@@ -30,6 +30,11 @@ when running. No CMake, compositor, system or host settings are changed.
 - **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
   and tests click routing, hidden window counts, focus, grabs and fullscreen.
   Append `--tiny` to verify all nine desks on a 42-pixel-wide private output.
+- **wallpaper.py PARENT RIFT** uses synthetic PNGs and a private 1080p Pixman
+  parent. It checks center-cover after two live resizes, one file open per
+  manual reload, no extra opens/redraws at idle, full-theme rollback and bad
+  startup fallback, alpha and solid colors, fullscreen and status click
+  routing. It saves screenshots and process memory samples in its scratch dir.
 - **quick.py** is a separate [quick-settings acceptance test](../../docs/quick-settings.md#verify-without-touching-your-desktop). The parent accepts synthetic clicks as well as keys, all from its private pipe.
 - **bench** runs the common 09.5/09.6 path: open two actual Kitty terminals
   through a shortcut and the application launcher, verify tiling and routed

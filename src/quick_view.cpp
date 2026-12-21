@@ -1,5 +1,5 @@
 #include "quick_view.hpp"
-#include "eidos_draw.hpp"
+#include "eidos_icons.hpp"
 
 namespace rift::eidos {
 std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &style,
@@ -62,7 +62,8 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
         hits.push_back({r, n, std::move(cmd)});
     };
     button({w - pad - 26, 9, 26, 25}, "×", Nav::Close);
-    constexpr std::array glyphs{"♪", "♫", "↔", "ᛒ", "☀", "▣", "◐"};
+    constexpr std::array symbols{draw::Icon::Speaker, draw::Icon::Music, draw::Icon::Network,
+                                 draw::Icon::Bluetooth, draw::Icon::Sun, draw::Icon::Battery, draw::Icon::Moon};
     if (!rows)
         normal.label(ready ? (outputs ? "No outputs" : "No controls available") : "Reading local status…",
                      {pad, head, w - 2 * pad, h - head - bottom}, t.placeholder);
@@ -113,9 +114,10 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
                 cairo_set_source_surface(cr, c.image.get(), 0, 0);
                 cairo_paint(cr);
                 cairo_restore(cr);
-            } else
-                normal.label(glyphs[unsigned(c.kind)], {x, y, 26, status_height},
-                             c.state == Signal::On ? style.border_active : t.placeholder, Align::Center);
+            } else {
+                const auto color = draw::subdued(ink,c.state==Signal::On ? 100 : c.state==Signal::Off ? 68 : 48);
+                draw::icon(cr,symbols[unsigned(c.kind)],x+5,y+(status_height-16)/2,16,c.state,color);
+            }
             x += 33;
         }
         const int half = status_height / 2;

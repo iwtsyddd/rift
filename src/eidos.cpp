@@ -1,38 +1,7 @@
-#include "eidos_draw.hpp"
+#include "eidos_icons.hpp"
 
 namespace rift::eidos {
 namespace {
-// Draw symbolic icons rather than depending on a Nerd Font or an external theme.
-void radio_icon(cairo_t* c, std::string_view icon, int x, int y, int size, Signal state, uint32_t rgba) {
-    cairo_save(c);
-    cairo_translate(c,x,y);
-    cairo_scale(c,size/20.,size/20.);
-    draw::color(c,rgba);
-    cairo_set_line_width(c,1.8);
-    cairo_set_line_cap(c,CAIRO_LINE_CAP_ROUND);
-    cairo_set_line_join(c,CAIRO_LINE_JOIN_ROUND);
-    if (icon == "wifi") {
-        for (auto r : {4.,8.,12.}) {
-            cairo_new_sub_path(c);
-            cairo_arc(c,10,16,r,1.26*std::numbers::pi,1.74*std::numbers::pi);
-        }
-        cairo_stroke(c);
-        cairo_arc(c,10,16,1.25,0,2*std::numbers::pi); cairo_fill(c);
-    } else {
-        cairo_move_to(c,5.5,5.5); cairo_line_to(c,14.5,14); cairo_line_to(c,10,18);
-        cairo_line_to(c,10,2); cairo_line_to(c,14.5,6); cairo_line_to(c,5.5,14.5);
-        cairo_stroke(c);
-    }
-    if (state == Signal::Off) {
-        cairo_move_to(c,2,2); cairo_line_to(c,18,18); cairo_stroke(c);
-    } else if (state == Signal::Unknown) {
-        cairo_arc(c,17.5,16.5,1.5,0,2*std::numbers::pi); cairo_fill(c);
-    }
-    cairo_restore(c);
-}
-std::uint32_t subdued(std::uint32_t ink, unsigned percent) {
-    return (ink & 0xffffff00u) | ((ink & 255)*percent/100);
-}
 // A single geometry pass drives both paint and clicks. Give the strip priority
 // over secondary labels; on tiny outputs the surviving cell advances cyclically.
 void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
@@ -69,8 +38,8 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
         const bool current=id==active;
         const Rect box{x,(area.height-h)/2,cell,h};
         const auto population=state.mapped[id];
-        const auto ink=current?(style.background|255u):subdued(style.foreground,population?96:62);
-        draw::box(cr,box,p.desk_radius,current?accent:subdued(population?accent:style.foreground,population?24:7));
+        const auto ink=current?(style.background|255u):draw::subdued(style.foreground,population?96:62);
+        draw::box(cr,box,p.desk_radius,current?accent:draw::subdued(population?accent:style.foreground,population?24:7));
         const int marks=p.desk_marks?static_cast<int>(std::min<std::size_t>(population,3)):0;
         const bool advance=n==1;
         label.label(std::to_string(id+1),{x,box.y,cell-(advance?4:0),h-(marks?3:0)},ink,Align::Center);
@@ -84,7 +53,7 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
         // Keep cell gaps and the reserved edges inert.
         targets.desks[n==1?(id+1)%count:id]=box;
     }
-    if(show_summary) label.label(windows,{x-gap+14,0,summary-14,area.height},subdued(style.foreground,72));
+    if(show_summary) label.label(windows,{x-gap+14,0,summary-14,area.height},draw::subdued(style.foreground,72));
 }
 
 }
@@ -100,8 +69,8 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
     const auto pad = std::clamp(style.panel.padding,0,std::max(0,(width-20)/2));
     draw::Text label(cr,style.panel.font,style.panel.font_size);
     int end = width-pad;
-    const int size = std::clamp(height-4,1,18);
-    struct Slot { const Widget* widget; bool vector; int icon, text, width; };
+    const int size = std::clamp(height-4,1,16);
+    struct Slot { const Widget* widget; draw::Icon symbol; int icon, text, width; };
     std::vector<Slot> slots;
     int total = 0;
     const int inner=width-2*pad;
@@ -115,13 +84,13 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
         return std::min(cap,measured);
     };
     for (const auto& widget : widgets) {
-        bool vector = widget.icon=="wifi" || widget.icon=="bluetooth";
-        const int iw = (vector || widget.image) ? size : measure(widget.icon,32);
+        const auto symbol = draw::icon_named(widget.icon);
+        const int iw = (symbol!=draw::Icon::None || widget.image) ? size : measure(widget.icon,32);
         const int gap = iw && !widget.text.empty() ? 4 : 0;
         int available = budget-total-(slots.empty()?0:8);
         if (available < iw+gap || available <= 0) break;
         const int tw = std::min(measure(widget.text,150),available-iw-gap);
-        Slot slot{&widget,vector,iw,tw,iw+gap+tw};
+        Slot slot{&widget,symbol,iw,tw,iw+gap+tw};
         if (!slot.width) continue;
         total += (slots.empty()?0:8) + slot.width;
         slots.push_back(slot);
@@ -129,13 +98,14 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
     int x = end - total;
     PanelTargets layout;
     layout.status_left=slots.empty()?width:std::max(0,x-6);
+    if (!slots.empty() && x>=6) {
+        const int rule = std::min(height-2,12);
+        if (rule>0) draw::box(cr,{x-5,(height-rule)/2,1,rule},0,draw::subdued(style.foreground,24));
+    }
     for (const auto& slot : slots) {
         const auto& item = *slot.widget;
         auto rgba = style.foreground;
-        if (item.state != Signal::On) {
-            auto alpha = (rgba&255)*(item.state == Signal::Off ? 68u : 48u)/100;
-            rgba = (rgba&0xffffff00u)|alpha;
-        }
+        if (item.state != Signal::On) rgba=draw::subdued(rgba,item.state == Signal::Off ? 68 : 48);
         if (item.image) {
             cairo_save(cr); cairo_translate(cr,x,(height-size)/2);
             const int iw = cairo_image_surface_get_width(item.image.get()), ih = cairo_image_surface_get_height(item.image.get());
@@ -145,7 +115,7 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
                 cairo_paint_with_alpha(cr,double(rgba&255)/255);
             }
             cairo_restore(cr);
-        } else if (slot.vector) radio_icon(cr,item.icon,x,(height-size)/2,size,item.state,rgba);
+        } else if (slot.symbol!=draw::Icon::None) draw::icon(cr,slot.symbol,x,(height-size)/2,size,item.state,rgba);
         else if (slot.icon) label.label(item.icon,{x,0,slot.icon,height},rgba);
         if (slot.text) label.label(item.text,{x+slot.width-slot.text,0,slot.text,height},rgba);
         x += slot.width + 8;

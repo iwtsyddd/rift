@@ -37,6 +37,11 @@ struct LauncherStyle {
     Ease ease = Ease::OutCubic;
     bool operator==(const LauncherStyle&) const = default;
 };
+struct WallpaperStyle {
+    std::string path; // Local PNG relative to style.lua, or an absolute path.
+    std::uint32_t color = 0x000000ff;
+    bool operator==(const WallpaperStyle&) const = default;
+};
 struct Style {
     PanelEdge edge = PanelEdge::Top;
     int height = 28;
@@ -47,6 +52,7 @@ struct Style {
     std::uint32_t border_active = 0x87abd6ff, border_inactive = 0x393f4aff;
     motion::Settings animations;
     std::string effect; // optional local GLSL file relative to style.lua
+    WallpaperStyle wallpaper;
     PanelStyle panel;
     LauncherStyle launcher;
     bool operator==(const Style&) const = default;

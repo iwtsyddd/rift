@@ -34,13 +34,17 @@ return {
 }
 ```
 
-`icon` is a literal glyph (up to 16 UTF-8 bytes) or the built-in vector name
-`wifi`/`bluetooth`. `text` is one plain UTF-8 line (up to 96 bytes), never
-markup. Optional `state` selects on/off/unknown styling. Optional `image`
-uses a local named Linux PNG instead of the glyph: it searches trusted XDG
-data roots for `icons/hicolor/{24x24,22x22,16x16,32x32,48x48,64x64}/{status,devices,apps}/NAME.png`
+The status strip and quick settings share small monochrome symbols in their
+respective theme foreground colors. `icon` accepts `wifi`, `bluetooth`,
+`network`, `speaker`, `mute`, `bell`, `bell-off`, `keyboard`, `clock`,
+`battery`, `sun`, `music` or `moon`. Other values are literal text (up to
+16 UTF-8 bytes). The symbols add artwork, not data sources. For example,
+`{icon="keyboard", text="ru"}` is a static label, not a layout monitor.
+`text` is one plain UTF-8 line (up to 96 bytes), never markup. Optional
+`state` selects on/off/unknown styling. Optional `image` still uses a
+local named Linux PNG instead: it searches trusted XDG data roots for `icons/hicolor/{24x24,22x22,16x16,32x32,48x48,64x64}/{status,devices,apps}/NAME.png`
 or `pixmaps/NAME.png`. A missing or rejected file falls back to the glyph or
-text. No network icon downloads or icon-font dependency for the two radios.
+text. The built-in symbols need no network access or icon font.
 
 ## Trusted Python adapter (optional)
 Put a reviewed script such as [load.py](../config/widgets/load.py) in
