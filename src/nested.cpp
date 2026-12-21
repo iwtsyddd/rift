@@ -166,6 +166,7 @@ bool Session::run(bool native, std::string_view socket) {
 }
 
 Session::~Session() {
+    shutting_down = true;
     device_added.reset(); seat_activation.reset(); input_gone.reset();
     native_keys.stop();
     cancel_theme_reload();

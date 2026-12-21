@@ -11,3 +11,7 @@ wayland-scanner server-header "$protocols/stable/xdg-shell/xdg-shell.xml" xdg-sh
 cc -std=c11 -O2 -Wall -Wextra -DWLR_USE_UNSTABLE -I. -Wl,-rpath-link,"$(pkg-config --define-prefix --variable=libdir wlroots-0.20)" \
     "$src/parent.c" -o rift-qa-parent \
     $(pkg-config --define-prefix --cflags --libs wlroots-0.20 wayland-server xkbcommon pixman-1)
+# Test-only observer. No preload is used by the normal compositor.
+cc -std=c11 -O2 -Wall -Wextra -fPIC -shared -DWLR_USE_UNSTABLE \
+    $(pkg-config --define-prefix --cflags wlroots-0.20 wayland-server) \
+    "$src/exit-watch.c" -ldl -o rift-qa-exit-watch.so

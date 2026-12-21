@@ -178,7 +178,9 @@ try:
     parent=spawn("parent",[a.parent.resolve(),"1860x1000"],pe)
     wait(lambda:(run/"qa-outer").is_socket(),"private headless parent")
     outer=dict(env,WAYLAND_DISPLAY=str(run/"qa-outer"))
-    wm=spawn("rift",[a.rift.resolve()],outer); sock=run/("rift-"+str(wm.pid))
+    wm_env=dict(outer)
+    if a.pacing: wm_env["LD_PRELOAD"]=str(a.parent.resolve().with_name("rift-qa-exit-watch.so"))
+    wm=spawn("rift",[a.rift.resolve()],wm_env); sock=run/("rift-"+str(wm.pid))
     wait(lambda:sock.is_socket() and "1860x1000" in (q/"parent.log").read_text(),"private Rift")
     if a.render_node: assert "Vulkan renderer active" in (q/"rift.log").read_text()
     inner=dict(env,WAYLAND_DISPLAY=str(sock))
@@ -244,6 +246,14 @@ try:
         cbox=info(shot(),"c")[0]; click(cbox[0]+4,cbox[1]+4); time.sleep(.03)
         frames=close_trace(c,"c",cbox,lambda:chord(16),"close-disabled")
         assert not frames,frames
+    if a.pacing:
+        # B remains mapped. Its teardown generates normal xdg unmap events
+        # but must not upload status-panel textures after the loop returns.
+        wm.terminate(); assert wm.wait(3)==0
+        count=re.search(r"^QA post-loop uploads: (\d+)$",(q/"rift.log").read_text(),re.M)
+        assert count,"missing exit accounting"
+        report["post_loop_uploads"]=int(count[1])
+        if a.pacing=="check": assert report["post_loop_uploads"]==0,report["post_loop_uploads"]
     report["passed"]=True
     print(json.dumps(report),flush=True)
 finally:

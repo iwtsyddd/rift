@@ -28,8 +28,10 @@ when running. No CMake, compositor, system or host settings are changed.
   a render node (no KMS/seat), or `--baseline` only with the pre-fix binary
   to reproduce the stretching. Add `--pacing` for repeated focus, open/retile
   and close/retile with per-commit damaged pixels, time from the test action,
-  compositor main-thread CPU time and a quiet idle check. `--pacing report`
-  measures older binaries without requiring local damage. The open sample
+  compositor main-thread CPU time and a quiet idle check. The test stops
+  Rift gracefully with a client still mapped; a QA-only observer verifies no
+  textures are uploaded after the loop returns. `--pacing report` measures
+  older binaries without asserting local damage or a clean upload count. The open sample
   includes launching Kitty; neither clock measures physical input-to-photon.
   Screenshots and results stay in its scratch dir.
 - **theme-reload.py PARENT RIFT** checks that the live panel retains the\n  previous theme when a GLSL reload fails, then updates on successful compilation.\n- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip

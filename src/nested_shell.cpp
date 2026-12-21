@@ -107,6 +107,9 @@ int Session::widgets_ready(int, uint32_t, void* data) {
 }
 
 bool Session::update_panel(const rift::eidos::Style& candidate) {
+    // wl_display_destroy_clients emits unmaps synchronously after the event
+    // loop has stopped. No frame can submit a new per-window-count upload.
+    if (shutting_down) return true;
     if (!graphics.output) return false;
     int w{}, h{};
     rift_output_size(&graphics, &w, &h);

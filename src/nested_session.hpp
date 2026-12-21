@@ -220,7 +220,7 @@ struct Session {
     // Ordinary modified keys and standalone modifier taps still reach clients.
     std::map<uint32_t, uint32_t> pending_mod;
     bool modifier_used{}, pass_modifier{};
-    bool ok = true;
+    bool ok = true, shutting_down = false;
 
     void load_bindings(bool startup);
     bool paint_launcher();
