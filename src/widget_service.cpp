@@ -1,0 +1,139 @@
+#include "widget_service.hpp"
+#include "config_file.hpp"
+#include "launcher_icons.hpp"
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <sys/eventfd.h>
+#include <unistd.h>
+
+namespace rift::eidos {
+namespace {
+// Only explicit local names, no recursive theme crawl or filesystem access while painting.
+AppIcon status_image(const std::string& name, const std::vector<files::Root>& roots) {
+    for (const auto& root : roots) {
+        for (auto size : {"24x24","22x22","16x16","32x32","48x48","64x64"}) {
+            for (auto category : {"status","devices","apps"}) {
+                auto p = root.data/"icons"/"hicolor"/size/category/(name+".png");
+                if (auto img = load_app_icon(p.string(),{root})) return img;
+            }
+        }
+        auto p = root.data/"pixmaps"/(name+".png");
+        if (auto img = load_app_icon(p.string(),{root})) return img;
+    }
+    return {};
+}
+}
+bool WidgetService::start(std::string config, std::string sys, bool trusted) {
+    notify_ = eventfd(0,EFD_NONBLOCK|EFD_CLOEXEC);
+    if (notify_ < 0) return false;
+    try {
+        worker_ = std::thread([this,config=std::move(config),sys=std::move(sys),trusted] {
+            try { run(config,sys,trusted); }
+            catch (const std::exception&) { std::fputs("rift: status worker stopped\n",stderr); }
+        });
+    } catch (const std::exception&) { return false; }
+    return true;
+}
+void WidgetService::reload() {
+    std::lock_guard lock(mutex_);
+    ++revision_;
+    changed_.notify_one();
+}
+std::vector<Widget> WidgetService::consume() {
+    uint64_t count;
+    while (read(notify_,&count,sizeof count)<0 && errno==EINTR) {}
+    std::lock_guard lock(mutex_);
+    return latest_;
+}
+WidgetService::~WidgetService() {
+    {
+        std::lock_guard lock(mutex_);
+        stop_ = true;
+        changed_.notify_one();
+    }
+    if (worker_.joinable()) worker_.join();
+    if (notify_ >= 0) close(notify_);
+}
+void WidgetService::run(std::string config, std::string sys, bool trusted) {
+    using namespace std::chrono;
+    struct Cached { steady_clock::time_point due{}; std::optional<std::string> text; };
+    std::map<std::string,Cached> cache;
+    std::map<std::string,AppIcon> images;
+    std::optional<std::vector<files::Root>> roots;
+    unsigned seen{};
+    std::string source(default_widgets);
+    files::Root config_root{std::filesystem::path(config).parent_path(),{},geteuid()};
+    auto adapter_dir = config_root.data / "widgets";
+    while (true) {
+        unsigned rev;
+        {
+            std::lock_guard lock(mutex_);
+            if (stop_) return;
+            rev = revision_;
+        }
+        auto sample = read_status(sys);
+        std::vector<WidgetSpec> specs;
+        std::string error;
+        bool decoded = false;
+        if (rev != seen) {
+            std::error_code ec;
+            auto status = std::filesystem::symlink_status(config,ec);
+            auto candidate = (status.type() == std::filesystem::file_type::not_found &&
+                              ec == std::errc::no_such_file_or_directory)
+                ? std::optional<std::string>(default_widgets) : read_config(config,error);
+            if (candidate && widget_config(*candidate,sample,specs,error)) {
+                source = std::move(*candidate);
+                cache.clear(); images.clear(); decoded=true;
+            } else std::fputs("rift: invalid widget configuration; keeping previous widgets\n",stderr);
+            seen = rev;
+        }
+        if (decoded || widget_config(source,sample,specs,error)) {
+            std::vector<Widget> next;
+            std::map<std::string,Cached> keep;
+            std::map<std::string,AppIcon> keep_images;
+            for (auto& spec : specs) {
+                if (!spec.image_name.empty()) {
+                    auto [it, fresh] = images.try_emplace(spec.image_name);
+                    if (fresh) {
+                        if (!roots) roots = files::data_roots();
+                        it->second = status_image(it->first,*roots);
+                    }
+                    keep_images.emplace(*it);
+                    spec.item.image = it->second;
+                    if (!spec.item.image && spec.item.text.empty() && spec.item.icon.empty()) spec.item.icon = "?";
+                }
+                if (!spec.python.empty()) {
+                    auto& c = cache[spec.python];
+                    if (trusted && steady_clock::now() >= c.due) {
+                        const auto path = adapter_dir/spec.python;
+                        auto verified = files::inspect(config_root,"widgets",path,16384);
+                        auto script = verified ? read_config(path.string(),error) : std::nullopt;
+                        c.text = script ? python_sample(*script) : std::nullopt;
+                        c.due = steady_clock::now() + seconds(spec.every);
+                    }
+                    keep[spec.python] = c;
+                    if (c.text) spec.item.text = *c.text;
+                    else {
+                        spec.item.state = Signal::Unknown;
+                        if (spec.item.text.empty()) spec.item.text = "?";
+                    }
+                }
+                next.push_back(std::move(spec.item));
+            }
+            images.swap(keep_images);
+            cache.swap(keep); // Conditional Lua widgets cannot grow the cache without bound.
+            std::lock_guard lock(mutex_);
+            if (!stop_ && rev == revision_ && next != latest_) {
+                latest_ = std::move(next);
+                const uint64_t one = 1;
+                while (write(notify_,&one,sizeof one)<0 && errno==EINTR) {}
+            }
+        }
+        std::unique_lock lock(mutex_);
+        changed_.wait_for(lock,seconds(5),[&]{ return stop_ || revision_ != seen; });
+    }
+}
+}

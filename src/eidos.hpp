@@ -1,5 +1,6 @@
 #pragma once
 #include "layout.hpp"
+#include "widgets.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -48,5 +49,6 @@ struct Panel {
     int width, height;
     std::vector<std::uint32_t> argb; // Cairo native premultiplied AARRGGBB
 };
-Panel render(int width, int height, const Style&, std::size_t mapped);
+Panel render(int width, int height, const Style&, std::size_t mapped,
+             const std::vector<Widget>& widgets = {});
 }

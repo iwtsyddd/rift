@@ -1,0 +1,118 @@
+#include "widgets.hpp"
+#include "widget_service.hpp"
+#include "eidos.hpp"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <poll.h>
+#include <cairo.h>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+using namespace rift::eidos;
+using namespace std::chrono;
+namespace fs = std::filesystem;
+#define CHECK(v) do { if (!(v)) throw std::runtime_error("failed line "+std::to_string(__LINE__)+": " #v); } while (0)
+namespace {
+void put(const fs::path& path, const std::string& value) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path); out << value; out.close();
+    CHECK(bool(out));
+}
+std::vector<Widget> receive(WidgetService& s) {
+    pollfd p{s.fd(),POLLIN,0}; CHECK(poll(&p,1,2000)==1); return s.consume();
+}
+void specs() {
+    Sample sample{Signal::On,Signal::Off,10,5};
+    std::vector<WidgetSpec> s;
+    std::string error;
+    CHECK(widget_config(default_widgets,sample,s,error) && s.size()==2);
+    CHECK(s[0].item.state==Signal::On && s[1].item.state==Signal::Off);
+    CHECK(widget_config("return {{text='T'..status.minute,icon='★',state=status.wifi},"
+                        "{python='meter.py',every=5}}",sample,s,error));
+    CHECK(s[0].item.text=="T5" && s[0].item.icon=="★" && s[1].python=="meter.py");
+    for (auto bad : {"return os.execute('x')","return {load('')}","while true do end",
+                     "local a='xxx'; while true do a=a..a end","return {1}","return {[19]='wifi'}",
+                     "return {nil,'wifi'}","return {x='wifi'}","return {{state='error'}}",
+                     "return {{text='abc\\0d'}}","return {{text='hello\\nthere'}}","return {{oops=true}}",
+                     "return {{image='../bad'}}","return {{python='/tmp/code.py'}}","return {{python='../code.py'}}",
+                     "return {{python='a.py',every=0}}","return {{python='a.py'},{python='b.py'},{python='c.py'}}"})
+        CHECK(!widget_config(bad,sample,s,error) && s.size()==2 && s[0].item.text=="T5");
+    CHECK(widget_config("return {}",sample,s,error) && s.empty());
+}
+void system_test(const fs::path& root) {
+    auto read = [&]{ return read_status(root.string()); };
+    CHECK(read().wifi==Signal::Unknown && read().bluetooth==Signal::Unknown);
+    put(root/"net/eth/operstate","up\n");
+    fs::create_directories(root/"net/radio/wireless");
+    put(root/"net/radio/operstate","down\n");
+    put(root/"rfkill/bt/type","bluetooth\n"); put(root/"rfkill/bt/soft","1\n"); put(root/"rfkill/bt/hard","0\n");
+    CHECK(read().wifi==Signal::Off && read().bluetooth==Signal::Off);
+    fs::create_directories(root/"net/another/phy80211");
+    put(root/"net/another/operstate","unknown\n"); put(root/"net/another/carrier","1\n");
+    put(root/"rfkill/bt/soft","0\n"); CHECK(read().bluetooth==Signal::On && read().wifi==Signal::On);
+    put(root/"rfkill/bt/hard","1\n"); CHECK(read().bluetooth==Signal::Off);
+}
+void icon_test(const fs::path& dir) {
+    auto root = dir/"data";
+    CHECK(setenv("XDG_DATA_HOME",root.c_str(),1)==0);
+    auto path = root/"icons"/"hicolor"/"24x24"/"status"/"test-battery.png";
+    fs::create_directories(path.parent_path());
+    auto* surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,16,16);
+    auto* cr = cairo_create(surface); cairo_set_source_rgb(cr,1,0,0); cairo_paint(cr); cairo_destroy(cr);
+    CHECK(cairo_surface_write_to_png(surface,path.c_str())==CAIRO_STATUS_SUCCESS); cairo_surface_destroy(surface);
+    auto config = dir/"icons.lua"; put(config,"return {{image='test-battery',icon='*'}}");
+    WidgetService svc; CHECK(svc.start(config,dir/"sys",false));
+    auto snapshot=receive(svc); CHECK(snapshot.size()==1 && snapshot[0].image);
+    auto panel = render(160,28,Style{},0,snapshot); CHECK(panel.argb[14*160+140]==0xffff0000);
+    CHECK(chmod(path.c_str(),0666)==0); svc.reload(); snapshot=receive(svc);
+    CHECK(!snapshot[0].image && snapshot[0].icon=="*");
+}
+void adapters(const fs::path& dir) {
+    auto t = steady_clock::now();
+    CHECK(!python_sample("import time; time.sleep(8)") && steady_clock::now()-t < seconds(2));
+    CHECK(!python_sample("print('x'*30000)"));
+    CHECK(!python_sample("print('multiple\\nlines')"));
+    CHECK(!python_sample("import sys; sys.exit(2)"));
+    CHECK(python_sample("import os;print('OK' if len(os.environ)<=3 else 'leak')")=="OK");
+    auto config = dir/"widgets.lua", adapter = dir/"widgets"/"meter.py", sentinel = dir/"ran";
+    put(adapter,"from pathlib import Path\nPath('"+sentinel.string()+"').touch()\nprint('test')\n");
+    put(config,"return {{python='meter.py',text='disabled'}}");
+    { WidgetService s; CHECK(s.start(config,dir/"sys",false));
+      auto next=receive(s); CHECK(next.size()==1 && next[0].text=="disabled" && next[0].state==Signal::Unknown);
+      CHECK(!fs::exists(sentinel)); }
+    { WidgetService s; CHECK(s.start(config,dir/"sys",true)); auto next=receive(s);
+      CHECK(next.size()==1 && next[0].text=="test" && fs::exists(sentinel));
+      CHECK(chmod(adapter.c_str(),0666)==0); s.reload();
+      CHECK(receive(s)[0].text=="disabled");
+      fs::remove(adapter); fs::create_symlink(sentinel,adapter); s.reload();
+      pollfd p{s.fd(),POLLIN,0}; CHECK(poll(&p,1,150)==0);
+      put(config,"return {{text='saved'}}"); s.reload(); CHECK(receive(s)[0].text=="saved");
+      put(config,"while true do end"); s.reload(); CHECK(poll(&p,1,150)==0 && s.consume()[0].text=="saved");
+      fs::remove(config); s.reload(); CHECK(receive(s).size()==2);
+    }
+}
+}
+int main(int argc,char** argv) {
+    try {
+        if (argc==4) {
+            auto pixels = render(std::stoi(argv[2]),28,Style{},0,{{"wifi","",Signal::Off},
+                {"bluetooth","",Signal::On},{"","LUA70",Signal::On},{"",argv[3],Signal::On}});
+            std::ofstream out(argv[1],std::ios::binary);
+            out << "P6\n" << pixels.width << ' ' << pixels.height << "\n255\n";
+            for (auto v:pixels.argb) for (auto i:{16,8,0}) out.put(static_cast<char>(v>>i));
+            out.close(); return !out;
+        }
+        CHECK(argc==1);
+        char tmp[]="/tmp/rift-widget-test-XXXXXX";
+        CHECK(mkdtemp(tmp)); fs::path dir(tmp);
+        struct Cleanup { fs::path dir; ~Cleanup(){ fs::remove_all(dir); } } cleanup{dir};
+        specs(); system_test(dir/"sys"); icon_test(dir); adapters(dir);
+        auto a=render(180,28,Style{},0,{{"wifi","",Signal::Off}});
+        auto b=render(180,28,Style{},0,{{"wifi","",Signal::On}});
+        CHECK(a.argb!=b.argb && b.argb!=render(180,28,Style{},0).argb);
+        CHECK(render(1,1,Style{},0,{{"","long"}}).argb.size()==1);
+        std::puts("widget status, Lua bounds, Python trust/limits, atomic reload and rendering PASS");
+    } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
+}

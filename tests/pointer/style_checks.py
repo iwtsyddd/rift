@@ -58,7 +58,7 @@ def check_styles(ctx, chord, key):
 
     move(1, 1)
     apply('style.lua')
-    wait(lambda: pixel(w - 40, 10) == (23, 26, 33) and pixel(40, h - 24) == color)
+    wait(lambda: pixel(w - 100, 10) == (23, 26, 33) and pixel(40, h - 24) == color)
     blocked_at(40, 24)
     hit_at(40, h - 24)
     move(1, 1)
@@ -138,6 +138,6 @@ def check_styles(ctx, chord, key):
     theme.unlink()  # fall back to the original theme.lua on the next reload
     legacy.write_text('return {}')
     chord(19)
-    wait(lambda: pixel(w - 40, 10) == (23, 26, 33))
+    wait(lambda: pixel(w - 100, 10) == (23, 26, 33))
     print('style: two presented presets, modal clicks/keys, bottom reserve, invalid rollback, '
           'linear fade samples', levels, 'PASS', flush=True)

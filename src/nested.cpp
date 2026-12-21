@@ -3,6 +3,8 @@
 #include "nested.hpp"
 #include "layout.hpp"
 #include "theme.hpp"
+#include "widget_service.hpp"
+#include "config_file.hpp"
 #include "launcher.hpp"
 #include "seat_clipboard.hpp"
 #include "bindings.hpp"
@@ -137,6 +139,15 @@ struct Session {
     rift::PanelReserve reserve{};
     rift::eidos::Style style;
     std::size_t panel_count{};
+    rift::eidos::WidgetService widget_service;
+    std::vector<rift::eidos::Widget> widgets, painted_widgets;
+    wl_event_source* widget_events{};
+    static int widgets_ready(int, uint32_t, void* data) {
+        auto& self = *static_cast<Session*>(data);
+        self.widgets = self.widget_service.consume();
+        self.update_panel(self.style);
+        return 0;
+    }
     // Update the pixels and their exclusive area in the same event-loop turn.
     bool update_panel(const rift::eidos::Style& candidate) {
         if (!graphics.output) return false;
@@ -150,16 +161,16 @@ struct Session {
             reserve = {}; style = candidate;
             return true;
         }
-        if (graphics.panel && candidate == style && count == panel_count && graphics.panel_w == w &&
+        if (graphics.panel && candidate == style && widgets == painted_widgets && count == panel_count && graphics.panel_w == w &&
             graphics.panel_h == ph && graphics.panel_y == y) return true;
         try {
-            const auto pixels = rift::eidos::render(w, ph, candidate, count);
+            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets);
             if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos render: %s\n", e.what());
             return false;
         }
-        reserve = {candidate.edge, ph}; style = candidate; panel_count = count;
+        reserve = {candidate.edge, ph}; style = candidate; panel_count = count; painted_widgets = widgets;
         return true;
     }
     Hook input, keyboard_gone, key, mods;
@@ -371,7 +382,7 @@ struct Session {
     void perform(Action cmd) {
         switch (cmd) {
         case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
-        case Action::reload: load_bindings(false); reload_theme(); break;
+        case Action::reload: load_bindings(false); reload_theme(); widget_service.reload(); break;
         case Action::launcher: open_launcher(); break;
         case Action::toggle_maximize: case Action::fullscreen:
             if (active && focus_available()) {
@@ -656,6 +667,11 @@ struct Session {
         if (!rift_output_start(&graphics, display)) return false;
         if (!update_panel(style)) return false;
         reload_theme(true);
+        const char* trust = std::getenv("RIFT_TRUST_PYTHON_WIDGETS");
+        if (widget_service.start(rift::config_path("widgets.lua"),"/sys/class",trust && std::string_view(trust)=="1"))
+            widget_events = wl_event_loop_add_fd(wl_display_get_event_loop(display),widget_service.fd(),
+                                                WL_EVENT_READABLE,widgets_ready,this);
+        if (!widget_events) std::fputs("rift: status widgets unavailable\n",stderr);
         frame.connect<&Session::on_frame>(graphics.frame, this);
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
@@ -670,6 +686,7 @@ struct Session {
         return ok;
     }
     ~Session() {
+        if (widget_events) wl_event_source_remove(widget_events);
         if (child_signal) wl_event_source_remove(child_signal);
         pointer.stop();
         wl_display_destroy_clients(display);

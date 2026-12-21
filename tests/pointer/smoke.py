@@ -5,8 +5,9 @@ Keep the printed private /tmp directory for screenshot and event-log inspection.
 import os, subprocess as sp, time, tempfile, pathlib, re, json, sys, stat
 from PIL import Image
 seat_test = sys.argv[2:] == ['--seat']
-if len(sys.argv) != 2 and not seat_test:
-    raise SystemExit('usage: smoke.py /path/to/rift/build-directory [--seat]')
+widget_test = sys.argv[2:] == ['--widgets']
+if len(sys.argv) != 2 and not (seat_test or widget_test):
+    raise SystemExit('usage: smoke.py /path/to/rift/build-directory [--seat|--widgets]')
 if not __debug__:
     raise RuntimeError('run without -O: assertions are acceptance checks')
 D = pathlib.Path(sys.argv[1]).resolve()
@@ -149,6 +150,10 @@ try:
         entry('rift-qa-untrusted','Rift QA A-Untrusted','фикстура','must-not-start').chmod(0o666)
         keysfile = themefile.with_name('keys.conf')
         keysfile.write_text('launcher = Mod+j\n')  # Collision: startup falls back.
+    if widget_test:
+        # Private fixture code only; the normal smoke never enables Python implicitly.
+        from widget_checks import setup_widgets, check_widgets
+        setup_widgets(themefile.parent, rift_env)
     rift = proc([D / 'rift'], rift_env, 'rift')
     wait(lambda: 'WAYLAND_DISPLAY=' in read('rift.out'))
     child = tmp / read('rift.out').strip().split('=')[1]
@@ -156,6 +161,13 @@ try:
     ce = dict(base, WAYLAND_DISPLAY=str(child))
     a = wait(wrapper)
     print('wrapper', a['size'], flush=True)
+
+    if widget_test:
+        check_widgets(locals())
+        rift.terminate()
+        assert rift.wait(4) == 0 and not child.exists() and hostsocket.is_socket()
+        print('widget integration PASS', tmp, flush=True)
+        sys.exit(0)
 
     def marker(name, marker):
         return wait(lambda: marker in read(name + '.out'))
