@@ -4,6 +4,7 @@
 #include "layout.hpp"
 #include "theme.hpp"
 #include "launcher.hpp"
+#include "seat_clipboard.hpp"
 #include "bindings.hpp"
 #include "output.h"
 extern "C" {
@@ -162,7 +163,12 @@ struct Session {
         return true;
     }
     Hook input, keyboard_gone, key, mods;
-    Hook new_top, new_popup, new_decoration;
+    Hook new_top, new_popup, new_decoration, request_selection;
+    void set_selection(void* data) {
+        // wlroots checked the requesting seat client and serial before emitting this event.
+        auto* e=static_cast<wlr_seat_request_set_selection_event*>(data);
+        wlr_seat_set_selection(seat,e->source,e->serial);
+    }
     Hook frame, resize, output_gone, backend_gone;
     std::string socket_name;
     wl_event_source* child_signal{};
@@ -243,6 +249,13 @@ struct Session {
         switch (sym) {
         case XKB_KEY_Escape: close_launcher(); return;
         case XKB_KEY_Return: case XKB_KEY_KP_Enter: {
+            if (launcher.mode()!=rift::eidos::SearchMode::apps) {
+                auto text=launcher.copy_value();
+                if (text.empty()) break;
+                if (rift::copy_text(display,seat,text)) { close_launcher(); return; }
+                launch_failed=true;
+                break;
+            }
             std::string error;
             if (launcher.launch(socket_name,error)) { close_launcher(); return; }
             if (!error.empty()) {
@@ -616,6 +629,7 @@ struct Session {
         auto* dm = wlr_xdg_decoration_manager_v1_create(display);
         if (!shell || !seat || !dm || !wlr_compositor_create(display, 6, graphics.renderer) ||
             !wlr_subcompositor_create(display) || !wlr_data_device_manager_create(display)) return false;
+        request_selection.connect<&Session::set_selection>(&seat->events.request_set_selection,this);
         new_decoration.connect<&Session::on_decoration>(&dm->events.new_toplevel_decoration, this);
         new_top.connect<&Session::on_top>(&shell->events.new_toplevel, this);
         new_popup.connect<&Session::on_popup>(&shell->events.new_popup, this);

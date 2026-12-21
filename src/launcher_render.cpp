@@ -53,23 +53,33 @@ Panel render_launcher(int width, int height, const Style& style, const Launcher&
     const auto fg = s.foreground.value_or(style.foreground);
     draw::Text text(cr,s.font);
     draw::box(cr,{padx,pady,inner_w,input_h},s.item_radius,s.input);
-    text.label(query.empty() ? "Search applications" : query,{label_x,pady,label_w,input_h},
+    text.label(query.empty() ? "Search apps   ·   = calculate   ·   : emoji" : query,{label_x,pady,label_w,input_h},
                query.empty() ? s.placeholder : s.input_text);
     if (!list.count())
-        text.label("No matching applications",{label_x,rows_y,label_w,row},fg);
+        text.label(list.empty_hint(),{label_x,rows_y,label_w,row},fg);
     for (auto i = offset; i < list.count() && i-offset < rows; ++i) {
         const int y = rows_y+steps*static_cast<int>(i-offset);
         if (i==selected) draw::box(cr,{padx,y,inner_w,row},s.item_radius,s.selected_bg);
         const int size=std::min(row-4,24);
-        const int shift=s.show_icons ? size+6 : 0;
-        if (s.show_icons) if (auto* icon=list.icon(i)) {
-            cairo_save(cr); cairo_translate(cr,label_x,y+(row-size)/2);
-            cairo_scale(cr,double(size)/32,double(size)/32);
-            cairo_set_source_surface(cr,icon,0,0); cairo_paint(cr); cairo_restore(cr);
+        const bool app_icons=s.show_icons && list.mode()==SearchMode::apps;
+        const int shift=app_icons ? size+6 : 0;
+        if (app_icons) {
+            if (auto* icon=list.icon(i)) {
+                cairo_save(cr); cairo_translate(cr,label_x,y+(row-size)/2);
+                cairo_scale(cr,double(size)/32,double(size)/32);
+                cairo_set_source_surface(cr,icon,0,0); cairo_paint(cr); cairo_restore(cr);
+            } else {
+                const int cell=std::max(2,size/4), x=label_x+(size-2*cell-2)/2, t=y+(row-2*cell-2)/2;
+                for (int dy:{0,cell+2}) for (int dx:{0,cell+2})
+                    draw::box(cr,{x+dx,t+dy,cell,cell},1,i==selected ? s.selected_text : fg);
+            }
         }
         text.label(list.title(i),{label_x+shift,y,std::max(1,label_w-shift),row},i==selected ? s.selected_text : fg);
     }
-    text.label(failed ? "Could not launch  ·  see Rift log" : "↑↓  Select     Enter  Open     Esc  Close",
+    const bool copy=list.mode()!=SearchMode::apps;
+    const auto footer=failed ? (copy ? "Could not copy to Rift clipboard" : "Could not launch  ·  see Rift log") :
+        (copy ? "Enter  Copy to Rift clipboard     Esc  Close" : "↑↓  Select     Enter  Open     Esc  Close");
+    text.label(footer,
                {label_x,footer_y,label_w,footer_h},failed ? s.error : fg);
     return canvas.finish();
 }

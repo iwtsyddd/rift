@@ -274,6 +274,8 @@ def check_seat(ctx):
     chord(16); assert a.wait(4) == 0; type_line(33); lines('term-b', ['b','t','y','u','i','c','f'])
     check_kitty_fullscreen(ctx, chord)
     check_kitty_maximized(ctx, chord)
+    from launcher_tools_checks import check_launcher_tools
+    check_launcher_tools(chord,key,mods,send,record,wait,snap,ctx['wrapper'])
     chord(16); assert b.wait(4) == 0 and rift.poll() is None
     req(8, 3)
     print('real kitty A=[o,a,d,e], B=[b,t,y,u,i,c,f], hotkey kitty=[s] on '+child.name+'; tiles unchanged PASS', flush=True)

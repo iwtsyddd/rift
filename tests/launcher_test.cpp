@@ -18,7 +18,7 @@ int main(int argc,char** argv) {
         auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
         std::cout<<l.count()<<" desktop entries in "<<elapsed<<" ms\n";
         for (std::size_t row=0; row<l.count(); ++row) {
-            if (std::string_view(argv[1])=="--installed-icons") std::cout<<(l.icon(row) ? "PNG  " : "none ");
+            if (std::string_view(argv[1])=="--installed-icons") std::cout<<(l.icon(row) ? "icon " : "none ");
             std::cout<<l.title(row)<<'\n';
         }
         return 0;
@@ -104,5 +104,56 @@ int main(int argc,char** argv) {
       f.seekp(16);f.put(127); }
     CHECK(!test_icon("huge-dims"));
     mkfifo((parent/"pipe.png").c_str(),0600);CHECK(!test_icon("pipe"));
+    auto hidpi=data/"icons/hicolor/16x16@2/apps/qa.hidpi.png";
+    auto breeze=data/"icons/breeze/apps/48/qa.theme.png";
+    for (const auto& dest:{hidpi,breeze}) {
+        fs::create_directories(dest.parent_path());
+        fs::copy_file(png,dest);
+    }
+    CHECK(test_icon("qa.hidpi"));CHECK(test_icon("qa.theme.png"));
+    auto large=data/"pixmaps/large.png";
+    fs::create_directories(large.parent_path());
+    sample=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,1024,1024);
+    CHECK(cairo_surface_write_to_png(sample,large.c_str())==CAIRO_STATUS_SUCCESS); cairo_surface_destroy(sample);
+    CHECK(test_icon("large"));
     chmod(png.c_str(),0666);CHECK(!test_icon("qa"));
+
+    auto scalable=data/"icons/hicolor/scalable/apps";
+    fs::create_directories(scalable);
+    auto svg=scalable/"qa.vector.svg";
+    const std::string begin="<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 16\">";
+    const std::string good=begin+"<style>.ColorScheme-Text {fill:#ff0000}</style>"
+        "<rect class=\"ColorScheme-Text\" width=\"32\" height=\"16\"/></svg>";
+    std::ofstream(svg)<<good;
+#ifdef RIFT_ENABLE_SVG
+    CHECK(test_icon("qa.vector")); CHECK(test_icon(svg.string())); CHECK(test_icon("qa.vector.svg"));
+    auto* rendered=l.icon(0);
+    CHECK(cairo_image_surface_get_width(rendered)==32 && cairo_image_surface_get_height(rendered)==32);
+    cairo_surface_flush(rendered);
+    auto* pixels=reinterpret_cast<std::uint32_t*>(cairo_image_surface_get_data(rendered));
+    CHECK(pixels[16]==0 && pixels[16*cairo_image_surface_get_stride(rendered)/4+16]==0xffff0000u);
+    auto fpr=fp/"exports/share/icons/hicolor/scalable/apps";
+    auto fpi=app/"x86_64/stable/commit/files/share/icons/hicolor/scalable/apps/org.example.FP.svg";
+    fs::create_directories(fpi.parent_path());fs::create_directories(fpr);
+    std::ofstream(fpi)<<good;
+    fs::create_symlink(fpi,fpr/"org.example.FP.svg");
+    CHECK(test_icon("org.example.FP"));
+    std::ofstream(home/"outside.svg")<<good;
+    fs::create_symlink(home/"outside.svg",scalable/"outside.svg");
+    CHECK(!test_icon("outside")); CHECK(!test_icon((home/"outside.svg").string()));
+    const auto rejected=[&](std::string value) {
+        std::ofstream(scalable/"rejected.svg")<<value;
+        return !test_icon("rejected");
+    };
+    CHECK(rejected("<!DOCTYPE svg [<!ENTITY x SYSTEM 'file:///etc/hostname'>]>"+begin+"&x;</svg>"));
+    CHECK(rejected(begin+"<image href='file:///etc/hostname'/></svg>"));
+    CHECK(rejected(begin+"<style>@import 'https://example.invalid/x';</style></svg>"));
+    CHECK(rejected(begin+"<rect style='fill:url(https://example.invalid/x)'/></svg>"));
+    CHECK(rejected(begin+"<defs><linearGradient href='file:///etc/hostname'/></defs></svg>"));
+    CHECK(rejected(begin+"<use href='#loop' id='loop'/></svg>"));
+    CHECK(rejected(begin+std::string(98304,' ')+"</svg>"));
+    CHECK(rejected("<svg viewBox='0 0 1000000000 1'><path d='M0 0h1v1z'/></svg>"));
+#else
+    CHECK(!test_icon("qa.vector")); CHECK(!test_icon(svg.string()));
+#endif
 }

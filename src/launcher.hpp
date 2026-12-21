@@ -1,5 +1,6 @@
 #pragma once
 #include "eidos.hpp"
+#include "launcher_tools.hpp"
 #include <memory>
 #include <cairo.h>
 #include <string>
@@ -10,6 +11,7 @@ class Launcher {
     struct Catalog;
     std::unique_ptr<Catalog> catalog;
     std::vector<std::size_t> matches;
+    ToolResults tools;
     void filter();
 public:
     bool visible = false;
@@ -23,7 +25,10 @@ public:
     void backspace();
     void step(int direction);
     bool launch(const std::string& display, std::string& error) const;
-    [[nodiscard]] std::size_t count() const { return matches.size(); }
+    [[nodiscard]] std::size_t count() const { return tools.mode == SearchMode::apps ? matches.size() : tools.rows.size(); }
+    [[nodiscard]] SearchMode mode() const { return tools.mode; }
+    [[nodiscard]] std::string_view empty_hint() const;
+    [[nodiscard]] std::string_view copy_value() const;
     [[nodiscard]] std::string_view title(std::size_t row) const;
     [[nodiscard]] cairo_surface_t* icon(std::size_t row) const;
 };

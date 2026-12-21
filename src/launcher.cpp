@@ -102,6 +102,8 @@ void Launcher::snapshot() {
 }
 void Launcher::filter() {
     matches.clear(); selected=0;
+    tools=search_tools(query);
+    if (mode()!=SearchMode::apps) return;
     const auto text=fold(query.c_str());
     std::array<std::vector<std::size_t>,3> ranks;
     for (std::size_t i=0;i<catalog->entries.size();++i) {
@@ -127,10 +129,19 @@ void Launcher::backspace() {
     }
 }
 void Launcher::step(int direction) {
-    if (!matches.empty()) selected = (selected + matches.size() + direction) % matches.size();
+    if (auto n=count()) selected = (selected+n+direction) % n;
 }
-std::string_view Launcher::title(std::size_t row) const { return catalog->entries[matches[row]].title; }
+std::string_view Launcher::empty_hint() const {
+    return mode()==SearchMode::apps ? std::string_view("No matching applications") : tools.notice;
+}
+std::string_view Launcher::copy_value() const {
+    return selected<tools.rows.size() ? std::string_view(tools.rows[selected].value) : std::string_view{};
+}
+std::string_view Launcher::title(std::size_t row) const {
+    return mode()==SearchMode::apps ? catalog->entries[matches[row]].title : tools.rows[row].label;
+}
 cairo_surface_t* Launcher::icon(std::size_t row) const {
+    if (mode()!=SearchMode::apps) return nullptr;
     auto id=matches[row];
     auto& cache=catalog->icons;
     if (auto it=cache.find(id); it!=cache.end()) return it->second.get();
@@ -139,7 +150,7 @@ cairo_surface_t* Launcher::icon(std::size_t row) const {
     return cache.emplace(id,name ? load_app_icon(name.get(),catalog->roots) : AppIcon{}).first->second.get();
 }
 bool Launcher::launch(const std::string& display, std::string& error) const {
-    if (matches.empty()) return false;
+    if (mode()!=SearchMode::apps || matches.empty()) return false;
     const auto& entry = catalog->entries[matches[selected]];
     auto now=files::inspect(entry.root,"applications",entry.source,desktop_limit);
     if (!now || !files::unchanged(entry.stamp,*now)) {

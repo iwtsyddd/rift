@@ -13,7 +13,7 @@ return {
     },
 
     launcher = {
-        show_icons = false,                    -- true: load local application PNGs for visible rows
+        show_icons = false,                    -- true: local application icons for visible rows (PNG / optional SVG)
         width = 480, height = 234,              -- requested box: 160..1600 × 100..1000
         anchor = "center", margin = 8,          -- vertical start | center | end; outer inset 0..128
         padding = 10, text_padding = 10,        -- content and label insets 0..40
