@@ -79,8 +79,8 @@ bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h,
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 void rift_overlay_opacity(struct rift_output *, float opacity);
 // Prepare without changing the current wallpaper; publish it only on a valid reload.
-struct wlr_texture *rift_wallpaper_upload(struct rift_output *, const unsigned char *, int w, int h,
-    int stride);
+struct _cairo_surface;
+struct wlr_texture *rift_wallpaper_upload(struct rift_output *, struct _cairo_surface *);
 void rift_wallpaper_destroy(struct wlr_texture *);
 void rift_output_wallpaper(struct rift_output *, struct wlr_texture *, uint32_t color);
 void rift_output_wallpaper_hidden(struct rift_output *, bool hidden);

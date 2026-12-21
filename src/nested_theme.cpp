@@ -17,7 +17,7 @@ void Session::cancel_theme_reload() {
 #endif
 }
 
-void Session::apply_theme(const rift::eidos::Style& next, WallpaperTexture wallpaper,
+void Session::apply_theme(const rift::eidos::Style& next, StagedWallpaper staged,
                           const char* source, const uint32_t* pixels) {
     if (!graphics.output) return;
     const bool reuse = source ? graphics.effect_source &&
@@ -35,7 +35,10 @@ void Session::apply_theme(const rift::eidos::Style& next, WallpaperTexture wallp
         return;
     }
     if (!reuse) rift_output_install_effect(&graphics, &prepared);
-    rift_output_wallpaper(&graphics, wallpaper.release(), next.wallpaper.color);
+    if (!staged.reuse) {
+        wallpaper_identity = std::move(staged.identity);
+        rift_output_wallpaper(&graphics, staged.texture.release(), next.wallpaper.color);
+    }
     arrange();
     if (quick && !paint_quick()) close_quick();
     if (launcher.visible) {
@@ -117,23 +120,31 @@ void Session::reload_theme(bool startup) {
             std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
         return;
     }
-    // Stage the image for this exact reload. A failed or superseded shader
-    // job drops the private texture without changing the displayed theme.
-    WallpaperTexture wallpaper(nullptr, rift_wallpaper_destroy);
+    // Stage the image for this reload. Invalid or superseded shader jobs must
+    // not publish new pixels, a new file identity or a different ambient color.
+    StagedWallpaper staged;
     if (!next.wallpaper.path.empty()) {
         try {
-            const auto file = std::filesystem::path(path).parent_path() / next.wallpaper.path;
-            auto image = rift::eidos::load_wallpaper(file.string(), next.wallpaper.color, error);
-            if (!image) {
-                std::fprintf(stderr, "rift: Eidos theme unchanged: wallpaper: %s\n", error.c_str());
-                return;
-            }
-            wallpaper.reset(rift_wallpaper_upload(&graphics, cairo_image_surface_get_data(image.get()),
-                cairo_image_surface_get_width(image.get()), cairo_image_surface_get_height(image.get()),
-                cairo_image_surface_get_stride(image.get())));
-            if (!wallpaper) {
-                std::fputs("rift: Eidos theme unchanged: cannot upload wallpaper texture\n", stderr);
-                return;
+            auto file = (std::filesystem::path(path).parent_path() / next.wallpaper.path).string();
+            const auto color = next.wallpaper.color;
+            if (wallpaper_identity && wallpaper_identity->path == file && wallpaper_identity->color == color &&
+                    rift::eidos::wallpaper_unchanged(file, wallpaper_identity->file)) {
+                // The live texture contains the original pixels, so output resizes
+                // and fullscreen transitions do not invalidate this reuse.
+                staged.reuse = true;
+            } else {
+                auto source = rift::eidos::read_wallpaper(file, error);
+                auto image = source ? rift::eidos::decode_wallpaper(source->png, color, error) : rift::eidos::Image{};
+                if (!image) {
+                    std::fprintf(stderr, "rift: Eidos theme unchanged: wallpaper: %s\n", error.c_str());
+                    return;
+                }
+                staged.texture.reset(rift_wallpaper_upload(&graphics, image.get()));
+                if (!staged.texture) {
+                    std::fputs("rift: Eidos theme unchanged: cannot upload wallpaper texture\n", stderr);
+                    return;
+                }
+                staged.identity.emplace(WallpaperIdentity{std::move(file), source->identity, color});
             }
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos theme unchanged: wallpaper: %s\n", e.what());
@@ -143,10 +154,10 @@ void Session::reload_theme(bool startup) {
 #ifndef RIFT_HAS_EFFECTS
     if (!next.effect.empty())
         std::fputs("rift: GLSL effect skipped: this build lacks optional EGL/GLES2 support\n", stderr);
-    apply_theme(next, std::move(wallpaper), nullptr, nullptr);
+    apply_theme(next, std::move(staged), nullptr, nullptr);
 #else
     if (next.effect.empty()) {
-        apply_theme(next, std::move(wallpaper), nullptr, nullptr);
+        apply_theme(next, std::move(staged), nullptr, nullptr);
         return;
     }
     const auto file = std::filesystem::path(path).parent_path() / next.effect;
@@ -157,7 +168,7 @@ void Session::reload_theme(bool startup) {
         return;
     }
     if (graphics.effect_source && *source == graphics.effect_source) {
-        apply_theme(next, std::move(wallpaper), source->c_str(), nullptr);
+        apply_theme(next, std::move(staged), source->c_str(), nullptr);
         return;
     }
     char detail[RIFT_EFFECT_ERROR]{};
@@ -166,7 +177,7 @@ void Session::reload_theme(bool startup) {
         // below never wait for the EGL compiler on the display thread.
         std::array<uint32_t, RIFT_EFFECT_SIZE * RIFT_EFFECT_SIZE> pixels;
         if (rift_effect_bake_isolated(source->c_str(), pixels.data(), detail))
-            apply_theme(next, std::move(wallpaper), source->c_str(), pixels.data());
+            apply_theme(next, std::move(staged), source->c_str(), pixels.data());
         else std::fprintf(stderr, "rift: Eidos theme unchanged: GLSL: %s\n", detail);
         return;
     }
@@ -174,7 +185,7 @@ void Session::reload_theme(bool startup) {
         std::fputs("rift: Eidos theme unchanged: cannot schedule GLSL compilation timer\n", stderr);
         return;
     }
-    pending_theme.emplace(PendingTheme{std::move(next), std::move(*source), std::move(wallpaper)});
+    pending_theme.emplace(PendingTheme{std::move(next), std::move(*source), std::move(staged)});
 #endif
 }
 

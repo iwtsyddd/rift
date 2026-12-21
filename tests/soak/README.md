@@ -33,9 +33,9 @@ when running. No CMake, compositor, system or host settings are changed.
   the single current workspace marker on a 42-pixel-wide private output.
 - **wallpaper.py PARENT RIFT** uses synthetic PNGs and a private 1080p Pixman
   parent. It checks center-cover after two live resizes, one file open per
-  manual reload, no extra opens/redraws at idle, full-theme rollback and bad
-  startup fallback, alpha and solid colors, fullscreen and status click
-  routing. It saves screenshots and process memory samples in its scratch dir.
+  changed image, no extra opens on unchanged reload or at idle, full-theme
+  rollback and stable FD sets after 32 corrupt reloads, bad startup fallback,
+  alpha (including backdrop-only changes), fullscreen and status click routing. It saves screenshots and process memory samples in its scratch dir.
   To repeat on Vulkan add `--render-node /dev/dri/renderD128` and, if the
   isolated data paths hide the installed manifest, an explicit `--icd` path
   (for example `/usr/share/vulkan/icd.d/radeon_icd.json` for RADV).

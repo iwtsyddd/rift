@@ -72,9 +72,11 @@ still keep the panel.
 
 Use a trusted regular PNG you own (not group/world writable or a final
 symlink). Limits: 16 MiB encoded, 4096 px per side, 8,847,360 pixels total
-(enough for 4096×2160); no additional build dependencies. Rift reads and
-uploads the image at startup or on Mod+R, including when you replace the file
-without renaming it. Resize recrops the same texture without decoding again.
+(enough for 4096×2160); no additional build dependencies. Rift reads and uploads the image at startup and when Mod+R sees a changed
+file or backdrop color. It checks the identity of an unchanged PNG without
+opening it again. The Pixman texture uses the decoded pixels directly. Both
+renderers keep the original pixel dimensions, so resize recrops without
+opening the file, decoding it again, or enlarging a downsampled copy.
 A bad or missing image rejects the whole style change and keeps the previous
 theme. If the style also changes a GLSL effect, the panel and wallpaper wait
 for that shader to compile successfully. At startup, a rejected style leaves

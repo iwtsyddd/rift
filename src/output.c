@@ -4,6 +4,8 @@
 #include "effect.h"
 #include <time.h>
 #include <drm_fourcc.h>
+#include <cairo.h>
+#include <wlr/interfaces/wlr_buffer.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -517,9 +519,53 @@ void rift_overlay_opacity(struct rift_output *g, float opacity) {
     wlr_damage_ring_add_box(&g->viewport->damage_ring,
         &(struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h});
 }
-struct wlr_texture *rift_wallpaper_upload(struct rift_output *g, const unsigned char *pixels,
-        int w, int h, int stride) {
-    return wlr_texture_from_pixels(g->renderer, DRM_FORMAT_XRGB8888, stride, w, h, pixels);
+struct wallpaper_buffer {
+    struct wlr_buffer base;
+    cairo_surface_t *surface;
+};
+static void wallpaper_buffer_destroy(struct wlr_buffer *base) {
+    struct wallpaper_buffer *buffer = wl_container_of(base, buffer, base);
+    cairo_surface_destroy(buffer->surface);
+    free(buffer);
+}
+static bool wallpaper_buffer_data(struct wlr_buffer *base, uint32_t flags,
+        void **pixels, uint32_t *format, size_t *stride) {
+    (void)flags;
+    struct wallpaper_buffer *buffer = wl_container_of(base, buffer, base);
+    *pixels = cairo_image_surface_get_data(buffer->surface);
+    *format = DRM_FORMAT_XRGB8888;
+    *stride = cairo_image_surface_get_stride(buffer->surface);
+    return true;
+}
+static void wallpaper_buffer_end(struct wlr_buffer *base) { (void)base; }
+static struct wlr_buffer *wallpaper_buffer_create(cairo_surface_t *surface) {
+    static const struct wlr_buffer_impl impl = {
+        .destroy = wallpaper_buffer_destroy,
+        .begin_data_ptr_access = wallpaper_buffer_data,
+        .end_data_ptr_access = wallpaper_buffer_end,
+    };
+    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) return NULL;
+    struct wallpaper_buffer *buffer = calloc(1, sizeof(*buffer));
+    if (!buffer) return NULL;
+    cairo_surface_flush(surface);
+    buffer->surface = cairo_surface_reference(surface);
+    wlr_buffer_init(&buffer->base, &impl,
+        cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface));
+    return &buffer->base;
+}
+struct wlr_texture *rift_wallpaper_upload(struct rift_output *g, cairo_surface_t *surface) {
+    // Vulkan keeps its own texture and samples the original as before.
+    if (!wlr_renderer_is_pixman(g->renderer))
+        return wlr_texture_from_pixels(g->renderer, DRM_FORMAT_XRGB8888,
+            cairo_image_surface_get_stride(surface), cairo_image_surface_get_width(surface),
+            cairo_image_surface_get_height(surface), cairo_image_surface_get_data(surface));
+    // Pixman can sample the already decoded pixels. The texture holds a buffer
+    // lock; dropping the producer reference does not copy or free those pixels.
+    struct wlr_buffer *buffer = wallpaper_buffer_create(surface);
+    if (!buffer) return NULL;
+    struct wlr_texture *texture = wlr_texture_from_buffer(g->renderer, buffer);
+    wlr_buffer_drop(buffer);
+    return texture;
 }
 void rift_wallpaper_destroy(struct wlr_texture *texture) {
     if (texture) wlr_texture_destroy(texture);

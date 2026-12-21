@@ -38,6 +38,7 @@ extern "C" {
 #include <list>
 #include <string>
 #include <type_traits>
+#include <sys/stat.h>
 
 namespace rift::nested {
 using rift::Hook;
@@ -219,13 +220,24 @@ struct Session {
     void reload_theme(bool startup = false);
     void cancel_theme_reload();
     using WallpaperTexture = std::unique_ptr<wlr_texture, decltype(&rift_wallpaper_destroy)>;
-    void apply_theme(const rift::eidos::Style&, WallpaperTexture, const char* source, const uint32_t* pixels);
+    struct WallpaperIdentity {
+        std::string path;
+        struct stat file{};
+        uint32_t color{};
+    };
+    struct StagedWallpaper {
+        bool reuse{};
+        std::optional<WallpaperIdentity> identity;
+        WallpaperTexture texture{nullptr, rift_wallpaper_destroy};
+    };
+    std::optional<WallpaperIdentity> wallpaper_identity;
+    void apply_theme(const rift::eidos::Style&, StagedWallpaper, const char* source, const uint32_t* pixels);
 #ifdef RIFT_HAS_EFFECTS
     using EffectJob = std::unique_ptr<rift_effect_job, decltype(&rift_effect_job_destroy)>;
     struct PendingTheme {
         rift::eidos::Style style;
         std::string source;
-        WallpaperTexture wallpaper;
+        StagedWallpaper wallpaper;
         EffectJob job{nullptr, rift_effect_job_destroy};
     };
     std::optional<PendingTheme> pending_theme;

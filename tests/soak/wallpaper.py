@@ -12,6 +12,7 @@ import struct
 import subprocess as sp
 import tempfile
 import time
+import zlib
 from PIL import Image, ImageDraw
 
 assert __debug__
@@ -153,6 +154,15 @@ try:
     assert read_count("crop.png") == 1
     loaded = memory(wm.pid)
 
+    # The different panel pixels prove Mod+R really applied on every attempt.
+    # The same checked PNG must never be opened just to recolor the rest of the theme.
+    for i, bg in enumerate(("573653", "214755", "503229", "171a21")):
+        style("wallpaper={path='crop.png'},background='#" + bg + "'")
+        chord()
+        wait(lambda: samples(center, (40, 0)) == (band[2], tuple(bytes.fromhex(bg))),
+             f"unchanged wallpaper with panel reload {i}")
+        assert read_count("crop.png") == 0, "unchanged PNG reopened"
+
     send(host, struct.pack("<BHH", 255, 860, 950))
     wait(lambda: any(line.startswith("B ") and line.endswith("860x950") for line in log("parent").splitlines()),
          "real nested 860x950 configure")
@@ -175,12 +185,31 @@ try:
     chord()
     wait(lambda: capture().getpixel(center) == changed, "same path reload updates the texture")
     assert read_count("crop.png") == 1
-    (cfg / "bad.png").write_bytes(b"corrupt image" * 10)
+    # Keep a valid PNG signature, IHDR and chunk CRCs. The decoder must reach
+    # the invalid IDAT stream, rather than only testing the pre-decode check.
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = (cfg / "crop.png").read_bytes()[:33]
+    read_count("crop.png")  # The fixture read also generates IN_OPEN.
+    (cfg / "bad.png").write_bytes(header + chunk(b"IDAT", b"not a zlib stream") + chunk(b"IEND", b""))
     (cfg / "bad.png").replace(cfg / "crop.png")
     style("wallpaper={path='crop.png'}", "height=70, foreground='#ff0000'")
-    chord()
-    wait(lambda: "theme unchanged: wallpaper:" in log("rift"), "reject corrupt file")
-    assert read_count("crop.png") == 1
+    def fds():
+        out = set()
+        for entry in Path(f"/proc/{wm.pid}/fd").iterdir():
+            try:
+                out.add((entry.name, os.readlink(entry)))
+            except FileNotFoundError:
+                pass
+        return out
+    initial_fds = fds()
+    rejects = log("rift").count("theme unchanged: wallpaper:")
+    for i in range(32):
+        chord()
+        wait(lambda: log("rift").count("theme unchanged: wallpaper:") == rejects + i + 1,
+             f"reject corrupt file {i}")
+        assert read_count("crop.png") == 1, "same corrupt inode must be checked each time"
+        assert fds() == initial_fds, "a failed reload changed the open FD set"
     assert samples(center, (40, 0), (40, 55)) == (changed, panel_bg, changed), "no partial theme applied"
 
     # A configured solid is independent of panel color and shows through alpha.
@@ -188,10 +217,16 @@ try:
     rgba = Image.new("RGBA", size, (0, 0, 0, 0))
     ImageDraw.Draw(rgba).rectangle((800, 400, 1120, 680), fill=(220, 100, 0, 128))
     rgba.save(cfg / "alpha.png")
+    read_count("alpha.png")  # The fixture write also generates IN_OPEN.
     style("wallpaper={path='alpha.png',color='#14283c'}")
     chord()
     wait(lambda: samples((40, 300), (40, 0)) == (solid, panel_bg), "alpha reveals solid fill")
     assert all(abs(a - b) <= 1 for a, b in zip(capture().getpixel(center), (120, 70, 30)))
+    assert read_count("alpha.png") == 1
+    style("wallpaper={path='alpha.png',color='#335577'}")
+    chord()
+    wait(lambda: capture().getpixel((40, 300)) == (51, 85, 119), "color change invalidates alpha texture")
+    assert read_count("alpha.png") == 1
     style("wallpaper={color='#14283c'}")
     chord()
     wait(lambda: capture().getpixel(center) == solid, "solid-only wallpaper")
@@ -211,7 +246,7 @@ try:
         for mode, dest in [("client-header", q / header), ("private-code", sources[-1])]:
             sp.run(["wayland-scanner", mode, protocols / xml, dest], check=True)
     sp.run(["cc", "-std=c11", Path(__file__).resolve().parents[1] / "pointer" / "probe.c",
-            *sources, "-I", q, "-lwayland-client", "-o", q / "probe"], check=True)
+            *sources, "-I", q, "-lwayland-client", "-lxkbcommon", "-o", q / "probe"], check=True)
     sock = run / f"rift-{wm.pid}"
     client = start("client", [q / "probe", "WallpaperFixture", "ff496277", "small"],
                    dict(env, WAYLAND_DISPLAY=str(sock)))
@@ -261,7 +296,7 @@ try:
                  delta_KiB={key: loaded[key]-before[key] for key in before}, idle_seconds=2,
                  wrapper_buffer_commits_in_idle=0, original_file_opens_in_idle_or_resize=0)
     (q / "report.json").write_text(json.dumps(stats, indent=2)+"\n")
-    print(f"PASS ({env['RIFT_RENDERER']}): 1080p PNG, two cover resizes, one open per reload, idle, corruption and startup fallback, "
+    print(f"PASS ({env['RIFT_RENDERER']}): 1080p PNG, two cover resizes, metadata-only unchanged reload, idle, 32 FD-stable corrupt reloads and startup fallback, "
           "transparent/solid/remove, fullscreen, status click")
     print(json.dumps(stats))
 finally:
