@@ -1,4 +1,5 @@
 #include "nested_session.hpp"
+#include "session_stats.h"
 #include "nested.hpp"
 #include "scroll_stats.h"
 #include <spawn.h>
@@ -187,6 +188,7 @@ bool Session::run(bool native, std::string_view socket) {
             return false;
         }
     }
+    if (!rift_stats_init(display,rift::renderer_name(settings.renderer))) return false;
     std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
     std::fflush(stdout);
     wl_display_run(display);

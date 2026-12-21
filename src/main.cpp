@@ -12,6 +12,7 @@
 #include "native_backend.h"
 #include "bindings.hpp"
 #include "effect.h"
+#include "session_stats.h"
 
 namespace {
 struct DisplayDeleter {
@@ -32,10 +33,11 @@ int main(int argc, char** argv) {
         std::puts("rift " RIFT_VERSION);
         return 0;
     }
+    if (argc==2 && std::string_view(argv[1])=="--stats") return rift_stats_query();
     const bool native = argc == 2 && std::string_view(argv[1]) == "--native";
     if (argc != 1 && !native) {
         if (argc != 2 || std::string_view(argv[1]) != "--list-bindings") {
-            std::fputs("usage: rift [--native | --version | --list-bindings]\n", stderr);
+            std::fputs("usage: rift [--native | --version | --stats | --list-bindings]\n", stderr);
             return 2;
         }
         // Resolve what a fresh process would load. This is not a live IPC endpoint.

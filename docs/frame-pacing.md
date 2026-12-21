@@ -93,3 +93,18 @@ the nested path. Raw files stay in the reported temporary directories. The
 motion window includes application-launch and idle gaps; use the trace's
 `interval_compositor_animation` metric to isolate subsequent animation frames.
 A headless timer requested at 260000 mHz is **not** a physical 260 Hz panel.
+
+From a terminal inside the running Rift session:
+
+```sh
+rift --stats
+```
+
+This one-shot command queries the local compositor named by `WAYLAND_DISPLAY`.
+It prints its PID, renderer and current proportional set size (PSS, in MiB and
+KiB), not client memory, VRAM or system-wide usage. The compositor reads
+`/proc/self/smaps_rollup` on demand at most once per second; there is no
+background sampler or extra daemon. Old Rift versions and non-Rift displays
+report unavailable instead of picking an arbitrary process. For programs
+the read-only Wayland global `rift_stats_v1` sends one `sample(pss_kib,
+renderer)` event per bind; a negative PSS indicates unavailable.

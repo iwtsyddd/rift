@@ -66,6 +66,16 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         p = start("server",[fixture,"--native"],dict(env,RIFT_TRACE_WINDOWS="1"))
         socket=run/f"rift-{p.pid}"
         wait(lambda: socket.is_socket() and "WAYLAND_DISPLAY="+socket.name in log("server"))
+        # Query via the compositor's socket rather than peeking into another PID.
+        cli=fixture.with_name("rift")
+        for display in [socket.name,str(socket)]:
+            stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=display),capture_output=True,text=True,timeout=4)
+            assert stat.returncode==0 and f"Rift PID {p.pid} | renderer pixman | PSS " in stat.stdout,stat
+            assert int(stat.stdout.split("(")[1].split()[0])>0
+        alias=run/"rift-1"; alias.symlink_to(socket)
+        stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=alias.name),capture_output=True,text=True,timeout=4)
+        assert stat.returncode!=0 and not stat.stdout
+        print("PASS per-session PSS query and mismatched socket identity rejection")
         app=start("a",[run/"client","probe","990000"],dict(env,WAYLAND_DISPLAY=str(socket)))
         event("KENTER root"); event("CAP 3")
         tap(30); event("SYM 30 a")

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="rift_stats">
+  <interface name="rift_stats_v1" version="1">
+    <description summary="one read-only snapshot of this compositor">
+      Binding emits one sample. PSS is expressed in KiB; -1 means unavailable.
+      No client metrics, process enumeration or control requests are exposed.
+    </description>
+    <request name="destroy" type="destructor"/>
+    <event name="sample">
+      <arg name="pss_kib" type="int"/>
+      <arg name="renderer" type="string"/>
+    </event>
+  </interface>
+</protocol>

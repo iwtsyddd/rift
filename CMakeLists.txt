@@ -33,6 +33,12 @@ add_custom_command(OUTPUT relative-pointer-client.h relative-pointer-code.c
     COMMAND "${SCANNER}" private-code "${REL_XML}" relative-pointer-code.c
     DEPENDS "${REL_XML}" VERBATIM)
 add_library(rift-session OBJECT src/bindings.cpp src/config_file.cpp src/runtime_config.cpp src/launcher.cpp src/catalog_files.cpp src/launcher_icons.cpp src/png_image.cpp src/wallpaper.cpp src/launcher_render.cpp src/theme.cpp src/eidos.cpp src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/nested.cpp src/nested_input.cpp src/nested_window.cpp src/nested_shell.cpp src/nested_theme.cpp src/layout.cpp src/output.c src/outline.c)
+set(STATS_XML "${CMAKE_CURRENT_SOURCE_DIR}/protocols/rift-stats-v1.xml")
+add_custom_command(OUTPUT rift-stats-client.h rift-stats-server.h rift-stats.c
+    COMMAND "${SCANNER}" client-header "${STATS_XML}" rift-stats-client.h
+    COMMAND "${SCANNER}" server-header "${STATS_XML}" rift-stats-server.h
+    COMMAND "${SCANNER}" private-code "${STATS_XML}" rift-stats.c DEPENDS "${STATS_XML}" VERBATIM)
+target_sources(rift-session PRIVATE src/stats_client.c src/stats_server.c rift-stats.c rift-stats-client.h rift-stats-server.h)
 set(WIDGET_SOURCES src/quick.cpp src/quick_command.cpp src/widget_config.cpp src/widget_linux.cpp src/widget_service.cpp)
 if(RIFT_ENABLE_PYTHON_WIDGETS)
     list(APPEND WIDGET_SOURCES src/widget_python.cpp)
