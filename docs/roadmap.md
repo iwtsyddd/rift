@@ -54,8 +54,16 @@ alone, excluding the parent, apps and VRAM.
 - Eidos shows the current workspace and window count. Launcher results scroll
   in place with Page Up/Down and Home/End, and long queries keep their latest
   input visible.
-- Acceptance includes private nested input and pixel checks and a longer
-  stability run. It does not imply host input or native-session support.
+- Passed 11 Release tests and live nested workspace, focus and long-list
+  launcher checks. A 30-minute isolated Pixman run at 1280 × 720 verified
+  91 workspace cycles, 10 Vim editing sessions and 6 terminal reopens.
+  Rift used 23.36 MiB PSS at the last steady sample and 14.39 MiB after the
+  clients closed. These figures exclude the parent compositor, apps and VRAM.
+  This run does not cover DRM, physical input or Vulkan on 09.6.
+
+- In four fresh Pixman runs per version with two kitty clients, median
+  Rift PSS was 18.18 MiB in both 09.5 and 09.6. This is a separate short
+  comparison using the same output and workload on each version.
 
 ## Remaining milestones after 09.6
 
