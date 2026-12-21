@@ -21,18 +21,30 @@ On the RX 6800 XT test PC, with a 907 × 464 nested output and two idle kitty
 windows, the Rift process used 10.75 MiB PSS on Pixman and 31.85 MiB on Vulkan.
 These are RAM measurements for Rift alone, excluding the parent, apps and VRAM.
 
-## 09.5 · Customization and desktop ergonomics (in progress)
+## 09.5 · Nested customization and input acceptance complete
 
-- Window motion: Lua-defined tracks, keyframes and easing; optional GLSL effects
-  with a documented rendering contract and a safe fallback.
-- Eidos launcher: broader local icon support (still opt-in), emoji picker, and
-  arithmetic with `/`, `*`, `+`, `-`, parentheses and standard precedence.
-- Window control: focus on pointer entry, configurable terminal shortcuts and
-  user-defined bindings, without interfering with modal keyboard input.
-- Eidos panel: Wi-Fi and Bluetooth indicators plus reusable providers and
-  user-defined widgets in Lua and optional Python.
-- Acceptance: keep the current nested workflow; verify the new paths with real
-  Wayland clients and test software fallback separately from GPU effects.
+- Lua motion tracks cover open, close, retile and focus. Optional GLSL
+  overlays play with window events. [Kiln and Meniscus](style-presets.md)
+  show two styles without changing the default.
+- Eidos adds arithmetic, an offline emoji picker and opt-in local app icons.
+  The panel shows read-only Wi-Fi and Bluetooth status and can run
+  [custom widgets](widgets.md) in Lua or opt-in trusted Python.
+- Hover focuses tiled windows by default. Terminals and literal command
+  shortcuts are configurable in [keys.conf](../config/keys.conf).
+
+The nested Wayland smoke passed on Pixman and RADV Vulkan (RX 6800 XT),
+including real kitty clipboard round trips, window modes, focus and reloads.
+No new buffers were submitted to the parent in any of the one-second idle
+samples (empty, tiled and fullscreen). The widget smoke checked two live
+adapter updates; a separate no-EGL build kept the chosen palette and Lua
+motion without the overlay. These checks do not cover a DRM session,
+physical input, suspend or another GPU.
+
+In one side-by-side 907 × 464 run with two idle kitty windows, 09 → 09.5
+Rift PSS was 11.14 → 11.64 MiB on Pixman and 31.78 → 25.34 MiB on Vulkan.
+After 12 additional create/close cycles and reopening two windows, it was
+11.66/24.67 MiB. This is a short default-style check of the Rift process
+alone, excluding the parent, apps and VRAM.
 
 ## Remaining milestones after 09.5
 
