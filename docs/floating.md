@@ -1,9 +1,10 @@
 # Floating windows
 
 Press **Mod+V** to take the focused window out of the tiled layout. Hold **Mod**
-and drag the floating window with the **left button** to move it or the **right
-button** to resize its bottom-right corner. Release to finish. Ordinary clicks
-and drags still go to the app. The modifier (Super by default) and
+and drag the floating window with the **left button** to move it. To resize, hover any edge or
+corner until the resize cursor appears, then drag with the **left button**
+without a modifier. Release to finish. Clicks and drags inside the window
+still go to the app, and a fixed-size dimension stays fixed. The modifier (Super by default) and
 `toggle_floating = Mod+v` are configurable in `keys.conf`.
 
 First float centers real client geometry if it differed from the tile; when a

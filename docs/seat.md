@@ -18,7 +18,7 @@ grabbed popup without activating the window behind it.
 | Super+Space | Open the modal application search. |
 | Super+S | Open [Eidos quick settings](quick-settings.md). |
 | Super+M | Maximize the focused window below/above the visible panel. Press again to restore its previous geometry. |
-| Super+V | Toggle [floating](floating.md). Mod+left drag moves it; Mod+right drag resizes it. |
+| Super+V | Toggle [floating](floating.md). Mod+left drag moves it; plain left drag on an edge or corner resizes it. |
 | Super+F | Toggle fullscreen on the active window inside the Rift output. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 

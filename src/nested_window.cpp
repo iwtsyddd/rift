@@ -1,6 +1,9 @@
 #include "nested_session.hpp"
 #include "scroll_stats.h"
 #include <linux/input-event-codes.h>
+extern "C" {
+#include <wlr/util/edges.h>
+}
 
 namespace rift::nested {
 
@@ -55,20 +58,62 @@ bool Session::toggle_floating() {
 
 const rift::Split* Session::seam_at(double x,double y) {
     if (!focus_available() || mode().exclusive()) return nullptr;
-    // The topmost application (including floats/popups) owns its pixels.
-    if (rift_surface_at(&graphics,x,y)) return nullptr;
     for (auto it=seams.rbegin();it!=seams.rend();++it) {
         const auto& a=it->area;
         if (x<a.x || y<a.y || x>=a.x+a.width || y>=a.y+a.height || it->low>=it->high) continue;
-        if (std::abs((it->across?x-a.x:y-a.y)-it->cut)<=5) return &*it;
+        // Only hit-test after identifying a candidate; the topmost app or
+        // popup owns its pixels, and most motion isn't anywhere near a seam.
+        if (std::abs((it->across?x-a.x:y-a.y)-it->cut)<=5)
+            return rift_surface_at(&graphics,x,y) ? nullptr : &*it;
     }
     return nullptr;
+}
+
+uint32_t Session::drag_modifiers() const {
+    return kb ? wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS|WLR_MODIFIER_MOD2) : 0;
+}
+
+std::pair<Window*, unsigned> Session::float_edge_at(double x,double y) {
+    if (!focus_available() || mode().exclusive()) return {};
+    const auto area=workarea();
+    if (x<area.x || x>=area.x+area.width || y<area.y || y>=area.y+area.height) return {};
+    unsigned edges{};
+    const auto* scene=rift_float_edge_at(&graphics,x,y,&edges);
+    if (!scene) return {};
+    auto* win=owner(scene->main_surface);
+    if (!win || !win->mapped || !here(*win) || !win->floating || !win->tile) return {};
+    const auto& limits=win->top->current;
+    if (limits.max_width>0 && limits.max_width<=limits.min_width)
+        edges&=~(WLR_EDGE_LEFT|WLR_EDGE_RIGHT);
+    if (limits.max_height>0 && limits.max_height<=limits.min_height)
+        edges&=~(WLR_EDGE_TOP|WLR_EDGE_BOTTOM);
+    return edges ? std::pair{win,edges} : std::pair<Window*,unsigned>{};
+}
+
+const char* Session::resize_cursor(double x,double y) {
+    if (drag_modifiers()) return nullptr;
+    switch (float_edge_at(x,y).second) {
+    case WLR_EDGE_TOP|WLR_EDGE_LEFT: return "nw-resize";
+    case WLR_EDGE_TOP|WLR_EDGE_RIGHT: return "ne-resize";
+    case WLR_EDGE_BOTTOM|WLR_EDGE_LEFT: return "sw-resize";
+    case WLR_EDGE_BOTTOM|WLR_EDGE_RIGHT: return "se-resize";
+    case WLR_EDGE_TOP: case WLR_EDGE_BOTTOM: return "ns-resize";
+    case WLR_EDGE_LEFT: case WLR_EDGE_RIGHT: return "ew-resize";
+    default: break;
+    }
+    const auto* seam=seam_at(x,y);
+    return seam ? (seam->across ? "ew-resize" : "ns-resize") : nullptr;
 }
 
 void Session::cancel_drag() {
     if (!drag) return;
     auto* moving=graphics.drag_source ? drag->win : nullptr;
+    auto* resizing=drag->edges ? drag->win : nullptr;
     drag.reset();
+    if (resizing && !shutting_down) {
+        wlr_xdg_toplevel_set_resizing(resizing->top,false);
+        resizing->place();
+    }
     rift_drop_outline(&graphics,0,0,0,0,0);
     rift_drag_source(&graphics,nullptr);
     if (moving) moving->place();
@@ -145,19 +190,25 @@ void Session::finish_drag(bool commit,double x,double y) {
 
 bool Session::start_drag(double x,double y,uint32_t button) {
     if (!focus_available() || mode().exclusive()) return false;
-    const auto mods=kb ? (wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS|WLR_MODIFIER_MOD2)) : 0;
-    if (button==BTN_LEFT && !mods) {
-        if (const auto* edge=seam_at(x,y)) { drag=Drag{nullptr,{},x,y,true,*edge}; return true; }
+    if (button!=BTN_LEFT) return false;
+    const auto mods=drag_modifiers();
+    if (!mods) {
+        auto [win,edges]=float_edge_at(x,y);
+        if (win) {
+            select(win);
+            drag=Drag{win,*win->tile,x,y,edges};
+            wlr_xdg_toplevel_set_resizing(win->top,true);
+            return true;
+        }
+        if (const auto* edge=seam_at(x,y)) { drag=Drag{nullptr,{},x,y,0,*edge}; return true; }
         return false;
     }
-    if (!kb ||
-        (button!=BTN_LEFT && button!=BTN_RIGHT) ||
-        (wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS|WLR_MODIFIER_MOD2))!=binding_mod) return false;
+    if (!kb || mods!=binding_mod) return false;
     auto* win=owner(rift_surface_at(&graphics,x,y));
-    if (!win || !here(*win) || !win->mapped || (!win->floating && button!=BTN_LEFT) || !win->tile) return false;
+    if (!win || !here(*win) || !win->mapped || !win->tile) return false;
     select(win);
     modifier_used=true;
-    drag=Drag{win,*win->tile,x,y,button==BTN_RIGHT};
+    drag=Drag{win,*win->tile,x,y,0};
     if (!win->floating) {
         win->opening.reset(); win->retiling.reset(); win->focusing.reset();
         win->animate(Window::Clock::now());
@@ -192,12 +243,23 @@ void Session::drag_motion(double x,double y) {
     }
     auto r=d.box;
     const int dx=std::lround(x-d.x),dy=std::lround(y-d.y);
-    if (d.resize) { r.width+=dx; r.height+=dy; }
-    else { r.x+=dx; r.y+=dy; }
-    auto area=workarea();
-    if(d.resize) { area.width-=r.x-area.x; area.height-=r.y-area.y; area.x=r.x; area.y=r.y; }
-    r=d.win->fit(r,area);
-    if (r.width && r.height && r!=d.win->tile) { d.win->saved_float=r; arrange(); }
+    const auto area=workarea();
+    if (d.edges) {
+        const auto& limits=d.win->top->current;
+        r=rift::resize_float(r,area,{limits.min_width,limits.min_height},{limits.max_width,limits.max_height},
+            dx,dy,d.edges&WLR_EDGE_LEFT ? -1 : d.edges&WLR_EDGE_RIGHT ? 1 : 0,
+            d.edges&WLR_EDGE_TOP ? -1 : d.edges&WLR_EDGE_BOTTOM ? 1 : 0);
+    } else {
+        r.x+=dx; r.y+=dy;
+        r=d.win->fit(r,area);
+    }
+    if (r.width && r.height && r!=d.win->tile) {
+        // Other windows and the panel don't depend on a float's dimensions.
+        d.win->saved_float=r;
+        d.win->retile(r,Window::Clock::now(),false);
+        if (d.win->top->scheduled.width!=r.width || d.win->top->scheduled.height!=r.height)
+            wlr_xdg_toplevel_set_size(d.win->top,r.width,r.height);
+    }
 }
 
 Window* Session::neighbor(Window* from, bool forward) {
@@ -483,7 +545,11 @@ void Window::place() {
     if (floating && tile && !session.mode().exclusive() && geo.width>0 && geo.height>0) {
         // Old buffers stay at their native scale during configure/ack/commit.
         const int w=std::min(geo.width,target.width),h=std::min(geo.height,target.height);
-        rift_window_place(&scene,top->base,true,target.x,target.y,w,h,target.x,target.y,w,h,1);
+        const auto& drag=session.drag;
+        const unsigned edges=drag && drag->win==this ? drag->edges : 0;
+        const int x=target.x+(edges&WLR_EDGE_LEFT ? target.width-w : 0);
+        const int y=target.y+(edges&WLR_EDGE_TOP ? target.height-h : 0);
+        rift_window_place(&scene,top->base,true,x,y,w,h,x,y,w,h,1);
         return;
     }
     // Render only committed geometry. If the last buffer is smaller than

@@ -168,12 +168,15 @@ struct Session {
     std::array<rift::SplitRatios,rift::workspace_count> split_ratios;
     std::vector<rift::Split> seams;
     const rift::Split* seam_at(double x,double y);
+    std::pair<Window*, unsigned> float_edge_at(double x,double y);
+    const char* resize_cursor(double x,double y);
+    uint32_t drag_modifiers() const;
     void finish_drag(bool commit,double x,double y);
     void cancel_drag();
     Window* tile_hit(double x,double y);
     bool can_swap_tiles(Window& from,Window& to);
     void refresh_tile_drop();
-    struct Drag { Window* win; rift::Rect box; double x,y; bool resize; std::optional<rift::Split> seam{};
+    struct Drag { Window* win; rift::Rect box; double x,y; unsigned edges; std::optional<rift::Split> seam{};
         int dx{},dy{};
         double drop_x{},drop_y{};
         Window* hovered{};

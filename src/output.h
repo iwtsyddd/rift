@@ -85,6 +85,8 @@ void rift_cursor_surface(struct rift_cursor_image *, struct wlr_surface *, int x
 void rift_cursor_destroy(struct rift_cursor_image *);
 struct wl_surface *rift_parent_surface(struct rift_output *);
 struct wlr_surface *rift_surface_at(struct rift_output *, double x, double y);
+// Topmost visible floating frame at a draggable edge, never through a popup.
+struct rift_window_scene *rift_float_edge_at(struct rift_output *, double x, double y, unsigned *edges);
 // Convert presented output coordinates to surface-local coordinates, even
 // outside the surface during an implicit grab.
 bool rift_surface_coords(struct wlr_surface *, double *x, double *y);

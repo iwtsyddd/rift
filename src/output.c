@@ -16,6 +16,7 @@
 #include <wlr/render/pass.h>
 #include <wlr/render/wlr_texture.h>
 #include <wlr/util/transform.h>
+#include <wlr/util/edges.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -400,7 +401,22 @@ static void scene_coords(const struct rift_window_scene *win, double *x, double 
     *x = (*x - win->x) / win->content_scale + win->root->node.x;
     *y = (*y - win->y) / win->content_scale + win->root->node.y;
 }
-struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
+static unsigned float_edges(const struct rift_window_scene *win, double x, double y) {
+    if (!win->width || !win->height) return 0;
+    const int w = win->width/4 < 5 ? win->width/4 : 5;
+    const int h = win->height/4 < 5 ? win->height/4 : 5;
+    const double u=x-win->x, v=y-win->y;
+    if (u < -w || v < -h || u >= win->width+w || v >= win->height+h) return 0;
+    unsigned edges=0;
+    if (w && u < w) edges |= WLR_EDGE_LEFT;
+    else if (w && u >= win->width-w) edges |= WLR_EDGE_RIGHT;
+    if (h && v < h) edges |= WLR_EDGE_TOP;
+    else if (h && v >= win->height-h) edges |= WLR_EDGE_BOTTOM;
+    return edges;
+}
+
+static struct wlr_surface *scene_hit(struct rift_output *g, double x, double y,
+        struct rift_window_scene **frame, unsigned *edges) {
     if (g->overlay) return NULL; // Eidos overlays are modal; no hit-through into clients.
     if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
         return NULL; // The strip belongs to Eidos, never a protruding client popup.
@@ -413,8 +429,15 @@ struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
         double sx = x, sy = y;
         scene_coords(win, &sx, &sy);
         wl_list_for_each_reverse(part, &win->root->children, link) {
-            if (part == &win->content->node &&
-                    !pixman_region32_contains_point(&win->shape, floor(x), floor(y), NULL)) continue;
+            if (part == &win->content->node) {
+                // Check the visible border before rounded content, but after
+                // popups and any window higher in this same scene order.
+                if (frame && win->floating && (*edges=float_edges(win,x,y))) {
+                    *frame=win;
+                    return NULL;
+                }
+                if (!pixman_region32_contains_point(&win->shape, floor(x), floor(y), NULL)) continue;
+            }
             struct wlr_scene_node *hit = wlr_scene_node_at(part, sx, sy, NULL, NULL);
             if (!hit || hit->type != WLR_SCENE_NODE_BUFFER) continue;
             struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(hit));
@@ -423,6 +446,18 @@ struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     }
     return NULL;
 }
+
+struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
+    return scene_hit(g,x,y,NULL,NULL);
+}
+
+struct rift_window_scene *rift_float_edge_at(struct rift_output *g, double x, double y, unsigned *edges) {
+    struct rift_window_scene *win = NULL;
+    *edges=0;
+    scene_hit(g,x,y,&win,edges);
+    return win;
+}
+
 bool rift_surface_coords(struct wlr_surface *s, double *x, double *y) {
     double ox = 0, oy = 0;
     while (s && s->mapped) {

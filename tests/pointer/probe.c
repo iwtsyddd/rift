@@ -141,12 +141,20 @@ static void caps(void *d, struct wl_seat *s, uint32_t c) {
         keyboard = wl_seat_get_keyboard(s);
         wl_keyboard_add_listener(keyboard, &kb_events, NULL);
     }
+    static struct zwp_relative_pointer_v1 *relative;
+    if (!(c & WL_SEAT_CAPABILITY_POINTER) && pointer) {
+        if (relative) zwp_relative_pointer_v1_destroy(relative);
+        relative = NULL;
+        wl_pointer_release(pointer);
+        pointer = NULL;
+    }
     if ((c & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
         pointer = wl_seat_get_pointer(s);
         wl_pointer_add_listener(pointer, &ptr, NULL);
-        if (rm)
-            zwp_relative_pointer_v1_add_listener(
-                zwp_relative_pointer_manager_v1_get_relative_pointer(rm, pointer), &rel_events, NULL);
+        if (rm) {
+            relative = zwp_relative_pointer_manager_v1_get_relative_pointer(rm, pointer);
+            zwp_relative_pointer_v1_add_listener(relative, &rel_events, NULL);
+        }
     }
 }
 static void sname(void *d, struct wl_seat *s, const char *n) {}
@@ -238,15 +246,17 @@ static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
 }
 static const struct xdg_surface_listener xsl = {.configure = cfg};
 static void tcfg(void *unused, struct xdg_toplevel *t, int width, int height, struct wl_array *states) {
-    int fullscreen = 0, active = 0, maximized = 0;
+    int fullscreen = 0, active = 0, maximized = 0, resizing = 0;
     uint32_t *state;
     wl_array_for_each(state, states) {
         fullscreen |= *state == XDG_TOPLEVEL_STATE_FULLSCREEN;
         maximized |= *state == XDG_TOPLEVEL_STATE_MAXIMIZED;
         active |= *state == XDG_TOPLEVEL_STATE_ACTIVATED;
+        resizing |= *state == XDG_TOPLEVEL_STATE_RESIZING;
     }
     printf("TOP %dx%d fullscreen=%d active=%d\n", width, height, fullscreen, active);
     printf("MODE %dx%d max=%d full=%d active=%d\n", width, height, maximized, fullscreen, active);
+    printf("RESIZING %d %dx%d\n", resizing, width, height);
     if (width > 0)
         w = width;
     if (height > 0)
@@ -387,6 +397,13 @@ int main(int argc, char **argv) {
             }
             if (!strncmp(cmd, "grab", 4))
                 open_menu(1, 0);
+            int min_w,min_h,max_w,max_h;
+            if (sscanf(cmd,"limits %d %d %d %d",&min_w,&min_h,&max_w,&max_h)==4) {
+                xdg_toplevel_set_min_size(top,min_w,min_h);
+                xdg_toplevel_set_max_size(top,max_w,max_h);
+                wl_surface_commit(root);
+                puts("LIMITS");
+            }
             if (!strncmp(cmd, "maximize", 8)) xdg_toplevel_set_maximized(top);
             if (!strncmp(cmd, "unmaximize", 10)) xdg_toplevel_unset_maximized(top);
             if (!strncmp(cmd, "full", 4)) xdg_toplevel_set_fullscreen(top, NULL);
@@ -400,6 +417,11 @@ int main(int argc, char **argv) {
             if (!strncmp(cmd, "remap", 5)) {
                 wl_surface_commit(root);
                 puts("REMAP");
+            }
+            if (!strncmp(cmd, "sync", 4)) {
+                assert(wl_display_roundtrip(d) >= 0);
+                assert(wl_display_roundtrip(d) >= 0);
+                puts("SYNC");
             }
             if (!strncmp(cmd, "quit", 4))
                 return 0;

@@ -146,6 +146,67 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
                  "warp .8 .5","button 0 272 1","button 0 272 0")
         mode("restore-second","391x564 max=0 full=0 active=1",off)
         print("PASS real clients resize via unmodified seam and exchange tiles via Mod+left")
+        # Float via Win+V, then the ordinary left button claims the edge.
+        chord(47)
+        mode("restore-second","533x381 max=0 full=0 active=1")
+        def mark():
+            return len(log("restore-second"))
+        def observed(text, offset):
+            wait(lambda: text+"\n" in log("restore-second")[offset:])
+        def warp(x,y):
+            commands(f"warp {x/800} {y/600}")
+        def press():
+            commands("button 0 272 1")
+        def release():
+            commands("button 0 272 0")
+        def send(client, msg):
+            client.stdin.write((msg+"\n").encode())
+            client.stdin.flush()
+        # A popup straddling a border still gets its own click.
+        send(b,"seam")
+        observed("COMMIT menu 48x32",0)
+        off=mark(); warp(667,126); press(); release()
+        wait(lambda: "ENTER menu " in log("restore-second")[off:])
+        observed("BTN 272 0",off)
+        send(b,"dismiss")
+        observed("DISMISSED",off)
+        # Grow top/left while preserving the original bottom-right corner.
+        off=mark(); a_start=len(log("a")); warp(134,124); press()
+        observed("RESIZING 1 533x381",off)
+        commands("move -25 -17")
+        observed("COMMIT root 558x398",off)
+        release()
+        observed("RESIZING 0 558x398",off)
+        wait(lambda: any(f" pid={b.pid} " in line and "target=108,106,558x398 " in line
+                         for line in log("server").splitlines()))
+        # Fixed width disables the side handle, while the bottom edge clamps
+        # at the app's max height and never escapes the work area.
+        send(b,"limits 558 300 558 440")
+        observed("LIMITS",off)
+        off=mark(); warp(350,503); press()
+        observed("RESIZING 1 558x398",off)
+        commands("move 0 450")
+        observed("COMMIT root 558x440",off)
+        # Switching away ends the drag; its later release doesn't reach the
+        # client or turn into a live resize on reactivation.
+        commands("active 0")
+        observed("RESIZING 0 558x440",off)
+        commands("active 1")
+        observed("CAP 3",off)
+        send(b,"sync")
+        observed("SYNC",off)
+        release()
+        assert "BTN " not in log("restore-second")[off:] and "BTN " not in log("a")[a_start:]
+        # Body clicks and right-button app actions are still ordinary events.
+        off=mark(); warp(350,350); press(); release()
+        observed("BTN 272 0",off)
+        commands("button 0 273 1","button 0 273 0")
+        observed("BTN 273 0",off)
+        send(b,"limits 0 0 0 0")
+        observed("LIMITS",off)
+        off=mark(); chord(47)
+        mode("restore-second","391x564 max=0 full=0 active=1",off)
+        print("PASS floating corner/edge drag, client limits, popup and seat-loss isolation")
         # A regular post-map request or shortcut remains exclusive.
         mark=len(log("restore-second")); b.stdin.write(b"maximize\n"); b.stdin.flush()
         mode("restore-second","800x572 max=1 full=0 active=1",mark)
@@ -191,7 +252,7 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         assert q.wait(timeout=3)==0 and "rift-lifecycle exit reason=sigterm" in log("signals")
         print("PASS VT dispatch and clean exit diagnosis: shortcut vs SIGTERM, without the physical seat")
     except Exception:
-        print("server:",log("server"),"client:",log("a"),file=sys.stderr)
+        print("server:",log("server"),"client:",log("a"),"restore-second:",log("restore-second"),file=sys.stderr)
         raise
     finally:
         for proc in reversed(children):

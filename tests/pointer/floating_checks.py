@@ -24,7 +24,9 @@ def check_floating(ctx,chord,key,modifier):
     gesture(272,25,18)
     moved=tuple(v+(25 if i%2==0 else 18) for i,v in enumerate(initial))
     wait(lambda: box('float-moved')==moved)
-    gesture(273,-37,-21)
+    # Neither a modifier nor a secondary click is needed at the corner.
+    sx,sy=moved[2]-1,moved[3]-1
+    move(sx,sy); click(1); move(sx-37,sy-21); click(0)
     resized=(moved[0],moved[1],moved[2]-37,moved[3]-21)
     wait(lambda: box('float-resized')==resized)
     assert 'BTN ' not in log('float-b')[start:]
