@@ -4,8 +4,8 @@ Rift is a tiling Wayland compositor that runs **inside** your existing Linux
 Wayland desktop. Windows tile in opening order. Eidos, its built-in shell,
 handles app search and a small status panel. No desktop settings need to change.
 
-The 09.5 milestone adds Lua window motion, optional GLSL overlays, an emoji picker
-and calculator in the launcher, and custom panel widgets.
+Rift 09.6 adds nine numbered workspaces and smoother keyboard navigation for
+long Eidos launcher results. It remains a single-output nested compositor.
 
 ## Run it
 
@@ -38,7 +38,9 @@ wlroots prefix, manual client connection, or Vulkan requirements, see
 | --- | --- |
 | Mod+Enter / Mod+T | Open your terminal |
 | Mod+Space | Search installed apps in Eidos |
-| Mod+J / Mod+K | Cycle focus; hovering also focuses by default |
+| Mod+J / Mod+K | Cycle focus on the current workspace; hovering also focuses by default |
+| Mod+1…9 | Switch workspace |
+| Mod+Shift+1…9 | Send the focused window to another workspace without following |
 | Mod+Q | Ask the focused window to close |
 | Mod+M / Mod+F | Maximize with the panel visible / go fullscreen |
 | Mod+R | Reload keys, style and widgets |
@@ -52,17 +54,21 @@ terminal (for example `terminal_command = foot --title "Rift terminal"`), set
 exec Mod+Shift+b = firefox --private-window
 ```
 
-Commands are executable + arguments, not shell expressions. Run
+Commands are executable + arguments, not shell expressions. Existing explicit
+shortcuts take precedence over implicit workspace defaults. See
+[keyboard and focus](docs/seat.md#numbered-workspaces) for remapping. Run
 `./build/rift --list-bindings` to see what a new process will load.
 
 ## Eidos
 
 - **Launcher:** type an app name, use ↑/↓ to select, and press Enter to launch.
+  Page Up/Down moves by the visible result count; Home/End jumps to the first
+  or last result.
   Try `=(2 + 3) * -4` for arithmetic or `:wave` for emoji. Enter copies the
   result or emoji to Rift's clipboard, not the host clipboard. Esc cancels.
   Local app icons are opt-in: set `launcher.show_icons` in your style.
-- **Panel:** shows the window count and read-only Wi-Fi link / Bluetooth radio
-  indicators. Add Lua widgets or opt in to your own trusted Python adapters.
+- **Panel:** shows the workspace number, its window count and read-only Wi-Fi /
+  Bluetooth indicators. Add Lua widgets or opt in to your own trusted Python adapters.
   See [widgets](docs/widgets.md) for setup, limits and examples.
 - **Styles:** [Graphite](themes/graphite.lua) is the default look. Try
   [Tide](themes/tide.lua), [Ember](themes/ember.lua), or the

@@ -46,7 +46,18 @@ After 12 additional create/close cycles and reopening two windows, it was
 11.66/24.67 MiB. This is a short default-style check of the Rift process
 alone, excluding the parent, apps and VRAM.
 
-## Remaining milestones after 09.5
+## 09.6 · Nested workspaces and launcher navigation
+
+- Nine numbered workspaces on the nested output. Each keeps its focus and
+  fullscreen/maximize state; sending the focused window stays on the source
+  workspace. Implicit shortcuts yield to existing explicit keys.
+- Eidos shows the current workspace and window count. Launcher results scroll
+  in place with Page Up/Down and Home/End, and long queries keep their latest
+  input visible.
+- Acceptance includes private nested input and pixel checks and a longer
+  stability run. It does not imply host input or native-session support.
+
+## Remaining milestones after 09.6
 
 1. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
    backend. Test actual presentation, physical input, VT switching, suspend
@@ -55,6 +66,5 @@ alone, excluding the parent, apps and VRAM.
    input isolation and that a crashed lock client leaves the session locked.
    Test AMD and NVIDIA separately before treating Rift as a daily desktop.
 
-Workspaces and pointer lock/confine are follow-on usability work, not
-implemented features. Rust is deferred; the preserved sketch under
+Pointer lock/confine is still deferred. Rust is deferred; the preserved sketch under
 `experiments/rust-layout/` is not used by the C++ build.
