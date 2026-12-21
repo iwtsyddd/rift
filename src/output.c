@@ -732,7 +732,7 @@ static bool paint_output(struct rift_output *g) {
         });
         wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
         ok = wlr_render_pass_submit(pass);
-        feedback_finish(&p.feedback,g->output,ok);
+        feedback_arm(&p.feedback,g->output,ok);
         if (ok) {
             if (g->scroll_stats) {
                 rift_trace(g->scroll_stats,RIFT_T_SUBMIT,seq,0,0,0);
@@ -740,6 +740,7 @@ static bool paint_output(struct rift_output *g) {
             }
             ok = wlr_output_commit_state(g->output, &state);
         }
+        feedback_commit_result(&p.feedback,ok);
         pixman_region32_fini(&damage);
     }
     wlr_output_state_finish(&state);

@@ -10,6 +10,7 @@ struct feedback_sample {
 };
 
 static void feedback_release(struct feedback_sample *s) {
+    wl_list_remove(&s->link);
     wl_list_remove(&s->present.link);
     wl_list_remove(&s->destroy.link);
     wlr_presentation_feedback_destroy(s->feedback);
@@ -59,16 +60,28 @@ static void feedback_coverage(struct wl_list *list, struct feedback_sample *curr
     pixman_region32_fini(&covered);
 }
 
-static void feedback_finish(struct wl_list *list,struct wlr_output *out,bool submitted) {
+static void feedback_arm(struct wl_list *list,struct wlr_output *out,bool submitted) {
     struct feedback_sample *s,*tmp;
     wl_list_for_each_safe(s,tmp,list,link) {
         bool visible=submitted && pixman_region32_not_empty(&s->area);
         pixman_region32_fini(&s->area);
-        wl_list_remove(&s->link);
-        if (!visible) { wlr_presentation_feedback_destroy(s->feedback);free(s);continue; }
+        if (!visible) { wl_list_remove(&s->link);wlr_presentation_feedback_destroy(s->feedback);free(s);continue; }
         // Arm *before* commit; an output backend may send synchronous feedback.
         s->seq=out->commit_seq+1;
         s->present.notify=feedback_present;s->destroy.notify=feedback_output_gone;
         wl_signal_add(&out->events.present,&s->present);wl_signal_add(&out->events.destroy,&s->destroy);
+    }
+}
+
+
+// A successful commit may already have fired feedback synchronously. An
+// unsuccessful commit must not leave requests armed for a future use of
+// the same output serial. Detached entries live until feedback or teardown.
+static void feedback_commit_result(struct wl_list *list,bool committed) {
+    struct feedback_sample *s,*tmp;
+    wl_list_for_each_safe(s,tmp,list,link) {
+        if (!committed) { feedback_release(s);continue; }
+        wl_list_remove(&s->link);
+        wl_list_init(&s->link);
     }
 }
