@@ -301,7 +301,7 @@ def check_seat(ctx):
     assert term_rects('kitty-static') == tr
     # Configure the actual terminal argv, including a quoted path; exercise
     # the additional default shortcut, not a direct test-side spawn.
-    keys.write_text("terminal_command = kitty --config NONE -o linux_display_server=wayland "
+    keys.write_text("launcher = Mod+F8\nterminal_command = kitty --config NONE -o linux_display_server=wayland "
         "-o confirm_os_window_close=0 /usr/bin/python3 " + quote(str(ctx['recorder'])) + " spawned\n")
     chord(19); chord(20)  # Mod+t
     child = ctx['child']
