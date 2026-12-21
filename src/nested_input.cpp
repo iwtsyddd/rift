@@ -2,11 +2,67 @@
 #include <wayland-client.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <linux/input-event-codes.h>
 extern "C" {
 #include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/types/wlr_pointer.h>
 }
 
 namespace rift::nested {
+
+void Session::on_native_device(void* data) {
+    auto* device = static_cast<wlr_input_device*>(data);
+    if (device->type == WLR_INPUT_DEVICE_KEYBOARD) {
+        if (!native_keys.add(wlr_keyboard_from_input_device(device)))
+            fail("cannot configure a native keyboard");
+    } else if (device->type == WLR_INPUT_DEVICE_POINTER) {
+        pointer.add_native(wlr_pointer_from_input_device(device));
+    }
+}
+
+void Session::on_input_gone(void*) {
+    device_added.reset(); input_gone.reset(); graphics.input = nullptr;
+    fail("libinput backend stopped");
+}
+
+void Session::use_native_keyboard(wlr_keyboard* next) {
+    lose_host_keyboard_focus(); key.reset(); mods.reset();
+    kb = next;
+    wlr_seat_set_keyboard(seat, next);
+    if (next) {
+        key.connect<&Session::on_key>(&next->events.key, this);
+        mods.connect<&Session::on_modifiers>(&next->events.modifiers, this);
+        wlr_seat_set_capabilities(seat, seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
+        on_native_activation(nullptr);
+    } else {
+        wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
+    }
+}
+
+void Session::sync_native_focus() {
+    if (!kb || !host_focused) return;
+    // Group hotplug changes the depressed-key snapshot without a key event.
+    // Re-enter with that snapshot; never run a shortcut for an inherited key.
+    auto held = std::span(kb->keycodes, kb->num_keycodes);
+    const auto not_held = [&](uint32_t code) { return std::find(held.begin(),held.end(),code) == held.end(); };
+    std::erase_if(consumed, not_held);
+    std::erase_if(pending_mod, [&](const auto& pair){ return not_held(pair.first); });
+    wlr_seat_keyboard_clear_focus(seat);
+    focus();
+}
+
+void Session::on_native_activation(void*) {
+    const bool active_seat = rift_native_active(&graphics);
+    pointer.native_active(active_seat);
+    if (!active_seat) { lose_host_keyboard_focus(); return; }
+    if (kb) {
+        host_focused = true;
+        host_group = kb->modifiers.group;
+        refresh_host_layout();
+        focus();
+    }
+    rift_damage_all(&graphics);
+}
 
 void Session::set_selection(void* data) {
     // wlroots checked the requesting seat client and serial before emitting this event.
@@ -117,13 +173,27 @@ void Session::focus() {
 }
 
 void Session::on_key(void* p) {
-    if (!host_focused || host_entering) return;
+    if (!host_focused || host_entering || !rift_native_active(&graphics)) return;
     auto* e = static_cast<wlr_keyboard_key_event*>(p);
     const auto code = e->keycode;
     const bool released = e->state == WL_KEYBOARD_KEY_STATE_RELEASED;
     if (consumed.contains(code)) {
         if (released) consumed.erase(code);
         return; // Includes repeat and release even if the modifier was released first.
+    }
+    if (graphics.native && !released) {
+        const auto mods = wlr_keyboard_get_modifiers(kb);
+        if ((mods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) == (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT)) {
+            const unsigned vt = code >= KEY_F1 && code <= KEY_F10 ? 1 + code - KEY_F1 :
+                code == KEY_F11 ? 11 : code == KEY_F12 ? 12 : 0;
+            if (vt || code == KEY_ESC) {
+                consumed.insert(code);
+                if (vt) {
+                    if (!rift_native_switch_vt(&graphics, vt)) std::fputs("rift: VT switch failed\n", stderr);
+                } else wl_display_terminate(display);
+                return;
+            }
+        }
     }
     const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
     if (launcher.visible || quick) {
@@ -170,7 +240,11 @@ void Session::on_key(void* p) {
 }
 
 void Session::on_modifiers(void*) {
-    if (!host_focused || host_entering) return;
+    if (!host_focused || host_entering || !rift_native_active(&graphics)) return;
+    if (graphics.native && host_group != kb->modifiers.group) {
+        host_group = kb->modifiers.group;
+        refresh_host_layout();
+    }
     if (!(wlr_keyboard_get_modifiers(kb) & binding_mod) && pending_mod.empty()) {
         modifier_used = false;
         pass_modifier = false;
@@ -210,7 +284,7 @@ void Session::lose_host_keyboard_focus() {
     // Do not simulate taps or releases into an unfocused client or a popup.
     wlr_seat_keyboard_end_grab(seat);
     wlr_seat_keyboard_clear_focus(seat);
-    if (kb) {
+    if (host_device && kb) {
         while (kb->num_keycodes) {
             wlr_keyboard_key_event e{.time_msec = 0, .keycode = kb->keycodes[kb->num_keycodes - 1],
                 .update_state = false, .state = WL_KEYBOARD_KEY_STATE_RELEASED};

@@ -1,0 +1,63 @@
+# Experimental text-VT session
+
+`rift --native` requests a local seat through wlroots/libseat. It uses the
+first usable connector on the selected GPU and feeds the seat's libinput
+keyboards and pointer devices to Rift. Focus, workspace bindings, the
+launcher, pointer hit testing and window dragging use the same paths as
+nested mode. There is no parent compositor. Plain `rift` remains nested:
+it never falls back to hardware.
+
+## Run a supervised test
+
+Use a normal user's foreground shell on a separate **active local text VT**.
+Do not start this from a terminal emulator, SSH, sudo or a display manager.
+Leave the existing session and login configuration unchanged. Because
+physical hardware and VT restoration are not yet qualified, save open work
+and keep a recovery login available. There is **no screen lock**.
+
+From the checkout, a time-limited first run with the project's private wlroots
+prefix is:
+
+```sh
+env LD_LIBRARY_PATH="$PWD/.deps/wlroots/usr/lib" timeout --foreground -k 5s 45s ./.deps/build/rift --native
+```
+
+With a system wlroots build use `timeout --foreground -k 5s 45s ./build/rift --native`.
+The timeout is a fallback, not proof of VT recovery. Rift refuses a graphical
+session or non-VT before it asks the broker for a device. Seat access belongs
+to the logged-in user through logind or seatd; do not grant raw input-device
+permissions to make a failing run succeed.
+
+- **Mod+Enter** launches your configured terminal in Rift. **Ctrl+Alt+Escape**
+  exits. SIGTERM also requests clean shutdown.
+- **Ctrl+Alt+F1 … F12** asks the seat broker to switch VT. This is native-only.
+- At least one usable keyboard must be present at startup. Devices can be
+  removed and added once the session is running.
+- Cursor movement, buttons and wheel work through the native pointer adapter.
+  Multiple keyboards share one XKB state. Touch and tablet input are not wired.
+- For English/Russian with Alt+Shift add these to `rift.conf` and restart:
+
+  ```ini
+  xkb_layout = us,ru
+  xkb_options = grp:alt_shift_toggle
+  ```
+
+  Omitted settings use XKB defaults. This does not change the UI language or
+  the keymap in nested mode.
+
+## What has been tested
+
+`native-cli-guard` exercises the real executable's refusal paths. The
+`native-seat-simulation` test replaces only the hardware adapter with wlroots
+headless output and in-process input devices. A real Wayland client verifies
+layout changes, shortcuts, pointer events, shared device state, hotplug,
+pause/resume and orderly exit. Neither test opens a GPU seat or an evdev
+device. The [seat API](https://wlroots.pages.freedesktop.org/wlroots/wlr/backend/session.h.html)
+and [libinput backend](https://wlroots.pages.freedesktop.org/wlroots/wlr/backend/libinput.h.html)
+are provided by wlroots.
+
+Still required **on hardware**: successful modeset and client presentation,
+physical keyboard and pointer input, switching VT away and back, suspend
+and resume, clean return and failure recovery. Additional GPUs/outputs and
+session locking are outside this first implementation. Do not select Rift as
+the default login session on the strength of the headless tests.

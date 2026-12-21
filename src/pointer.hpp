@@ -6,6 +6,7 @@
 struct wl_display;
 struct wl_seat;
 struct wlr_seat;
+struct wlr_pointer;
 struct wlr_surface;
 struct rift_output;
 namespace rift {
@@ -22,6 +23,8 @@ public:
                std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                std::function<void(wlr_surface*)> on_hover,
                std::function<void(wl_seat*)> on_keyboard);
+    void add_native(wlr_pointer*);
+    void native_active(bool);
     void stop();
     void refresh();
 };

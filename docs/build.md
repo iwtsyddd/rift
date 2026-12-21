@@ -22,6 +22,13 @@ If your distro does not provide the required wlroots series, see the
 It uses an already extracted, compatible package without replacing system
 libraries.
 
+For the optional Linux text-VT backend, wlroots must report
+`have_drm_backend=true`, `have_libinput_backend=true` and `have_session=true`.
+Install your distribution's development packages for libinput and libseat
+(`libinput` and `seatd` on Arch); CMake reports whether support was built.
+Use `-DRIFT_ENABLE_NATIVE=OFF` for a deliberately nested-only build. No
+additional seat daemon is needed when your distro already uses logind.
+
 ## Optional Eidos features
 
 The calculator, emoji picker, and Python widget adapter support are built by
@@ -67,7 +74,8 @@ to Rift's socket without changing the host session environment.
 
 ## Current limits
 
-Rift manages a single nested output. It does not provide a native DRM/KMS
-session, a display manager, session locking or XWayland. Its panel is not a
+Rift manages one output. The [native backend](native.md) is experimental and
+not hardware-qualified. Rift does not provide a display manager, session
+locking or XWayland. Its panel is not a
 StatusNotifierItem/AppIndicator tray. Optional GLSL overlays draw on top of
 tiles; they do not sample client pixels or perform backdrop blur.

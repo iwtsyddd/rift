@@ -7,8 +7,8 @@
 
 Rift opens as a window inside your Wayland desktop and tiles the native Wayland
 apps you start inside it. Eidos, its built-in shell, provides an app launcher
-and a workspace panel. Rift is an experimental compositor, not a standalone
-desktop session.
+and a workspace panel. A [text-VT backend](docs/native.md) is under development;
+the supported test workflow remains nested.
 
 ## Try it
 

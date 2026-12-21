@@ -5,7 +5,7 @@
 struct wl_display;
 
 namespace rift {
-// Run one output on the named parent; never change the parent's environment.
+// One nested output by default, or an explicitly requested local seat.
 // Announce the child socket only after the nested output is ready.
-bool run_nested(wl_display* server, const char* parent, std::string_view child_socket);
+bool run_session(wl_display* server, bool native, std::string_view child_socket);
 }

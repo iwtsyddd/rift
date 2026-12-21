@@ -11,13 +11,16 @@ void Session::spawn_command(const rift::Argv& command) {
     for (const auto& a : command) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
     std::string display_var = "WAYLAND_DISPLAY=" + socket_name;
+    char session_type[] = "XDG_SESSION_TYPE=wayland";
     std::vector<char*> env;
     for (auto v = environ; *v; ++v) {
         std::string_view item(*v);
+        if (graphics.native && item.starts_with("XDG_SESSION_TYPE=")) continue;
         if (!item.starts_with("WAYLAND_DISPLAY=") && !item.starts_with("WAYLAND_SOCKET=") &&
             !item.starts_with("DISPLAY=") && !item.starts_with("XDG_ACTIVATION_TOKEN=") &&
             !item.starts_with("DESKTOP_STARTUP_ID=")) env.push_back(*v);
     }
+    if (graphics.native) env.push_back(session_type);
     env.push_back(display_var.data());
     env.push_back(nullptr);
     // Wayland's signal sources block signals in the compositor thread.
@@ -49,18 +52,19 @@ void Session::fail(const char* message) {
 }
 
 void Session::on_frame(void*) {
+    if (!rift_native_active(&graphics)) return;
     const auto now = Window::Clock::now();
     bool again = animate_launcher(now);
     again |= animate_ghosts(now);
     for (auto& win : windows) again |= win.animate(now);
-    if (!rift_output_frame(&graphics)) { fail("cannot present nested frame"); return; }
+    if (!rift_output_frame(&graphics)) { fail("cannot present output frame"); return; }
     pointer.refresh();
     if (again) rift_schedule_frame(&graphics);
 }
 
 void Session::on_resize(void* p) {
     drag.reset();
-    if (!rift_output_resize(&graphics, p)) { fail("parent resize failed"); return; }
+    if (!rift_output_resize(&graphics, p)) { fail("output state change failed"); return; }
     arrange();
     if(quick && !paint_quick())close_quick();
     if (launcher.visible && !paint_launcher()) close_launcher();
@@ -80,7 +84,7 @@ void Session::on_backend_gone(void*) {
     wl_display_terminate(display);
 }
 
-bool Session::run(std::string_view socket) {
+bool Session::run(bool native, std::string_view socket) {
     socket_name = socket;
     load_bindings(true);
     if (const char* mod = std::getenv("RIFT_MOD")) {
@@ -102,7 +106,7 @@ bool Session::run(std::string_view socket) {
         }
         settings.renderer = *parsed;
     }
-    if (!rift_output_init(&graphics, display, rift::renderer_name(settings.renderer))) return false;
+    if (!rift_output_init(&graphics, display, rift::renderer_name(settings.renderer), native)) return false;
     backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
     auto* shell = wlr_xdg_shell_create(display, 3);
     seat = wlr_seat_create(display, "rift-seat");
@@ -134,6 +138,27 @@ bool Session::run(std::string_view socket) {
                            if (bindings.focus_follows_mouse && focus_available()) select_surface(s);
                        },
                        [this](wl_seat* parent_seat){ set_host_keyboard(parent_seat); })) return false;
+    if (native) {
+        if (!native_keys.init(settings.xkb_layout.c_str(), settings.xkb_options.c_str(),
+                              [this](auto* kb) { use_native_keyboard(kb); },
+                              [this] { sync_native_focus(); })) {
+            std::fputs("rift: invalid native XKB configuration or keyboard initialization failed\n", stderr);
+            return false;
+        }
+        device_added.connect<&Session::on_native_device>(graphics.input_added, this);
+        input_gone.connect<&Session::on_input_gone>(graphics.input_destroy, this);
+        seat_activation.connect<&Session::on_native_activation>(graphics.activation, this);
+        if (!rift_native_start_input(&graphics) || !ok) {
+            std::fputs("rift: cannot start libinput on this seat\n", stderr);
+            return false;
+        }
+        // libinput emits existing devices synchronously during backend start.
+        // Do not leave someone on a newly modeset output without an exit key.
+        if (!kb) {
+            std::fputs("rift: no usable keyboard on this seat; leaving native session\n", stderr);
+            return false;
+        }
+    }
     std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
     std::fflush(stdout);
     wl_display_run(display);
@@ -141,6 +166,8 @@ bool Session::run(std::string_view socket) {
 }
 
 Session::~Session() {
+    device_added.reset(); seat_activation.reset(); input_gone.reset();
+    native_keys.stop();
     cancel_theme_reload();
     if (widget_events) wl_event_source_remove(widget_events);
     if (child_signal) wl_event_source_remove(child_signal);
@@ -153,9 +180,9 @@ Session::~Session() {
 
 } // namespace rift::nested
 
-bool rift::run_nested(wl_display* server, const char*, std::string_view child_socket) {
+bool rift::run_session(wl_display* server, bool native, std::string_view child_socket) {
     nested::Session session(server);
-    if (session.run(child_socket)) return true;
-    std::fputs("rift: nested Wayland session failed\n", stderr);
+    if (session.run(native, child_socket)) return true;
+    std::fprintf(stderr, "rift: %s session failed\n", native ? "native" : "nested Wayland");
     return false;
 }

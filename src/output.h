@@ -13,7 +13,10 @@ struct wl_surface;
 struct wlr_output_layout;
 struct rift_output {
     struct rift_ghost *ghosts;
-    struct wlr_backend *backend;
+    struct wlr_backend *backend, *input;
+    struct wlr_session *session;
+    struct wl_signal *activation, *input_added, *input_destroy;
+    bool native;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct wlr_scene *scene;
@@ -31,7 +34,7 @@ struct rift_output {
     float overlay_opacity;
     struct wl_signal *frame, *request_state, *destroy, *backend_destroy;
 };
-bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer);
+bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer, bool native);
 bool rift_output_start(struct rift_output *, struct wl_display *);
 bool rift_output_resize(struct rift_output *, void *event);
 void rift_output_size(struct rift_output *, int *w, int *h);
@@ -61,6 +64,7 @@ void rift_window_stack(struct rift_window_scene *, bool floating);
 void rift_window_effect_phase(struct rift_window_scene *, float phase);
 void rift_window_opacity(struct rift_window_scene *, float opacity);
 void rift_schedule_frame(struct rift_output *);
+void rift_damage_all(struct rift_output *);
 void rift_window_destroy(struct rift_window_scene *);
 struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *);
 struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *);

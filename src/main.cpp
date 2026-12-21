@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "nested.hpp"
+#include "native_backend.h"
 #include "bindings.hpp"
 #include "effect.h"
 
@@ -31,9 +32,10 @@ int main(int argc, char** argv) {
         std::puts("rift " RIFT_VERSION);
         return 0;
     }
-    if (argc != 1) {
+    const bool native = argc == 2 && std::string_view(argv[1]) == "--native";
+    if (argc != 1 && !native) {
         if (argc != 2 || std::string_view(argv[1]) != "--list-bindings") {
-            std::fputs("usage: rift [--version | --list-bindings]\n", stderr);
+            std::fputs("usage: rift [--native | --version | --list-bindings]\n", stderr);
             return 2;
         }
         // Resolve what a fresh process would load. This is not a live IPC endpoint.
@@ -70,7 +72,8 @@ int main(int argc, char** argv) {
     }
     // Refuse to guess a compositor or fall back to a physical device.
     const char* parent = std::getenv("WAYLAND_DISPLAY");
-    if (!parent || !*parent) {
+    if (native && !rift_native_preflight()) return 1;
+    if (!native && (!parent || !*parent)) {
         std::fputs("rift: start from an existing Wayland desktop (WAYLAND_DISPLAY is unset)\n", stderr);
         return 1;
     }
@@ -93,7 +96,7 @@ int main(int argc, char** argv) {
         std::fputs("rift: cannot register shutdown signals\n", stderr);
         return 1;
     }
-    const bool success = rift::run_nested(display.get(), parent, socket);
+    const bool success = rift::run_session(display.get(), native, socket);
     wl_event_source_remove(sigint);
     wl_event_source_remove(sigterm);
     return success ? 0 : 1;

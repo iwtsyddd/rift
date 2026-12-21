@@ -7,7 +7,9 @@ inside its window, while the host compositor still owns the display and input
 devices. The [documentation](README.md) covers the workflow and configuration;
 the [nested smoke test](nested-smoke.md) describes how to verify it.
 
-Native DRM/KMS, physical seat handling and session locking are not implemented.
+An opt-in [text-VT implementation](native.md) connects one DRM/KMS output and
+a libinput seat. It has not yet been validated on physical hardware. Session
+locking is not implemented.
 The milestones below define what to verify before treating Rift as a standalone
 desktop, not release dates.
 
@@ -15,8 +17,8 @@ desktop, not release dates.
 
 ### 10 · Native Wayland session
 
-1. Add an opt-in DRM/KMS backend for one physical output and a libinput seat.
-   Keep the nested backend for testing and leave existing login defaults unchanged.
+1. Keep the new text-VT backend opt-in and retain nested mode for testing.
+   Leave existing login defaults unchanged.
 2. On AMD hardware, verify that a real Wayland client presents on the monitor
    and receives physical keyboard and pointer input.
 3. Verify VT switch away and back, suspend/resume, and clean exit to the

@@ -25,6 +25,7 @@ struct UiLocale {
 struct RuntimeConfig {
     Renderer renderer = Renderer::Pixman;
     UiLocale ui;
+    std::string xkb_layout, xkb_options; // native only; empty uses XKB defaults
 };
 RuntimeConfig load_runtime_config(std::string& warning);
 }

@@ -1,0 +1,115 @@
+"""Private headless output with synthetic wlroots devices (no real seat or parent)."""
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+if not __debug__:
+    raise RuntimeError("run without -O: assertions enforce the checks")
+
+fixture = Path(sys.argv[1]).resolve()
+qa = Path(__file__).resolve().parents[1]
+with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
+    run = Path(tmp)
+    env = dict(PATH=os.environ["PATH"], LANG="C.UTF-8", HOME=tmp,
+               XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=str(run/"cfg"), XDG_CACHE_HOME=str(run/"cache"),
+               XDG_DATA_HOME=str(run/"data"), XDG_DATA_DIRS=str(run/"empty"), RIFT_RENDERER="pixman",
+               LIBSEAT_BACKEND="seatd", SEATD_SOCK=str(run/"no-seat"),
+               DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-system-bus"),
+               DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-session-bus"))
+    if "LD_LIBRARY_PATH" in os.environ:
+        env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+    cfg = run/"cfg/rift"
+    cfg.mkdir(parents=True)
+    (cfg/"rift.conf").write_text("xkb_layout=us,ru\nxkb_options=grp:alt_shift_toggle\n")
+    (cfg/"style.lua").write_text("return { open_duration_ms=0, layout_duration_ms=0 }")
+    (cfg/"keys.conf").write_text("focus_follows_mouse=false\n")
+    protocols = Path(sp.check_output(["pkg-config","--variable=pkgdatadir","wayland-protocols"],text=True).strip())
+    for xml, stem, hdr in [
+        ("stable/xdg-shell/xdg-shell.xml","xdg","xdg-shell-client-protocol.h"),
+        ("unstable/relative-pointer/relative-pointer-unstable-v1.xml","rel","relative-pointer-client.h")]:
+        sp.run(["wayland-scanner","client-header",protocols/xml,run/hdr], check=True)
+        sp.run(["wayland-scanner","private-code",protocols/xml,run/(stem+".c")], check=True)
+    sp.run(["cc","-std=c11",qa/"pointer/probe.c",run/"xdg.c",run/"rel.c","-I",run,
+            "-lwayland-client","-lxkbcommon","-o",run/"client"],check=True)
+    children = []
+    def start(name, argv, e):
+        with (run/name).open("wb") as out:
+            p = sp.Popen(argv,stdin=sp.PIPE,stdout=out,stderr=out,env=e)
+        children.append(p)
+        return p
+    def log(name):
+        return (run/name).read_text(errors="replace") if (run/name).exists() else ""
+    def wait(fn):
+        end=time.monotonic()+3
+        while time.monotonic()<end:
+            if fn(): return
+            assert p.poll() is None, log("server")
+            time.sleep(.015)
+        raise AssertionError("event not observed")
+    def commands(*lines):
+        for line in lines: p.stdin.write((line+"\n").encode())
+        p.stdin.flush()
+    def key(code, value, device=0):
+        commands(f"key {device} {code} {value}")
+    def tap(code):
+        key(code,1); key(code,0)
+    def event(row, offset=0):
+        wait(lambda: row+"\n" in log("a")[offset:])
+    try:
+        blocked = start("no-keyboard",[fixture,"--native"],dict(env,RIFT_FIXTURE_NO_KEYBOARD="1"))
+        assert blocked.wait(timeout=3)==1 and "no usable keyboard" in log("no-keyboard")
+        assert not (run/f"rift-{blocked.pid}").exists()
+        print("PASS seat without a keyboard fails cleanly and releases its socket")
+        p = start("server",[fixture,"--native"],env)
+        socket=run/f"rift-{p.pid}"
+        wait(lambda: socket.is_socket() and "WAYLAND_DISPLAY="+socket.name in log("server"))
+        app=start("a",[run/"client","probe","990000"],dict(env,WAYLAND_DISPLAY=str(socket)))
+        event("KENTER root"); event("CAP 3")
+        tap(30); event("SYM 30 a")
+        key(56,1); key(42,1); key(42,0); key(56,0)
+        tap(30); event("SYM 30 Cyrillic_ef")
+        print("PASS native XKB layout and normal Wayland key delivery")
+        # A compositor shortcut consumes both halves of the chord.
+        off=len(log("a")); key(125,1); tap(3); key(125,0); event("KLEAVE",off)
+        key(125,1); tap(2); key(125,0); event("KENTER root",off)
+        assert not any(line.startswith(("KEY 125 ", "KEY 2 ", "KEY 3 ")) for line in log("a")[off:].splitlines())
+        print("PASS native shortcut changes workspace without leaking its chord")
+        commands("warp .6 .6","move 8 7","button 0 272 1","scroll","button 0 272 0")
+        for marker in ["REL 8.0 7.0 8.0 7.0","BTN 272 1","AXIS 0 15.0","BTN 272 0"]:
+            event(marker)
+        print("PASS pointer absolute/relative motion, click, wheel and release")
+        off=len(log("a"))
+        commands("add 1 1","add 0 1","key 0 45 1","key 1 45 1","key 1 45 0","key 0 45 0",
+                 "button 0 272 1","button 1 272 1","del 0 1","button 0 272 0")
+        event("BTN 272 0",off)
+        for marker in ["KEY 45 1","KEY 45 0","BTN 272 1","BTN 272 0"]:
+            assert log("a")[off:].splitlines().count(marker)==1, marker
+        print("PASS shared key and button lifetime across two devices")
+        off=len(log("a"))
+        commands("del 1 1","del 1 0"); event("CAP 1",off); event("KLEAVE",off)
+        commands("add 1 0"); event("CAP 3",off); event("KENTER root",off)
+        tap(16); event("KEY 16 1",off)
+        print("PASS last keyboard removal and hotplug restore focus/capability")
+        off=len(log("a")); commands("active 0"); event("KLEAVE",off)
+        commands("key 0 17 1","key 0 17 0","button 0 272 1","button 0 272 0","move 9 9","active 1")
+        event("KENTER root",off)
+        assert "KEY 17 " not in log("a")[off:] and "BTN 272 " not in log("a")[off:] and "REL 9.0" not in log("a")[off:]
+        print("PASS inactive seat suppresses input and refocuses on resume")
+        off=len(log("a")); key(29,1); key(56,1); tap(60)
+        wait(lambda:"switch 2" in log("server"))
+        # Exercise only the fixture's VT callback, never a kernel operation.
+        assert "KEY 60 " not in log("a")[off:]
+        key(1,1); assert p.wait(timeout=3)==0 and not socket.exists()
+        print("PASS VT dispatch and compositor exit restore private socket state")
+    except Exception:
+        print("server:",log("server"),"client:",log("a"),file=sys.stderr)
+        raise
+    finally:
+        for proc in reversed(children):
+            if proc.poll() is None:
+                proc.terminate()
+                try: proc.wait(timeout=2)
+                except sp.TimeoutExpired: proc.kill(); proc.wait()

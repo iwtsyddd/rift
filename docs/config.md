@@ -9,9 +9,8 @@ locale = ru
 ```
 
 - **Renderer:** `pixman` (default software renderer) or `vulkan` (requires a
-  compatible Wayland parent and GPU). A nonempty `RIFT_RENDERER` overrides the
-  file for that launch. Rift is still nested-only; there is no native backend
-  to select.
+  compatible GPU and buffer formats). A nonempty `RIFT_RENDERER` overrides
+  the file for that launch. A renderer does not select a seat backend.
 - **Locale:** `en` (default), `ru`, or a custom language tag. This affects the
   launcher placeholder, prompts, footer and launch/copy errors, plus Quick
   settings headings and navigation/empty-state labels. App names, card labels
@@ -19,7 +18,8 @@ locale = ru
   by this setting. Labels explicitly set in `widgets.lua` are kept as written.
 - **Keyboard layout:** independent of UI locale. Rift follows the parent
   Wayland compositor's XKB map and active group. Configure EN/RU layouts and
-  the switch shortcut on the parent. See [keyboard and focus](seat.md).
+  the switch shortcut on the parent in nested mode. In [native mode](native.md)
+  set `xkb_layout` and `xkb_options` here instead.
 
 Existing `keys.conf`, `style.lua` and `widgets.lua` stay separate and unchanged.
 An invalid runtime config is reported in the log and leaves Rift on its

@@ -2,6 +2,8 @@
 
 // Private state shared by Rift's nested compositor implementation units.
 #include "pointer.hpp"
+#include "native_keyboard.hpp"
+#include "native_backend.h"
 #include "hook.hpp"
 #include "layout.hpp"
 #include "theme.hpp"
@@ -142,6 +144,13 @@ struct Session {
     std::optional<xkb_layout_index_t> host_group; // received, not a local default
     std::set<uint32_t> inherited_keys;
     rift::Pointer pointer;
+    rift::NativeKeyboard native_keys;
+    Hook device_added, seat_activation, input_gone;
+    void on_native_device(void*);
+    void on_native_activation(void*);
+    void on_input_gone(void*);
+    void use_native_keyboard(wlr_keyboard*);
+    void sync_native_focus();
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
     std::list<Popup> popups;
     std::list<Decoration> decorations;
@@ -281,7 +290,7 @@ struct Session {
     void on_resize(void* p);
     void on_output_gone(void*);
     void on_backend_gone(void*);
-    bool run(std::string_view socket);
+    bool run(bool native, std::string_view socket);
     ~Session();
 
 };

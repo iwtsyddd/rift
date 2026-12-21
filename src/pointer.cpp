@@ -1,16 +1,21 @@
 #include "pointer.hpp"
 #include "output.h"
+#include "native_backend.h"
 #include "hook.hpp"
 #include "relative-pointer-client.h"
 extern "C" {
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_compositor.h>
 }
 #include <wayland-client.h>
 #include <algorithm>
 #include <array>
+#include <list>
+#include <set>
+#include <cmath>
 #include <chrono>
 #include <cstring>
 
@@ -187,6 +192,97 @@ struct Pointer::State {
         }
     }
 
+    // Native inputs enter the same hit-testing, implicit grab, shell drag and
+    // client serial path as the nested adapter. Nothing reads an evdev fd here.
+    struct Device {
+        State& s;
+        explicit Device(State& s) : s(s) {}
+        Hook motion, absolute, press, axis, frame, gone;
+        std::set<uint32_t> buttons;
+        bool active() const { return s.inside && rift_native_active(s.g); }
+        void move(void* data) {
+            if (!active()) return;
+            auto& e = *static_cast<wlr_pointer_motion_event*>(data);
+            if (!std::isfinite(e.delta_x) || !std::isfinite(e.delta_y)) return;
+            if (s.relative_manager && !s.drag_button && s.seat->pointer_state.focused_surface)
+                wlr_relative_pointer_manager_v1_send_relative_motion(s.relative_manager, s.seat,
+                    uint64_t(e.time_msec) * 1000, e.delta_x,e.delta_y,e.unaccel_dx,e.unaccel_dy);
+            s.native_move(s.x + e.delta_x, s.y + e.delta_y, e.time_msec);
+        }
+        void warp(void* data) {
+            if (!active()) return;
+            auto& e = *static_cast<wlr_pointer_motion_absolute_event*>(data);
+            int w, h; rift_output_size(s.g, &w, &h);
+            // An absolute device can leave an axis unchanged (NaN).
+            s.native_move(std::isfinite(e.x) ? e.x * w : s.x,
+                          std::isfinite(e.y) ? e.y * h : s.y, e.time_msec);
+        }
+        bool another_holds(uint32_t b) const {
+            return std::any_of(s.devices.begin(),s.devices.end(),[&](const Device& d){
+                return &d != this && d.buttons.contains(b); });
+        }
+        void button(void* data) {
+            if (!active()) return;
+            auto& e = *static_cast<wlr_pointer_button_event*>(data);
+            if (e.state == WL_POINTER_BUTTON_STATE_PRESSED) {
+                if (!buttons.insert(e.button).second) return;
+            } else if (!buttons.erase(e.button)) return;
+            if (!another_holds(e.button)) s.button(e.time_msec, e.button, e.state);
+        }
+        void scroll(void* data) {
+            if (!active() || s.drag_button) return;
+            auto& e = *static_cast<wlr_pointer_axis_event*>(data);
+            wlr_seat_pointer_notify_axis(s.seat,e.time_msec,e.orientation,e.delta,e.delta_discrete,
+                                         e.source,e.relative_direction);
+        }
+        void finish_frame(void*) { if (active()) s.frame(); }
+        void remove(void*) {
+            if (active()) {
+                for (uint32_t b : buttons) if (!another_holds(b)) s.button(now_ms(),b,WL_POINTER_BUTTON_STATE_RELEASED);
+                if (!buttons.empty()) s.frame();
+            }
+            auto& owner = s;
+            owner.devices.remove_if([this](auto& d){ return &d == this; });
+            owner.update_native_presence(rift_native_active(owner.g));
+        }
+    };
+    std::list<Device> devices;
+    bool positioned{};
+    void native_move(double lx,double ly,uint32_t time) {
+        int w,h; rift_output_size(g,&w,&h);
+        if (w <= 0 || h <= 0) return;
+        move(std::clamp(lx,0.0,std::nextafter(double(w),0.0)),
+             std::clamp(ly,0.0,std::nextafter(double(h),0.0)),time,false);
+    }
+    void update_native_presence(bool active_seat) {
+        if (!g->native) return;
+        const bool available = !devices.empty() && active_seat && g->output;
+        if (!available) {
+            for (auto& d : devices) d.buttons.clear();
+            leave();
+            rift_cursor_surface(image, nullptr, 0, 0);
+        } else if (!inside) {
+            int w,h; rift_output_size(g,&w,&h);
+            inside = true;
+            if (!positioned) { x=w/2.; y=h/2.; positioned=true; }
+            rift_cursor_shape(image, "default");
+            native_move(x, y, now_ms());
+        }
+        const uint32_t caps = available ? seat->capabilities | WL_SEAT_CAPABILITY_POINTER :
+                                         seat->capabilities & ~WL_SEAT_CAPABILITY_POINTER;
+        if (caps != seat->capabilities) wlr_seat_set_capabilities(seat,caps);
+    }
+    void attach(wlr_pointer* ptr) {
+        auto& d = devices.emplace_back(*this);
+        d.motion.connect<&Device::move>(&ptr->events.motion, &d);
+        d.absolute.connect<&Device::warp>(&ptr->events.motion_absolute, &d);
+        d.press.connect<&Device::button>(&ptr->events.button, &d);
+        d.axis.connect<&Device::scroll>(&ptr->events.axis, &d);
+        d.frame.connect<&Device::finish_frame>(&ptr->events.frame, &d);
+        d.gone.connect<&Device::remove>(&ptr->base.events.destroy, &d);
+        update_native_presence(rift_native_active(g));
+    }
+
     // One single-output, single-seat child. Use the wrapper's existing backend
     // connection and event queue: device motion alone has no parent leave event.
     // This observer makes no parent cursor, lock or confinement requests.
@@ -313,6 +409,7 @@ struct Pointer::State {
         }
     };
     ~State() {
+        if (g && g->native && image) { devices.clear(); update_native_presence(false); }
         remove_seat();
         if (host_relative_manager) zwp_relative_pointer_manager_v1_destroy(host_relative_manager);
         if (registry) wl_registry_destroy(registry);
@@ -344,6 +441,11 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
     p.set_cursor.connect<&State::cursor_request>(&seat->events.request_set_cursor, &p);
     p.set_shape.connect<&State::shape_request>(&shapes->events.request_set_shape, &p);
     p.focus_changed.connect<&State::focus_change>(&seat->pointer_state.events.focus_change, &p);
+    if (output->native) {
+        p.relative_manager = wlr_relative_pointer_manager_v1_create(d);
+        p.update_native_presence(false);
+        return p.relative_manager != nullptr;
+    }
     auto* surface_proxy = reinterpret_cast<wl_proxy*>(p.wrapper);
     auto* remote = wl_proxy_get_display(surface_proxy);
     auto* queue = wl_proxy_get_queue(surface_proxy);
@@ -358,6 +460,8 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
     // Dispatch this one backend queue; never pump another client connection.
     return wl_display_roundtrip_queue(remote, queue) >= 0;
 }
+void Pointer::add_native(wlr_pointer* ptr) { if (state) state->attach(ptr); }
+void Pointer::native_active(bool active) { if (state) state->update_native_presence(active); }
 void Pointer::refresh() { if (state) state->route(now_ms(), false); }
 void Pointer::stop() { state.reset(); }
 }

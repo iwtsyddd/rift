@@ -1,0 +1,98 @@
+/* Test binary only: in-memory keyboards/pointers and a headless output. This
+ * translation unit replaces native_backend.c; it cannot acquire a real seat. */
+#include "native_backend.h"
+#include "output.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/interfaces/wlr_pointer.h>
+
+static struct wl_signal activation;
+static bool active = true;
+static struct wlr_keyboard keys[2];
+static struct wlr_pointer mice[2];
+static bool keyboard[2], mouse[2];
+static const struct wlr_keyboard_impl key_impl = {.name="rift-test"};
+static const struct wlr_pointer_impl mouse_impl = {.name="rift-test"};
+static struct wl_event_loop *loop;
+static struct wl_event_source *commands;
+static void attach(struct rift_output *g, bool is_key, unsigned i) {
+    if (is_key && !keyboard[i]) {
+        wlr_keyboard_init(&keys[i], &key_impl, "fixture"); keyboard[i] = true;
+        wl_signal_emit_mutable(g->input_added, &keys[i].base);
+    } else if (!is_key && !mouse[i]) {
+        wlr_pointer_init(&mice[i], &mouse_impl, "fixture"); mouse[i] = true;
+        wl_signal_emit_mutable(g->input_added, &mice[i].base);
+    }
+}
+static void detach(bool is_key, unsigned i) {
+    if (is_key && keyboard[i]) { wlr_keyboard_finish(&keys[i]); keyboard[i]=false; }
+    if (!is_key && mouse[i]) { wlr_pointer_finish(&mice[i]); mouse[i]=false; }
+}
+static int command(int fd, uint32_t mask, void *data) {
+    (void)fd; (void)mask;
+    struct rift_output *g = data;
+    char line[128];
+    if (!fgets(line,sizeof(line),stdin)) { wl_event_source_remove(commands); commands=NULL; return 0; }
+    unsigned i=0,k=0,v=0;
+    double x=0, y=0;
+    if (sscanf(line,"key %u %u %u",&i,&k,&v)==3 && i<2 && keyboard[i]) {
+        struct wlr_keyboard_key_event e={.time_msec=101,.keycode=k,.state=v,.update_state=true};
+        wlr_keyboard_notify_key(&keys[i],&e);
+    } else if (sscanf(line,"button %u %u %u",&i,&k,&v)==3 && i<2 && mouse[i]) {
+        struct wlr_pointer_button_event e={.time_msec=102,.pointer=&mice[i],.button=k,.state=v};
+        wlr_pointer_notify_button(&mice[i], &e);
+        wl_signal_emit_mutable(&mice[i].events.frame, &mice[i]);
+    } else if (sscanf(line,"move %lf %lf",&x,&y)==2 && mouse[0]) {
+        struct wlr_pointer_motion_event e={.time_msec=103,.pointer=mice,.delta_x=x,.delta_y=y,.unaccel_dx=x,.unaccel_dy=y};
+        wl_signal_emit_mutable(&mice[0].events.motion, &e);
+        wl_signal_emit_mutable(&mice[0].events.frame, mice);
+    } else if (sscanf(line,"warp %lf %lf",&x,&y)==2 && mouse[0]) {
+        struct wlr_pointer_motion_absolute_event e={.time_msec=104,.pointer=mice,.x=x,.y=y};
+        wl_signal_emit_mutable(&mice[0].events.motion_absolute, &e);
+        wl_signal_emit_mutable(&mice[0].events.frame, mice);
+    } else if (!strncmp(line,"scroll",6) && mouse[0]) {
+        struct wlr_pointer_axis_event e={.time_msec=105,.pointer=mice,.delta=15,.delta_discrete=120};
+        wl_signal_emit_mutable(&mice[0].events.axis,&e); wl_signal_emit_mutable(&mice[0].events.frame,mice);
+    } else if (sscanf(line,"active %u",&v)==1) {
+        active=v; wl_signal_emit_mutable(&activation,NULL);
+    } else if (sscanf(line,"add %u %u",&k,&i)==2 && i<2) attach(g,k,i);
+    else if (sscanf(line,"del %u %u",&k,&i)==2 && i<2) detach(k,i);
+    printf("ack %s",line); fflush(stdout);
+    return 0;
+}
+bool rift_native_preflight(void) { return true; }
+bool rift_native_backends(struct rift_output *g, struct wl_event_loop *l) {
+    loop=l;
+    g->backend = wlr_headless_backend_create(loop);
+    if (!g->backend || !wlr_headless_add_output(g->backend,800,600)) return false;
+    g->input = wlr_headless_backend_create(loop);
+    if (!g->input) return false;
+    g->input_added=&g->input->events.new_input; g->input_destroy=&g->input->events.destroy;
+    wl_signal_init(&activation); g->activation=&activation;
+    return true;
+}
+bool rift_native_set_mode(struct wlr_output *out, struct wlr_output_state *state) {
+    if (!wlr_output_is_headless(out)) return false;
+    wlr_output_state_set_custom_mode(state,800,600,60000);
+    return true;
+}
+bool rift_native_start_input(struct rift_output *g) {
+    setvbuf(stdin,NULL,_IONBF,0);
+    if (!getenv("RIFT_FIXTURE_NO_KEYBOARD")) attach(g,true,0);
+    attach(g,false,0);
+    commands=wl_event_loop_add_fd(loop,STDIN_FILENO,WL_EVENT_READABLE,command,g);
+    return commands != NULL;
+}
+bool rift_native_active(const struct rift_output *g) { return !g->native || active; }
+bool rift_native_switch_vt(const struct rift_output *g, unsigned vt) {
+    (void)g; printf("switch %u\n",vt); fflush(stdout); return true;
+}
+void rift_native_finish(struct rift_output *g) {
+    for (unsigned i=0;i<2;++i) { detach(true,i); detach(false,i); }
+    if (commands) wl_event_source_remove(commands);
+    if (g->input) wlr_backend_destroy(g->input);
+}

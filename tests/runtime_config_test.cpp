@@ -69,6 +69,12 @@ int main() {
         config = read();
         assert(!warning.empty() && config.renderer == Renderer::Pixman && config.ui.tag == "en");
     }
+    write(config_path, "xkb_layout=us,ru\nxkb_options=grp:alt_shift_toggle\n");
+    config = read();
+    assert(warning.empty() && config.xkb_layout == "us,ru" && config.xkb_options == "grp:alt_shift_toggle");
+    write(config_path, "xkb_layout=../../bad\n");
+    config = read();
+    assert(!warning.empty() && config.xkb_layout.empty());
     fs::remove_all(home);
     std::cout << "runtime config, locale safety and fallback PASS\n";
 }

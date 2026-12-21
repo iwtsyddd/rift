@@ -1,4 +1,5 @@
 #include "output.h"
+#include "native_backend.h"
 #include "ghost.h"
 #include <wlr/types/wlr_buffer.h>
 #include "effect.h"
@@ -33,10 +34,10 @@ static bool init_renderer(struct rift_output *g, struct wl_display *d, const cha
         if (!g->renderer || !wlr_renderer_init_wl_shm(g->renderer, d)) return false;
     } else if (strcmp(name, "vulkan") == 0) {
 #if WLR_HAS_VULKAN_RENDERER
-        // Use the parent compositor's GPU so it can import the rendered buffers.
+        // Use the output backend's DRM device for buffer sharing.
         const int fd = wlr_backend_get_drm_fd(g->backend);
         if (fd < 0) {
-            fputs("rift: Vulkan requires a Wayland parent with an accessible DRM render node and DMA-BUF support\n", stderr);
+            fputs("rift: Vulkan requires an accessible DRM device and DMA-BUF support\n", stderr);
             return false;
         }
         g->renderer = wlr_vk_renderer_create_with_drm_fd(fd);
@@ -54,13 +55,17 @@ static bool init_renderer(struct rift_output *g, struct wl_display *d, const cha
     }
     g->allocator = wlr_allocator_autocreate(g->backend, g->renderer);
     if (!g->allocator && name && strcmp(name, "vulkan") == 0)
-        fputs("rift: could not create a Vulkan DMA-BUF allocator for the Wayland parent\n", stderr);
+        fputs("rift: could not create a Vulkan DMA-BUF allocator for this output\n", stderr);
     return g->allocator != NULL;
 }
 
-bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *renderer) {
-    // Explicit Wayland parent. There is deliberately no auto/DRM backend.
-    g->backend = wlr_wl_backend_create(wl_display_get_event_loop(d), NULL);
+bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *renderer, bool native) {
+    g->native = native;
+    if (native) {
+        if (!rift_native_backends(g, wl_display_get_event_loop(d))) return false;
+    } else {
+        g->backend = wlr_wl_backend_create(wl_display_get_event_loop(d), NULL);
+    }
     if (!g->backend) return false;
     g->backend_destroy = &g->backend->events.destroy;
     if (!init_renderer(g, d, renderer)) return false;
@@ -80,19 +85,41 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *r
     return g->scene != NULL;
 }
 
-bool rift_output_start(struct rift_output *g, struct wl_display *d) {
-    if (!wlr_backend_start(g->backend)) return false;
-    g->output = wlr_wl_output_create(g->backend);
-    if (!g->output || !wlr_output_init_render(g->output, g->allocator, g->renderer)) return false;
-    wlr_wl_output_set_title(g->output, "Rift");
-    wlr_wl_output_set_app_id(g->output, "org.rift.Nested");
+// The DRM backend reports existing connectors during start. Use the first
+// connector whose preferred mode commits; leave other displays untouched.
+struct initial_output { struct wl_listener added; struct rift_output *g; };
+static bool enable_output(struct rift_output *g, struct wlr_output *out) {
+    if (!out || !wlr_output_init_render(out, g->allocator, g->renderer)) return false;
+    if (!g->native) {
+        wlr_wl_output_set_title(out, "Rift");
+        wlr_wl_output_set_app_id(out, "org.rift.Nested");
+    }
     struct wlr_output_state state;
     wlr_output_state_init(&state);
     wlr_output_state_set_enabled(&state, true);
     wlr_output_state_set_scale(&state, 1.0f);
-    bool ok = wlr_output_commit_state(g->output, &state);
+    bool ok = (!g->native || rift_native_set_mode(out, &state)) && wlr_output_commit_state(out, &state);
     wlr_output_state_finish(&state);
-    if (!ok) return false;
+    if (ok) g->output = out;
+    return ok;
+}
+static void initial_connector(struct wl_listener *listener, void *data) {
+    struct initial_output *pick = wl_container_of(listener, pick, added);
+    if (!pick->g->output) enable_output(pick->g, data);
+}
+bool rift_output_start(struct rift_output *g, struct wl_display *d) {
+    if (g->native) {
+        struct initial_output pick = {.added.notify = initial_connector, .g = g};
+        wl_signal_add(&g->backend->events.new_output, &pick.added);
+        bool started = wlr_backend_start(g->backend);
+        wl_list_remove(&pick.added.link);
+        if (!started || !g->output) {
+            fputs("rift: no connected DRM output with a usable mode on this GPU\n", stderr);
+            return false;
+        }
+    } else if (!wlr_backend_start(g->backend) || !enable_output(g, wlr_wl_output_create(g->backend))) {
+        return false;
+    }
     g->layout = wlr_output_layout_create(d);
     if (!g->layout || !wlr_output_layout_add(g->layout, g->output, 0, 0)) return false;
     g->viewport = wlr_scene_output_create(g->scene, g->output);
@@ -231,6 +258,11 @@ void rift_window_opacity(struct rift_window_scene *win, float opacity) {
         damage_window(win);
 }
 void rift_schedule_frame(struct rift_output *g) { wlr_output_schedule_frame(g->output); }
+void rift_damage_all(struct rift_output *g) {
+    if (!g->viewport || !g->output) return;
+    wlr_damage_ring_add_whole(&g->viewport->damage_ring);
+    rift_schedule_frame(g);
+}
 static void update_shape(struct rift_window_scene *win, int x, int y, int w, int h) {
     if (x == win->x && y == win->y && w == win->width && h == win->height) return;
     invalidate(win);
@@ -305,7 +337,7 @@ void rift_cursor_destroy(struct rift_cursor_image *i) {
     free(i);
 }
 struct wl_surface *rift_parent_surface(struct rift_output *g) {
-    return wlr_wl_output_get_surface(g->output);
+    return g->native ? NULL : wlr_wl_output_get_surface(g->output);
 }
 static void scene_coords(const struct rift_window_scene *win, double *x, double *y) {
     *x = (*x - win->x) / win->content_scale + win->root->node.x;
@@ -609,7 +641,7 @@ static void paint_wallpaper(struct rift_output *g, struct wlr_render_pass *pass,
     });
 }
 static bool paint_output(struct rift_output *g) {
-    // This backend owns one untransformed scale-1 Wayland output. Keep the
+    // The compositor owns one untransformed scale-1 output. Keep the
     // scene's cropped surface geometry, stacking, damage ring and callbacks.
     struct wlr_damage_ring *ring = &g->viewport->damage_ring;
     // wlroots tracks damage in the underlying, untransformed scene. A
@@ -700,4 +732,5 @@ void rift_output_finish(struct rift_output *g) {
     if (g->backend) wlr_backend_destroy(g->backend);
     if (g->allocator) wlr_allocator_destroy(g->allocator);
     if (g->renderer) wlr_renderer_destroy(g->renderer);
+    rift_native_finish(g);
 }
