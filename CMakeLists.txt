@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.20)
 project(rift LANGUAGES C CXX)
 
+# Display version; keep the leading zero rather than treating it as SemVer.
+set(RIFT_VERSION "0.09.6")
+
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-server)
@@ -27,7 +30,7 @@ target_link_libraries(rift PRIVATE Threads::Threads)
 target_include_directories(rift PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_compile_features(rift PRIVATE c_std_11 cxx_std_20)
 set_target_properties(rift PROPERTIES CXX_EXTENSIONS OFF)
-target_compile_definitions(rift PRIVATE WLR_USE_UNSTABLE)
+target_compile_definitions(rift PRIVATE WLR_USE_UNSTABLE RIFT_VERSION="${RIFT_VERSION}")
 target_compile_options(rift PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(rift PRIVATE PkgConfig::GIO PkgConfig::LUA PkgConfig::PANGO PkgConfig::WAYLAND PkgConfig::WLROOTS PkgConfig::XKB PkgConfig::WLCLIENT PkgConfig::PIXMAN)
 
@@ -45,6 +48,8 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_test(NAME version COMMAND "${CMAKE_COMMAND}" -DRIFT=$<TARGET_FILE:rift>
+        -DVERSION=${RIFT_VERSION} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/version.cmake")
     add_executable(rift-quick-test tests/quick_test.cpp src/quick.cpp src/quick_command.cpp src/quick_view.cpp src/widget_config.cpp)
     target_include_directories(rift-quick-test PRIVATE src)
     target_compile_features(rift-quick-test PRIVATE cxx_std_20)

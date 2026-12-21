@@ -46,7 +46,7 @@ After 12 additional create/close cycles and reopening two windows, it was
 11.66/24.67 MiB. This is a short default-style check of the Rift process
 alone, excluding the parent, apps and VRAM.
 
-## 09.6 · Nested workspaces and launcher navigation
+## 0.09.6 · Nested workspace and shell controls
 
 - Nine numbered workspaces on the nested output. Each keeps its focus and
   fullscreen/maximize state; sending the focused window stays on the source
@@ -59,13 +59,31 @@ alone, excluding the parent, apps and VRAM.
   91 workspace cycles, 10 Vim editing sessions and 6 terminal reopens.
   Rift used 23.36 MiB PSS at the last steady sample and 14.39 MiB after the
   clients closed. These figures exclude the parent compositor, apps and VRAM.
-  This run does not cover DRM, physical input or Vulkan on 09.6.
+  This run does not cover DRM, physical input or Vulkan.
 
 - In four fresh Pixman runs per version with two kitty clients, median
-  Rift PSS was 18.18 MiB in both 09.5 and 09.6. This is a separate short
-  comparison using the same output and workload on each version.
+  Rift PSS was 18.18 MiB in both 09.5 and the earlier 09.6 development
+  snapshot. This is a separate short comparison using the same output and
+  workload on both snapshots; it predates the quick settings and floating changes.
+- [Eidos quick settings](quick-settings.md) opens from the status indicators
+  or Mod+S. It controls host audio and playback and shows read-only network
+  and Bluetooth state; brightness, battery and Mako do-not-disturb depend
+  on available host services or hardware. Restricted Lua tables can choose
+  card order, widths, layout, icons, labels and native controls. They cannot
+  run actions or add providers. The private smoke uses virtual audio sinks
+  and a synthetic MPRIS player, not physical devices or live desktop services.
+- [Floating windows](floating.md) can be toggled with Mod+V, moved with
+  Mod+left-drag and resized with Mod+right-drag. A window keeps its floating
+  rectangle across workspace and mode changes. Opt-in `float = app.id`
+  rules match the exact, case-sensitive Wayland app ID at map time; initial
+  maximize and fullscreen requests still take precedence. The nested
+  integration fixture covers geometry, tiling neighbors, focus, remapping
+  and a popup, not arbitrary app or desktop compatibility.
 
-## Remaining milestones after 09.6
+The version shown by `rift --version` is exactly `0.09.6`. Rift uses that
+as a project version label, not a Semantic Versioning identifier.
+
+## Remaining milestones
 
 1. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
    backend. Test actual presentation, physical input, VT switching, suspend
@@ -74,5 +92,7 @@ alone, excluding the parent, apps and VRAM.
    input isolation and that a crashed lock client leaves the session locked.
    Test AMD and NVIDIA separately before treating Rift as a daily desktop.
 
+Eidos Lua configuration is not a stable extension API. Custom quick-settings
+providers and broader host-service and client compatibility are not complete.
 Pointer lock/confine is still deferred. Rust is deferred; the preserved sketch under
 `experiments/rust-layout/` is not used by the C++ build.
