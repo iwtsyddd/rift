@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <protocol name="rift_stats">
-  <interface name="rift_stats_v1" version="1">
+  <interface name="rift_stats_v1" version="2">
     <description summary="one read-only snapshot of this compositor">
       Binding emits one sample. PSS is expressed in KiB; -1 means unavailable.
       No client metrics, process enumeration or control requests are exposed.
@@ -9,6 +9,16 @@
     <event name="sample">
       <arg name="pss_kib" type="int"/>
       <arg name="renderer" type="string"/>
+    </event>
+    <event name="vram" since="2">
+      <description summary="DRM-reported resident VRAM in KiB">
+        This event precedes sample on version 2. Available is either
+        0 (unavailable, not zero) or 1. Shared GEM buffers may be counted
+        by several DRM clients. This is not a GPU-wide counter.
+      </description>
+      <arg name="available" type="uint"/>
+      <arg name="hi" type="uint"/>
+      <arg name="lo" type="uint"/>
     </event>
   </interface>
 </protocol>

@@ -38,7 +38,7 @@ add_custom_command(OUTPUT rift-stats-client.h rift-stats-server.h rift-stats.c
     COMMAND "${SCANNER}" client-header "${STATS_XML}" rift-stats-client.h
     COMMAND "${SCANNER}" server-header "${STATS_XML}" rift-stats-server.h
     COMMAND "${SCANNER}" private-code "${STATS_XML}" rift-stats.c DEPENDS "${STATS_XML}" VERBATIM)
-target_sources(rift-session PRIVATE src/stats_client.c src/stats_server.c rift-stats.c rift-stats-client.h rift-stats-server.h)
+target_sources(rift-session PRIVATE src/stats_client.c src/stats_server.c src/drm_usage.c rift-stats.c rift-stats-client.h rift-stats-server.h)
 set(WIDGET_SOURCES src/quick.cpp src/quick_command.cpp src/widget_config.cpp src/widget_linux.cpp src/widget_service.cpp)
 if(RIFT_ENABLE_PYTHON_WIDGETS)
     list(APPEND WIDGET_SOURCES src/widget_python.cpp)
@@ -197,6 +197,10 @@ if(RSVG_FOUND AND XML2_FOUND)
 endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(rift-drm-usage-test tests/drm_usage_test.c src/drm_usage.c)
+    target_include_directories(rift-drm-usage-test PRIVATE src)
+    target_compile_options(rift-drm-usage-test PRIVATE -UNDEBUG)
+    add_test(NAME drm-client-usage COMMAND rift-drm-usage-test)
     add_executable(rift-native-fixture src/main.cpp tests/native/backend.c)
     target_link_options(rift-native-fixture PRIVATE "LINKER:--wrap=wlr_output_commit_state")
     target_include_directories(rift-native-fixture PRIVATE src)

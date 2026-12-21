@@ -78,6 +78,10 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
             stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=display),capture_output=True,text=True,timeout=4)
             assert stat.returncode==0 and f"Rift PID {p.pid} | renderer {renderer} | PSS " in stat.stdout,stat
             assert int(stat.stdout.split("(")[1].split()[0])>0
+            if render_node:
+                assert "VRAM resident (DRM) unavailable" not in stat.stdout,stat
+            else:
+                assert "VRAM resident (DRM) unavailable" in stat.stdout,stat
         alias=run/"rift-1"; alias.symlink_to(socket)
         stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=alias.name),capture_output=True,text=True,timeout=4)
         assert stat.returncode!=0 and not stat.stdout

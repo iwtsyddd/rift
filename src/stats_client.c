@@ -7,12 +7,24 @@
 #include <poll.h>
 #include <time.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
-struct query { struct rift_stats_v1 *stats; bool done; int pss; const char *renderer; };
+struct query {
+    struct rift_stats_v1 *stats;
+    bool done, has_vram;
+    int pss; const char *renderer;
+    uint64_t vram_kib;
+};
+static void vram(void *data,struct rift_stats_v1 *o,uint32_t available,uint32_t hi,uint32_t lo) {
+    (void)o;
+    struct query *q=data;
+    q->has_vram=available==1;
+    q->vram_kib=((uint64_t)hi<<32)|lo;
+}
 static void sample(void *data,struct rift_stats_v1 *o,int32_t pss,const char *renderer) {
     (void)o;
     struct query *q=data;
@@ -20,11 +32,11 @@ static void sample(void *data,struct rift_stats_v1 *o,int32_t pss,const char *re
     q->renderer=strcmp(renderer,"vulkan")==0?"vulkan":strcmp(renderer,"pixman")==0?"pixman":"unknown";
     q->done=true;
 }
-static const struct rift_stats_v1_listener listener={.sample=sample};
+static const struct rift_stats_v1_listener listener={.sample=sample,.vram=vram};
 static void added(void *data,struct wl_registry *r,uint32_t name,const char *iface,uint32_t version) {
     struct query *q=data;
     if (!q->stats && version>=1 && strcmp(iface,rift_stats_v1_interface.name)==0) {
-        q->stats=wl_registry_bind(r,name,&rift_stats_v1_interface,1);
+        q->stats=wl_registry_bind(r,name,&rift_stats_v1_interface,version>=2?2:1);
         if (q->stats) rift_stats_v1_add_listener(q->stats,&listener,q);
     }
 }
@@ -68,9 +80,12 @@ int rift_stats_query(void) {
     if (q.stats) rift_stats_v1_destroy(q.stats);
     wl_registry_destroy(r); wl_display_disconnect(d);
     if (!q.done) goto unavailable;
-    if (q.pss<0) { fputs("Rift PSS unavailable (/proc/self/smaps_rollup)\n",stderr); return 1; }
-    printf("Rift PID %ld | renderer %s | PSS %.2f MiB (%d KiB)\n",(long)peer.pid,q.renderer,q.pss/1024.,q.pss);
-    return 0;
+    printf("Rift PID %ld | renderer %s | ",(long)peer.pid,q.renderer);
+    if (q.pss<0) printf("PSS unavailable");
+    else printf("PSS %.2f MiB (%d KiB)",q.pss/1024.,q.pss);
+    if (q.has_vram) printf(" | VRAM resident (DRM) %.2f MiB (%"PRIu64" KiB)\n",q.vram_kib/1024.,q.vram_kib);
+    else puts(" | VRAM resident (DRM) unavailable");
+    return q.pss<0 && !q.has_vram;
 unavailable:
     fputs("rift: no responding Rift stats API on this WAYLAND_DISPLAY\n",stderr); return 1;
 }

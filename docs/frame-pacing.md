@@ -101,10 +101,17 @@ rift --stats
 ```
 
 This one-shot command queries the local compositor named by `WAYLAND_DISPLAY`.
-It prints its PID, renderer and current proportional set size (PSS, in MiB and
-KiB), not client memory, VRAM or system-wide usage. The compositor reads
-`/proc/self/smaps_rollup` on demand at most once per second; there is no
-background sampler or extra daemon. Old Rift versions and non-Rift displays
-report unavailable instead of picking an arbitrary process. For programs
-the read-only Wayland global `rift_stats_v1` sends one `sample(pss_kib,
-renderer)` event per bind; a negative PSS indicates unavailable.
+It prints its PID, renderer, current proportional set size (PSS) and
+DRM-reported **resident VRAM** for this process, in MiB and KiB. This VRAM
+accounting deduplicates cloned descriptors by DRM client ID and device.
+It uses `drm-resident-vram` or AMD's older alias `drm-memory-vram`, not
+DRM allocation totals or whole-card memory. Shared buffers may be counted
+by distinct DRM clients. A driver that doesn't export resident VRAM is
+reported as unavailable, not zero.
+
+Rift reads its own `/proc/self/smaps_rollup` and `/proc/self/fdinfo` on
+demand at most once per second; there is no background sampler or daemon.
+For programs, `rift_stats_v1` offers `sample(pss_kib, renderer)` per bind;
+a negative PSS indicates unavailable. Protocol version 2 sends
+`vram(available, hi, lo)` before `sample`, with the two unsigned words
+forming a KiB value when available. Version 1 remains valid.
