@@ -18,7 +18,7 @@ static struct wl_surface *root, *menu;
 static struct xdg_surface *xs, *ms;
 static struct xdg_popup *pop;
 static struct xdg_toplevel *top;
-static int w = 1, h = 1, lastw, lasth, paused, small;
+static int w = 1, h = 1, lastw, lasth, paused, small, configured;
 static uint32_t color;
 #include "relative-pointer-client.h"
 static struct wl_pointer *pointer;
@@ -153,6 +153,7 @@ static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
         draw(menu, 48, 32, 0xffff00ff);
         return;
     }
+    configured = 1;
     if (!paused) {
         lastw = small ? 80 : w;
         lasth = small ? 50 : h;
@@ -242,7 +243,7 @@ int main(int argc, char **argv) {
             }
             if (!strncmp(cmd, "resume", 6)) {
                 paused = 0;
-                draw(root, small ? 80 : w, small ? 50 : h, color);
+                if (configured) draw(root, small ? 80 : w, small ? 50 : h, color);
             }
             if (!strncmp(cmd, "sub", 3)) {
                 sub = wl_compositor_create_surface(com);
@@ -291,6 +292,7 @@ int main(int argc, char **argv) {
             if (!strncmp(cmd, "full", 4)) xdg_toplevel_set_fullscreen(top, NULL);
             if (!strncmp(cmd, "normal", 6)) xdg_toplevel_unset_fullscreen(top);
             if (!strncmp(cmd, "unmap", 5)) {
+                configured = 0;
                 wl_surface_attach(root, NULL, 0, 0);
                 wl_surface_commit(root);
                 puts("UNMAP");
