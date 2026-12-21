@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(rift LANGUAGES C CXX)
 
 # Display version; keep the leading zero rather than treating it as SemVer.
-set(RIFT_VERSION "0.09.9")
+set(RIFT_VERSION "0.09.10")
 
 option(RIFT_ENABLE_CALCULATOR "Build the Eidos launcher calculator" ON)
 option(RIFT_ENABLE_EMOJI "Build the Eidos launcher emoji picker" ON)

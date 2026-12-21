@@ -16,7 +16,7 @@ desktop, not release dates.
 ### 10 · Native Wayland session
 
 1. Add an opt-in DRM/KMS backend for one physical output and a libinput seat.
-   Keep the nested backend available and leave existing login defaults unchanged.
+   Keep the nested backend for testing and leave existing login defaults unchanged.
 2. On AMD hardware, verify that a real Wayland client presents on the monitor
    and receives physical keyboard and pointer input.
 3. Verify VT switch away and back, suspend/resume, and clean exit to the
@@ -55,6 +55,7 @@ and add the matching milestone and validation notes here in the same commit.
 | 0.09.7 | Isolated nested Pixman checks covered workspace strip clicks, focus and occupied state. Dark and light corner captures were checked at 100% and at 125% host scaling, not native fractional rendering. |
 | 0.09.8 | Balanced splits replace the fixed right-hand stack, stale client buffers are clipped instead of stretched, and the default close fades in 140 ms. Four real kitty clients, delayed redraws and close cleanup were verified in isolated Pixman and RADV Vulkan on RX 6800 XT. |
 | 0.09.9 | Eidos uses compact monochrome status icons. [Local PNG wallpapers](eidos.md#wallpaper) support centered cover and theme reload. Isolated 1080p tests on Pixman and RADV Vulkan verified resizing, transparency, fallback after an invalid reload and no extra redraws at idle. GLSL hot reload compiles asynchronously; the launcher calculator, emoji picker and Python widgets are optional at build time. |
+| 0.09.10 | Eidos shows only the current and occupied workspaces and labels the active network transport and host keyboard layout. Nested keyboard forwarding handles host layout changes and focus. [Runtime settings](config.md) select the renderer and UI language. Reapplying unchanged 4K wallpaper preserves pixel output with lower process PSS after repeated reloads on Pixman and RADV. Isolated Wayland checks and 16 build tests passed; the native session remains planned. |
 
 ### Historical memory measurements
 
