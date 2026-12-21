@@ -31,7 +31,7 @@ void radio_icon(cairo_t* c, std::string_view icon, int x, int y, int size, Signa
     cairo_restore(c);
 }
 }
-Panel render(int width, int height, const Style& style, std::size_t mapped, const std::vector<Widget>& widgets) {
+Panel render(int width, int height, const Style& style, std::size_t mapped, const std::vector<Widget>& widgets, std::size_t workspace) {
     if (width <= 0 || width > max_width || height < 1 || height > max_height)
         throw std::invalid_argument("invalid panel dimensions");
     draw::Canvas canvas(width,height);
@@ -39,7 +39,7 @@ Panel render(int width, int height, const Style& style, std::size_t mapped, cons
     draw::box(cr,{0,0,width,height},style.panel.radius,style.background);
     draw::path(cr,{0,0,width,height},style.panel.radius);
     cairo_clip(cr);
-    const auto text = std::string("Rift   ·   ") + std::to_string(mapped) + (mapped == 1 ? " window" : " windows");
+    const auto text = std::string("Rift   /   ") + std::to_string(workspace) + "   ·   " + std::to_string(mapped) + (mapped == 1 ? " window" : " windows");
     const auto pad = std::clamp(style.panel.padding,0,(width-1)/2);
     draw::Text label(cr,style.panel.font,style.panel.font_size);
     int end = width-pad;

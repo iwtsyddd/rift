@@ -39,4 +39,16 @@ int main() {
         b.lookup({XKB_KEY_F11}) || b.lookup({XKB_KEY_f})) return 1;
     if (!parse_bindings("",b,err) || !is(XKB_KEY_f,Action::fullscreen) || !b.focus_follows_mouse || b.alt ||
         !b.custom.empty() || !is(XKB_KEY_space,Action::launcher)) return 1;
+    for (std::size_t i=0; i<workspace_count; ++i) {
+        const auto key=static_cast<xkb_keysym_t>(XKB_KEY_1+i);
+        if (b.lookup({key}) != Bindings::Target(WorkspaceCommand{i,false}) ||
+            b.lookup({key,shift}) != Bindings::Target(WorkspaceCommand{i,true})) return 1;
+    }
+    if (!parse_bindings("exec Mod+Shift+1=legacy-tool\nnext=Mod+2\nworkspace_3=Mod+4\nsend_to_workspace_5=none",b,err) ||
+        b.lookup({XKB_KEY_1,shift}) != Bindings::Target(&b.custom[0].argv) || !is(XKB_KEY_2,Action::next) ||
+        b.lookup({XKB_KEY_3}) || b.lookup({XKB_KEY_4}) != Bindings::Target(WorkspaceCommand{2,false}) ||
+        b.lookup({XKB_KEY_5,shift})) return 1;
+    const auto old_workspaces=b.keys;
+    if (parse_bindings("workspace_1=Mod+Shift+9\nsend_to_workspace_9=Mod+Shift+9",b,err) ||
+        b.keys != old_workspaces || b.custom.size()!=1) return 1;
 }

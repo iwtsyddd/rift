@@ -75,13 +75,17 @@ Argv Bindings::terminal_argv() const {
     return terminal_command;
 }
 Bindings::Bindings() {
-    for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back({commands[i].key});
+    for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back({commands[i].key, i >= base_commands.size()+workspace_count ? shift : 0u});
     keys[static_cast<size_t>(Action::terminal)].push_back({XKB_KEY_t});
 }
 std::optional<Bindings::Target> Bindings::lookup(Chord chord) const {
     chord.key = xkb_keysym_to_lower(chord.key);
     for (size_t i = 0; i < keys.size(); ++i)
-        if (std::ranges::find(keys[i], chord) != keys[i].end()) return static_cast<Action>(i);
+        if (std::ranges::find(keys[i], chord) != keys[i].end()) {
+            if (i < base_commands.size()) return static_cast<Action>(i);
+            const auto offset=i-base_commands.size();
+            return WorkspaceCommand{offset%workspace_count,offset>=workspace_count};
+        }
     for (const auto& exec : custom) if (exec.chord == chord) return &exec.argv;
     return {};
 }
@@ -159,8 +163,14 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
     // The new Mod+t default must not invalidate an older user's explicit
     // assignment to that key. Explicit conflicting bindings always fail.
     if (!seen[terminal]) candidate.keys[terminal].pop_back();
-    for (const auto& keys : candidate.keys)
-        for (auto chord : keys) if (!unique(chord)) return false;
+    for (std::size_t i=0; i<candidate.keys.size(); ++i) {
+        if (i >= base_commands.size() && !seen[i]) continue;
+        for (auto chord : candidate.keys[i]) if (!unique(chord)) return false;
+    }
+    // Workspace defaults are new: an explicit user chord from a pre-workspace
+    // config wins without making the rest of the file invalid.
+    for (std::size_t i=base_commands.size(); i<candidate.keys.size(); ++i)
+        if (!seen[i] && !assigned.insert(candidate.keys[i].front()).second) candidate.keys[i].clear();
     if (!seen[terminal] && !assigned.contains({XKB_KEY_t})) candidate.keys[terminal].push_back({XKB_KEY_t});
     out = std::move(candidate);
     error.clear();

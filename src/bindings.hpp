@@ -1,4 +1,5 @@
 #pragma once
+#include "workspaces.hpp"
 #include <array>
 #include <compare>
 #include <variant>
@@ -10,9 +11,14 @@
 
 namespace rift {
 enum class Action { next, previous, terminal, close, reload, launcher, fullscreen, toggle_maximize, count };
+struct WorkspaceCommand {
+    std::size_t index;
+    bool send;
+    bool operator==(const WorkspaceCommand&) const = default;
+};
 struct Command { std::string_view name; xkb_keysym_t key; std::string_view help; };
 // Registry order follows Action; parsing, defaults, and discovery share this table.
-inline constexpr std::array commands{
+inline constexpr std::array base_commands{
     Command{"next", XKB_KEY_j, "Focus next window"},
     Command{"previous", XKB_KEY_k, "Focus previous window"},
     Command{"terminal", XKB_KEY_Return, "Open a native Wayland terminal"},
@@ -22,7 +28,21 @@ inline constexpr std::array commands{
     Command{"fullscreen", XKB_KEY_f, "Toggle fullscreen including the panel area"},
     Command{"toggle_maximize", XKB_KEY_m, "Toggle maximized work area with the panel visible"}
 };
-static_assert(commands.size() == static_cast<unsigned>(Action::count));
+static_assert(base_commands.size() == static_cast<unsigned>(Action::count));
+// Numeric commands use the same discovery/config registry as ordinary actions.
+inline constexpr auto commands = [] {
+    std::array<Command, base_commands.size()+2*workspace_count> all{};
+    for (std::size_t i=0; i<base_commands.size(); ++i) all[i]=base_commands[i];
+    constexpr std::array show{"workspace_1","workspace_2","workspace_3","workspace_4","workspace_5","workspace_6","workspace_7","workspace_8","workspace_9"};
+    constexpr std::array send{"send_to_workspace_1","send_to_workspace_2","send_to_workspace_3","send_to_workspace_4","send_to_workspace_5","send_to_workspace_6","send_to_workspace_7","send_to_workspace_8","send_to_workspace_9"};
+    static_assert(show.size()==workspace_count && send.size()==workspace_count);
+    for (std::size_t i=0; i<workspace_count; ++i) {
+        const auto digit=static_cast<xkb_keysym_t>(XKB_KEY_1+i);
+        all[base_commands.size()+i]={show[i],digit,"Switch to this workspace"};
+        all[base_commands.size()+workspace_count+i]={send[i],digit,"Send the focused window here without following"};
+    }
+    return all;
+}();
 // Chords always include the configured base modifier. Additional modifiers
 // match exactly; Caps Lock and Num Lock are ignored.
 enum ExtraMod : unsigned { shift = 1, ctrl = 2 };
@@ -40,7 +60,7 @@ struct Bindings {
     bool focus_follows_mouse = true;
     Argv terminal_command{"kitty"};
     std::vector<ExecBinding> custom;
-    using Target = std::variant<Action, const Argv*>;
+    using Target = std::variant<Action, WorkspaceCommand, const Argv*>;
     [[nodiscard]] Argv terminal_argv() const;
     [[nodiscard]] std::optional<Target> lookup(Chord) const;
 };

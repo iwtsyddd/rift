@@ -109,3 +109,23 @@ terminals record separate typed lines. Screenshots compare their tile bounds
 across focus changes. A third real kitty is launched with the WM shortcut and
 checks the child socket. This covers the nested keyboard/pointer path with
 virtual input on its private parent, not physical hardware, DRM or multi-seat.
+
+## Numbered workspaces
+
+The nested output has nine workspaces. **Mod+1** through **Mod+9** select one.
+**Mod+Shift+1** through **Mod+Shift+9** send only the focused window and stay on
+the source workspace. Eidos shows the current number and its mapped window count.
+Empty workspaces have no keyboard target. Cycling, pointer hits and focus follow
+only the visible workspace. Switching is ignored during a held pointer button,
+a client grab or an open launcher.
+
+Each workspace remembers its focused window and its fullscreen/maximize state.
+Sending a window leaves those modes and does not displace an existing destination
+focus. Unmapping and remapping a window keeps its workspace. Popups belong to
+their parent. This model is for a single nested output; it is not a host or native
+session workspace manager.
+
+Remap individual actions in `keys.conf`, e.g. `workspace_2 = Mod+F2` and
+`send_to_workspace_2 = Mod+Shift+F2`, or assign `none`. Old explicit commands
+and exec shortcuts take precedence over implicit workspace defaults. Two
+explicit assignments to the same chord still fail the entire reload.

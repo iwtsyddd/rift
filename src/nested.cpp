@@ -42,6 +42,7 @@ struct Session;
 struct Window {
     Session& session;
     rift::WindowId id;
+    std::size_t workspace;
     wlr_xdg_toplevel* top;
     rift_window_scene scene{};
     std::string title, app_id;
@@ -63,8 +64,8 @@ struct Window {
     std::optional<rift::Rect> tile;
     Hook gone, commit, map, unmap, set_title, set_app_id, maximize, fullscreen;
 
-    Window(Session& session, rift::WindowId id, wlr_xdg_toplevel* top)
-        : session(session), id(id), top(top), spec{id} {}
+    Window(Session& session, rift::WindowId id, std::size_t workspace, wlr_xdg_toplevel* top)
+        : session(session), id(id), workspace(workspace), top(top), spec{id} {}
     void on_title(void*) { title = top->title ? top->title : ""; }
     void on_app_id(void*) { app_id = top->app_id ? top->app_id : ""; }
     void request_mode(bool fullscreen);
@@ -127,12 +128,11 @@ struct Session {
     std::list<Popup> popups;
     std::list<Decoration> decorations;
     rift::WindowId next_id = 1;
-    Window* active{};
-    // Modes always belong to active. Fullscreen temporarily covers its maximize state.
-    struct Modes {
-        bool maximized{}, fullscreen{};
-        bool exclusive() const { return maximized || fullscreen; }
-    } mode;
+    rift::Workspaces<Window> desks;
+    using Modes = rift::WindowModes;
+    Window*& active() { return desks.here().active; }
+    Modes& mode() { return desks.here().mode; }
+    bool here(const Window& win) const { return win.workspace == desks.current(); }
     bool focus_available() const {
         return !launcher.visible && !seat->pointer_state.button_count &&
                !wlr_seat_keyboard_has_grab(seat) && !wlr_seat_pointer_has_grab(seat);
@@ -154,7 +154,7 @@ struct Session {
     }
     void close_image(Window& win) {
         const auto& t=style.animations.close;
-        if (!graphics.output || mode.exclusive() || !win.tile || !t || !t->ms) return;
+        if (!graphics.output || mode().exclusive() || !win.tile || !t || !t->ms) return;
         auto* image=rift_ghost_begin(&win.scene);
         if (!image) return;
         if (closing.size()>=4) remove_ghosts(closing.front().id);
@@ -171,7 +171,7 @@ struct Session {
         });
         return !closing.empty();
     }
-    std::size_t panel_count{};
+    std::size_t panel_count{}, painted_workspace{};
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
     wl_event_source* widget_events{};
@@ -186,24 +186,26 @@ struct Session {
         if (!graphics.output) return false;
         int w{}, h{};
         rift_output_size(&graphics, &w, &h);
-        const auto count = static_cast<std::size_t>(std::ranges::count(windows, true, &Window::mapped));
+        const auto count = static_cast<std::size_t>(std::ranges::count_if(
+            windows, [this](const Window& w){ return w.mapped && here(w); }));
         int ph = std::min(h, candidate.height);
         const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
-        if (mode.fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
+        if (mode().fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
             if (graphics.panel) rift_output_panel(&graphics, nullptr, 0, 0, 0);
             reserve = {}; style = candidate;
             return true;
         }
-        if (graphics.panel && candidate == style && widgets == painted_widgets && count == panel_count && graphics.panel_w == w &&
-            graphics.panel_h == ph && graphics.panel_y == y) return true;
+        if (graphics.panel && candidate == style && widgets == painted_widgets && count == panel_count &&
+            painted_workspace == desks.current() && graphics.panel_w == w && graphics.panel_h == ph && graphics.panel_y == y) return true;
         try {
-            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets);
+            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets, desks.current()+1);
             if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos render: %s\n", e.what());
             return false;
         }
-        reserve = {candidate.edge, ph}; style = candidate; panel_count = count; painted_widgets = widgets;
+        reserve = {candidate.edge, ph}; style = candidate; panel_count = count;
+        painted_workspace = desks.current(); painted_widgets = widgets;
         return true;
     }
     Hook input, keyboard_gone, key, mods;
@@ -416,43 +418,57 @@ struct Session {
                 if (it == windows.begin()) it = windows.end();
                 --it;
             }
-            if (it->mapped) return &*it;
+            if (it->mapped && it->workspace == (from ? from->workspace : desks.current())) return &*it;
         }
         return nullptr;
     }
     void select(Window* win) {
-        if (!win || !win->mapped || active == win) return;
-        if (mode.exclusive() && !focus_available()) return;
-        mode = {}; // Explicitly selecting a different window leaves both modes.
-        active = win;
+        if (!win || !here(*win) || !win->mapped || active() == win) return;
+        if (mode().exclusive() && !focus_available()) return;
+        mode() = {}; // Explicitly selecting a different window leaves both modes.
+        active() = win;
         arrange(); // Only alters geometry when the minimum-size fallback requires it.
         focus();
     }
-    void select_surface(wlr_surface* hit) {
+    Window* owner(wlr_surface* hit) {
         while (hit) {
             auto* root = wlr_surface_get_root_surface(hit);
             auto* xdg = root ? wlr_xdg_surface_try_from_wlr_surface(root) : nullptr;
-            if (!xdg) return;
+            if (!xdg) return nullptr;
             if (xdg->role == WLR_XDG_SURFACE_ROLE_POPUP && xdg->popup) {
                 hit = xdg->popup->parent;
                 continue;
             }
             for (auto& win : windows)
-                if (win.top->base == xdg) { select(&win); return; }
-            return;
+                if (win.top->base == xdg) return &win;
+            break;
         }
+        return nullptr;
+    }
+    void select_surface(wlr_surface* hit) { select(owner(hit)); }
+
+    void workspace_key(rift::WorkspaceCommand command) {
+        if (!focus_available()) return; // Modal shell, buttons and client grabs own the seat.
+        const bool changed = command.send
+            ? desks.send_to(command.index, active() ? neighbor(active(),true) : nullptr)
+            : desks.switch_to(command.index);
+        if (!changed) return;
+        remove_ghosts(); // Closing snapshots have no scene parent to hide with a window.
+        arrange();
+        focus();
+        pointer.refresh(); // Re-hit-test even a stationary cursor, without hover activation.
     }
     void perform(Action cmd) {
         switch (cmd) {
-        case Action::next: case Action::previous: select(neighbor(active, cmd == Action::next)); break;
+        case Action::next: case Action::previous: select(neighbor(active(), cmd == Action::next)); break;
         case Action::reload: load_bindings(false); reload_theme(); widget_service.reload(); break;
         case Action::launcher: open_launcher(); break;
         case Action::toggle_maximize: case Action::fullscreen:
-            if (active && focus_available()) {
-                if (cmd == Action::fullscreen) mode.fullscreen = !mode.fullscreen;
+            if (active() && focus_available()) {
+                if (cmd == Action::fullscreen) mode().fullscreen = !mode().fullscreen;
                 else {
-                    mode.maximized = mode.fullscreen || !mode.maximized;
-                    mode.fullscreen = false;
+                    mode().maximized = mode().fullscreen || !mode().maximized;
+                    mode().fullscreen = false;
                 }
                 arrange();
                 pointer.refresh();
@@ -460,7 +476,7 @@ struct Session {
             break;
         case Action::count: break;
         case Action::terminal: spawn_command(bindings.terminal_argv()); break;
-        case Action::close: if (active && active->mapped) wlr_xdg_toplevel_send_close(active->top); break;
+        case Action::close: if (active() && active()->mapped) wlr_xdg_toplevel_send_close(active()->top); break;
         }
     }
     std::optional<rift::Bindings::Target> binding(uint32_t code, xkb_keysym_t sym) const {
@@ -507,7 +523,7 @@ struct Session {
         wl_display_terminate(display);
     }
     void focus() {
-        auto* surface = !launcher.visible && active && active->mapped && active->tile ? active->top->base->surface : nullptr;
+        auto* surface = !launcher.visible && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
         if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
         else if (kb && seat->keyboard_state.focused_surface != surface) {
             std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};
@@ -553,6 +569,7 @@ struct Session {
                 consumed.insert(code); // before focus sends an enter containing held keys
                 modifier_used = true;
                 if (auto* action = std::get_if<Action>(&*cmd)) perform(*action);
+                else if (auto* workspace = std::get_if<rift::WorkspaceCommand>(&*cmd)) workspace_key(*workspace);
                 else spawn_command(*std::get<const rift::Argv*>(*cmd));
                 return;
             }
@@ -616,10 +633,11 @@ struct Session {
         if (graphics.output) rift_output_size(&graphics, &width, &height);
         std::vector<rift::WindowSpec> specs;
         for (auto& win : windows)
-            if (win.mapped || &win == preview) specs.push_back(win.spec);
+            if (win.workspace == (preview ? preview->workspace : desks.current()) &&
+                (win.mapped || &win == preview)) specs.push_back(win.spec);
         // Preview an ordinary tile for a not-yet-mapped client; it must
         // never hide the panel or the current owner just by asking for a size.
-        const Window* selected = preview ? preview : active;
+        const Window* selected = preview ? preview : active();
         if (view.exclusive() && selected) {
             const auto area = rift::work_area({width,height}, view.fullscreen ? rift::PanelReserve{} : reserve);
             std::vector<rift::Placement> result;
@@ -633,20 +651,21 @@ struct Session {
     }
     void arrange(bool animate_layout = false) {
         if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
-        if (mode.exclusive() || !style.animations.close || !style.animations.close->ms) remove_ghosts();
-        auto layout = placements(nullptr, mode);
+        if (mode().exclusive() || !style.animations.close || !style.animations.close->ms) remove_ghosts();
+        auto layout = placements(nullptr, mode());
         auto it = layout.begin();
         const auto now = Window::Clock::now();
         for (auto& win : windows) {
             if (!win.mapped) continue;
-            const auto next = (it++)->rect;
-            const bool full = active == &win && mode.fullscreen;
-            const bool max = active == &win && mode.maximized && !full;
+            const auto next = here(win) ? (it++)->rect : std::nullopt;
+            const auto& slot = desks.at(win.workspace);
+            const bool full = slot.active == &win && slot.mode.fullscreen;
+            const bool max = slot.active == &win && slot.mode.maximized && !full;
             if (win.top->scheduled.maximized != max)
                 wlr_xdg_toplevel_set_maximized(win.top, max);
             if (win.top->scheduled.fullscreen != full)
                 wlr_xdg_toplevel_set_fullscreen(win.top, full);
-            rift_ghost_enable(&win.scene, !mode.exclusive() && next && style.animations.close && style.animations.close->ms);
+            rift_ghost_enable(&win.scene, !mode().exclusive() && next && style.animations.close && style.animations.close->ms);
             if (full || max) {
                 const bool animating = win.opening || win.retiling || win.focusing;
                 win.focusing.reset();
@@ -660,12 +679,12 @@ struct Session {
                              next->height != win.top->scheduled.height))
                     wlr_xdg_toplevel_set_size(win.top, next->width, next->height);
             }
-            const bool activated = active == &win;
+            const bool activated = active() == &win;
             rift_window_style(&win.scene, full || max, style.border_width, activated ? style.border_active : style.border_inactive);
             if (win.top->scheduled.activated != activated) {
                 wlr_xdg_toplevel_set_activated(win.top, activated);
                 const auto& t=style.animations.focus;
-                if (activated && !win.opening && !mode.exclusive() && next && t && t->ms) {
+                if (activated && !win.opening && !mode().exclusive() && next && t && t->ms) {
                     win.focusing=std::make_unique<Window::Motion>(Window::Motion{now,*t});
                     rift_schedule_frame(&graphics);
                 } else if (win.focusing) {
@@ -678,13 +697,15 @@ struct Session {
     void on_decoration(void* p) { decorations.emplace_back(*this, static_cast<wlr_xdg_toplevel_decoration_v1*>(p)); }
     void on_top(void* p) {
         auto* top = static_cast<wlr_xdg_toplevel*>(p);
-        auto& win = windows.emplace_back(*this, next_id++, top);
+        auto* parent = top->parent ? owner(top->parent->base->surface) : nullptr;
+        auto& win = windows.emplace_back(*this, next_id++, parent ? parent->workspace : desks.current(), top);
         win.attach();
     }
     void on_popup(void* p) {
         auto* popup = static_cast<wlr_xdg_popup*>(p);
         auto* parent = popup->parent ? wlr_xdg_surface_try_from_wlr_surface(popup->parent) : nullptr;
-        if (!parent || !parent->data) { wlr_xdg_popup_destroy(popup); return; }
+        auto* win = owner(popup->parent);
+        if (!parent || !parent->data || !win || !here(*win)) { wlr_xdg_popup_destroy(popup); return; }
         auto* tree = rift_popup_create(static_cast<wlr_scene_tree*>(parent->data), popup->base);
         if (!tree) { fail("cannot create popup scene"); return; }
         auto& child = popups.emplace_back(*this, popup);
@@ -848,7 +869,7 @@ void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool 
 void Window::place() {
     const auto target = tile.value_or(rift::Rect{});
     const auto& geo = top->base->geometry;
-    if (tile && session.mode.exclusive() && session.active == this && geo.width > 0 && geo.height > 0) {
+    if (tile && session.mode().exclusive() && session.active() == this && geo.width > 0 && geo.height > 0) {
         // XDG allows a fixed-size client not to fill the output. Center the
         // real content on black, without stretching or forwarding clicks
         // in the letterbox. The same geometry drives popup origins and hits.
@@ -865,7 +886,7 @@ void Window::place() {
                       r.x, r.y, r.width, r.height);
 }
 void Window::configure_preview() {
-    const bool allowed = !session.mode.exclusive() && session.focus_available();
+    const bool allowed = session.here(*this) && !session.mode().exclusive() && session.focus_available();
     const bool full = allowed && top->requested.fullscreen;
     const bool max = allowed && top->requested.maximized && !full;
     wlr_xdg_toplevel_set_maximized(top, max);
@@ -879,8 +900,9 @@ void Window::request_mode(bool fullscreen) {
     if (!mapped) configure_preview();
     else {
         const bool requested = fullscreen ? top->requested.fullscreen : top->requested.maximized;
-        if (session.active == this && (!requested || session.focus_available())) {
-            (fullscreen ? session.mode.fullscreen : session.mode.maximized) = requested;
+        auto& slot=session.desks.at(workspace);
+        if (slot.active == this && (!requested || (session.here(*this) && session.focus_available()))) {
+            (fullscreen ? slot.mode.fullscreen : slot.mode.maximized) = requested;
             session.arrange();
             session.pointer.refresh();
         }
@@ -913,12 +935,16 @@ void Window::on_map(void*) {
     if (session.style.animations.open) track=*session.style.animations.open;
     if (track.ms) opening=std::make_unique<Motion>(Motion{Clock::now(),track});
     else rift_window_opacity(&scene, 1.f);
-    if (!session.mode.exclusive() && (!session.active || session.focus_available())) {
-        session.active = this;
+    if (!session.here(*this)) {
+        auto& slot = session.desks.at(workspace);
+        if (!slot.active) slot.active = this; // Map/remap on the original workspace without stealing focus.
+        opening.reset();
+    } else if (!session.mode().exclusive() && (!session.active() || session.focus_available())) {
+        session.active() = this;
         if (session.focus_available()) {
-            session.mode.fullscreen = top->scheduled.fullscreen;
-            session.mode.maximized = top->scheduled.maximized ||
-                                     (session.mode.fullscreen && top->requested.maximized);
+            session.mode().fullscreen = top->scheduled.fullscreen;
+            session.mode().maximized = top->scheduled.maximized ||
+                                     (session.mode().fullscreen && top->requested.maximized);
         }
     }
     session.arrange(true);
@@ -929,15 +955,12 @@ void Window::on_unmap(void*) {
     rift_ghost_enable(&scene,false);
     focusing.reset();
     mapped = false;
-    if (session.active == this) session.mode = {};
     opening.reset();
     retiling.reset();
     fit_pending_buffer = false;
     tile.reset();
     place();
-    if (session.active == this) {
-        session.active = session.neighbor(this, true);
-    }
+    session.desks.forget(*this, session.neighbor(this, true));
     session.arrange(true);
     session.focus();
 }

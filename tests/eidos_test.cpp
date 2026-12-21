@@ -8,6 +8,7 @@ using namespace rift::eidos;
 int main(int argc, char** argv) {
     Style style;
     auto p = render(220, style.height, style, 0);
+    if (p.argb == render(220,28,style,0,{},2).argb) return 1;
     if (p.argb.back() != 0xff171a21 || p.argb == render(220,28,style,1).argb ||
         render(220,28,style,1).argb == render(220,28,style,2).argb) return 1;
     auto translucent = style;
