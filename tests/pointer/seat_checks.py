@@ -53,6 +53,12 @@ def check_seat(ctx):
     def type_line(code): key(code); key(28)
     mods(0)
 
+    def send_to(code):
+        send(mod,1); mods(mask); send(42,1); mods(mask|1); key(code)
+        send(42,0); mods(mask); send(mod,0); mods(0)
+
+    from workspace_checks import check_workspaces
+    check_workspaces(ctx,chord,key,send_to)
     from fullscreen_checks import check_fullscreen, check_kitty_fullscreen
     check_fullscreen(ctx, chord, key)
     from maximize_checks import check_maximize, check_kitty_maximized

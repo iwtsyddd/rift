@@ -275,6 +275,12 @@ int main(int argc, char **argv) {
                 open_menu(0, 0);
             if (!strncmp(cmd, "seam", 4)) open_menu(0, 1);
             if (!strncmp(cmd, "recolor", 7)) draw(menu, 48, 32, 0xffac7700);
+            if (!strncmp(cmd, "dismiss", 7) && pop) {
+                xdg_popup_destroy(pop); pop = NULL;
+                xdg_surface_destroy(ms); ms = NULL;
+                wl_surface_destroy(menu); menu = NULL;
+                puts("DISMISSED");
+            }
             if (!strncmp(cmd, "grab", 4))
                 open_menu(1, 0);
             if (!strncmp(cmd, "maximize", 8)) xdg_toplevel_set_maximized(top);

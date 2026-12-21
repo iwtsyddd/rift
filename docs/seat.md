@@ -129,3 +129,7 @@ Remap individual actions in `keys.conf`, e.g. `workspace_2 = Mod+F2` and
 `send_to_workspace_2 = Mod+Shift+F2`, or assign `none`. Old explicit commands
 and exec shortcuts take precedence over implicit workspace defaults. Two
 explicit assignments to the same chord still fail the entire reload.
+
+The opt-in `--seat` suite above exercises the workspace shortcuts against the
+nested executable, including pixel visibility, keyboard routing, held buttons,
+a real XDG popup grab, hidden remap/destruction and launcher modality.
