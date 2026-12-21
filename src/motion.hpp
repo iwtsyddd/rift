@@ -27,8 +27,10 @@ struct Track {
 };
 struct Settings {
     std::optional<Track> open;
-    std::optional<Track> close = Track{140, 2, {
-        Key{0,{}}, Key{1,{.opacity=0,.scale=.97},Ease::Smooth}
+    // Start fading on the very first refresh; only the built-in close uses
+    // this curve. Explicit Lua tracks (including "none") are unchanged.
+    std::optional<Track> close = Track{120, 2, {
+        Key{0,{}}, Key{1,{.opacity=0,.scale=.97},Ease::Linear}
     }};
     std::optional<Track> retile, focus;
     bool operator==(const Settings&) const = default;

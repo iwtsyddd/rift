@@ -16,9 +16,11 @@ return {animations={
 }}
 ```
 
-- Events: open, close, retile and gain of focus. The default close fades to zero over
-  140 ms with a slight uniform shrink to 97%; focus is off by default. During opening the focus pulse is suppressed. Fullscreen and
-  maximize snap to their real geometry. The legacy open/layout fields
+- Events: open, close, retile and gain of focus. The default close fades
+  linearly over 120 ms and shrinks uniformly to 97%, so the window begins
+  to disappear on the first refresh. Focus motion is off by default and is
+  suppressed while the window opens. Fullscreen and maximize snap to
+  their real geometry. The legacy open/layout fields
   still work; a matching entry in `animations` overrides them. Use
   `"none"` or `duration_ms=0` for no animation.
 - Presets: `fade`, `pop`, `slide`, `pulse`, `glide` (geometry-only
