@@ -165,7 +165,11 @@ struct Session {
     Window*& active() { return desks.here().active; }
     Modes& mode() { return desks.here().mode; }
     bool here(const Window& win) const { return win.workspace == desks.current(); }
-    struct Drag { Window* win; rift::Rect box; double x,y; bool resize; };
+    std::array<rift::SplitRatios,rift::workspace_count> split_ratios;
+    std::vector<rift::Split> seams;
+    const rift::Split* seam_at(double x,double y);
+    void finish_drag(bool commit,double x,double y);
+    struct Drag { Window* win; rift::Rect box; double x,y; bool resize; std::optional<rift::Split> seam{}; };
     std::optional<Drag> drag;
     bool focus_available() const {
         return !drag && !launcher.visible && !quick && !seat->pointer_state.button_count &&

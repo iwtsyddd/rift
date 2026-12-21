@@ -110,6 +110,24 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         b=peer("restore-second","maximized")
         mode("restore-second","391x564 max=0 full=0 active=1")
         mode("a","391x564 max=0 full=0 active=0")
+        # Plain drag on the seam grows the left tile, Mod+left swaps peers.
+        commands("warp .5 .5","button 0 272 1","move 80 0","button 0 272 0")
+        mode("a","471x564 max=0 full=0 active=0")
+        mode("restore-second","311x564 max=0 full=0 active=1")
+        off=len(log("server"))
+        commands("warp .3 .5","key 0 125 1","button 0 272 1","warp .8 .5","button 0 272 0","key 0 125 0")
+        wait(lambda: any(f" pid={app.pid} " in line and "target=485,32,311x564 " in line
+                         for line in log("server")[off:].splitlines()))
+        mode("a","311x564 max=0 full=0 active=1")
+        off=len(log("server"))
+        commands("warp .8 .5","key 0 125 1","button 0 272 1","warp .3 .5","button 0 272 0","key 0 125 0")
+        wait(lambda: any(f" pid={app.pid} " in line and "target=4,32,471x564 " in line
+                         and "active=1 " in line for line in log("server")[off:].splitlines()))
+        off=len(log("restore-second"))
+        commands("warp .6 .5","button 0 272 1","move -80 0","button 0 272 0",
+                 "warp .8 .5","button 0 272 1","button 0 272 0")
+        mode("restore-second","391x564 max=0 full=0 active=1",off)
+        print("PASS real clients resize via unmodified seam and exchange tiles via Mod+left")
         # A regular post-map request or shortcut remains exclusive.
         mark=len(log("restore-second")); b.stdin.write(b"maximize\n"); b.stdin.flush()
         mode("restore-second","800x572 max=1 full=0 active=1",mark)

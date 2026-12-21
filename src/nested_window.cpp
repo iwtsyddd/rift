@@ -53,12 +53,58 @@ bool Session::toggle_floating() {
     return true;
 }
 
+const rift::Split* Session::seam_at(double x,double y) {
+    if (!focus_available() || mode().exclusive()) return nullptr;
+    // The topmost application (including floats/popups) owns its pixels.
+    if (rift_surface_at(&graphics,x,y)) return nullptr;
+    for (auto it=seams.rbegin();it!=seams.rend();++it) {
+        const auto& a=it->area;
+        if (x<a.x || y<a.y || x>=a.x+a.width || y>=a.y+a.height || it->low>=it->high) continue;
+        if (std::abs((it->across?x-a.x:y-a.y)-it->cut)<=5) return &*it;
+    }
+    return nullptr;
+}
+
+void Session::finish_drag(bool commit,double x,double y) {
+    if (!drag) return;
+    auto d=*drag;
+    drag.reset();
+    if (!commit || d.resize || !d.win || d.win->floating || mode().exclusive()) return;
+    auto* to=owner(rift_surface_at(&graphics,x,y));
+    if (!to || to==d.win || !here(*to) || to->floating || !to->tile || !here(*d.win)) return;
+    // Swap stable list nodes (Wayland listeners hold Window addresses).
+    auto a=std::find_if(windows.begin(),windows.end(),[&](Window& w){return &w==d.win;});
+    auto b=std::find_if(windows.begin(),windows.end(),[&](Window& w){return &w==to;});
+    auto swap=[&] {
+        auto after=std::next(a);
+        if (after==b) windows.splice(a,windows,b);
+        else if (std::next(b)==a) windows.splice(b,windows,a);
+        else { windows.splice(a,windows,b); windows.splice(after,windows,a); }
+    };
+    auto& ratios=split_ratios[desks.current()];
+    auto swap_ratios=[&] {
+        auto ra=ratios.extract(d.win->id); auto rb=ratios.extract(to->id);
+        if (!ra.empty()) { ra.key()=to->id; ratios.insert(std::move(ra)); }
+        if (!rb.empty()) { rb.key()=d.win->id; ratios.insert(std::move(rb)); }
+    };
+    swap(); swap_ratios();
+    const auto candidate=placements(nullptr,mode());
+    if (std::any_of(candidate.begin(),candidate.end(),[](auto& p){return !p.rect;})) { swap(); swap_ratios(); }
+    arrange(true);
+}
+
 bool Session::start_drag(double x,double y,uint32_t button) {
-    if (!kb || !focus_available() || mode().exclusive() ||
+    if (!focus_available() || mode().exclusive()) return false;
+    const auto mods=kb ? (wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS|WLR_MODIFIER_MOD2)) : 0;
+    if (button==BTN_LEFT && !mods) {
+        if (const auto* edge=seam_at(x,y)) { drag=Drag{nullptr,{},x,y,true,*edge}; return true; }
+        return false;
+    }
+    if (!kb ||
         (button!=BTN_LEFT && button!=BTN_RIGHT) ||
         (wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS|WLR_MODIFIER_MOD2))!=binding_mod) return false;
     auto* win=owner(rift_surface_at(&graphics,x,y));
-    if (!win || !here(*win) || !win->mapped || !win->floating || !win->tile) return false;
+    if (!win || !here(*win) || !win->mapped || (!win->floating && button!=BTN_LEFT) || !win->tile) return false;
     select(win);
     modifier_used=true;
     drag=Drag{win,*win->tile,x,y,button==BTN_RIGHT};
@@ -68,6 +114,19 @@ bool Session::start_drag(double x,double y,uint32_t button) {
 void Session::drag_motion(double x,double y) {
     if (!drag) return;
     auto& d=*drag;
+    if (d.seam) {
+        const auto& edge=*d.seam;
+        const double change=edge.across ? x-d.x : y-d.y;
+        const int cut=std::lround(std::clamp(edge.cut+change,double(edge.low),double(edge.high)));
+        const int extent=edge.across ? edge.area.width : edge.area.height;
+        auto& ratio=split_ratios[desks.current()][edge.key];
+        const double fraction=double(cut)/extent;
+        if (ratio.fraction!=fraction || ratio.across!=edge.across) {
+            ratio={edge.across,fraction}; arrange(false);
+        }
+        return;
+    }
+    if (!d.win->floating) return; // A tiled move commits atomically on a valid drop.
     auto r=d.box;
     const int dx=std::lround(x-d.x),dy=std::lround(y-d.y);
     if (d.resize) { r.width+=dx; r.height+=dy; }
@@ -157,8 +216,10 @@ std::vector<rift::Placement> Session::placements(Window* preview, Modes view) {
         } else tiled.push_back(win.spec);
         result.push_back({win.id,rect});
     }
+    if (!preview) seams.clear();
     if (exclusive) return result;
-    auto tiles=rift::tile_layout({width,height},reserve,tiled,selected ? std::optional{selected->id} : std::nullopt);
+    auto tiles=rift::tile_layout({width,height},reserve,tiled,selected ? std::optional{selected->id} : std::nullopt,
+        split_ratios[preview?preview->workspace:desks.current()],preview?nullptr:&seams);
     auto it=tiles.begin();
     for (auto& p : result) if (it!=tiles.end() && it->id==p.id) p.rect=(it++)->rect;
     return result;
@@ -479,12 +540,13 @@ void Window::on_map(void*) {
             session.mode().startup_maximize = tiled && session.mode().maximized && !session.mode().fullscreen;
         }
     }
+    if (session.here(*this)) session.drag.reset();
     session.arrange(true);
     session.focus();
     session.trace_window(*this, "map");
 }
 void Window::on_unmap(void*) {
-    if (session.drag && session.drag->win==this) session.drag.reset();
+    if (session.drag && session.here(*this)) session.drag.reset();
     session.trace_window(*this, "unmap");
     session.close_image(*this);
     rift_ghost_enable(&scene,false);
@@ -502,6 +564,7 @@ void Window::on_destroy(void*) {
     if (mapped) on_unmap(nullptr);
     top->base->data = nullptr;
     rift_window_destroy(&scene);
+    for (auto& ratios:session.split_ratios) ratios.erase(id);
     auto& ws = session.windows;
     ws.erase(std::find_if(ws.begin(), ws.end(), [this](const Window& w) { return &w == this; }));
 }

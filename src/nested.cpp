@@ -137,7 +137,8 @@ bool Session::run(bool native, std::string_view socket) {
     output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
     if (!pointer.start(display, seat, &graphics,
                        [this](double x,double y,uint32_t b){return start_drag(x,y,b);},
-                       [this](double x,double y){drag_motion(x,y);}, [this]{drag.reset();},
+                       [this](double x,double y){drag_motion(x,y);}, [this](bool commit,double x,double y){finish_drag(commit,x,y);},
+                       [this](double x,double y)->const char*{auto* s=seam_at(x,y); return s?(s->across?"ew-resize":"ns-resize"):nullptr;},
                        [this](double x,double y,uint32_t b){return shell_press(x,y,b);},
                        [this]{ publish_for_mouse(); },
                        [this](wlr_surface* s){ if (!launcher.visible && !quick) select_surface(s); },

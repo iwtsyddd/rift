@@ -161,3 +161,13 @@ replace its clipboard; the host must pass the key to Rift. No image is saved.
 In `keys.conf` use `screenshot = Print` (default), a chord such as
 `screenshot = Mod+F8`, or `screenshot = none`. One capture is processed at a
 time (up to 16 megapixels). An unavailable capture or a newer selection leaves the clipboard alone.
+
+### Manipulating tiled windows
+
+Hover the gap between two tiles for the horizontal or vertical resize cursor.
+Drag it with the **left button only**. All clients on each side keep their
+minimum sizes. To exchange tiles, hold the configured modifier (Super by
+default), drag from inside one client to another with the left button and
+release. Dropping on a gap, a floating window or outside Rift makes no change.
+These gestures do not convert tiles into floating windows. Floating windows
+retain their existing modifier-drag bindings.

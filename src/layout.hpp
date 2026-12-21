@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <map>
 #include <span>
 #include <vector>
 
@@ -45,6 +46,10 @@ struct Placement {
     bool operator==(const Placement &) const = default;
 };
 
+struct Split { WindowId key; Rect area; bool across; int cut; int low,high; };
+struct SplitRatio { bool across; double fraction; };
+using SplitRatios = std::map<WindowId,SplitRatio>;
+
 // Windows must be in opening order with unique, stable IDs. Returns one
 // placement for each input in the same order. Coordinates are output-local
 // logical pixels. New windows bisect the next shallowest tile on its long
@@ -55,12 +60,14 @@ struct Placement {
 // when active is missing or stale). A hidden window keeps its ID and no rect.
 [[nodiscard]] std::vector<Placement>
 calculate_layout(Size output, PanelReserve panel, std::span<const WindowSpec> windows,
-                 std::optional<WindowId> active = std::nullopt);
+                 std::optional<WindowId> active = std::nullopt,
+                 const SplitRatios& ratios = {}, std::vector<Split>* seams = nullptr);
 
 // Insets the logical layout cells without sacrificing client minimum sizes.
 // Shared edges yield a 10 px gap; exterior edges use 4 px.
 [[nodiscard]] std::vector<Placement>
 tile_layout(Size output, PanelReserve panel, std::span<const WindowSpec> windows,
-            std::optional<WindowId> active = std::nullopt);
+            std::optional<WindowId> active = std::nullopt,
+                 const SplitRatios& ratios = {}, std::vector<Split>* seams = nullptr);
 
 } // namespace rift

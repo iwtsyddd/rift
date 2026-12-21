@@ -45,8 +45,10 @@ struct Pointer::State {
     Hook set_cursor, set_shape, focus_changed, target_unmap, target_gone;
     std::function<bool(double,double,uint32_t)> begin_drag,shell_press;
     std::function<void(double,double)> drag_motion;
-    std::function<void()> end_drag;
+    std::function<void(bool,double,double)> end_drag;
     uint32_t drag_button{};
+    std::function<const char*(double,double)> seam_cursor;
+    const char* hover_seam{};
     std::function<void()> before_press;
     std::function<void(wlr_surface*)> on_click, on_hover;
     std::function<void(wl_seat*)> on_keyboard;
@@ -96,7 +98,7 @@ struct Pointer::State {
         if (inside && !drag_button) wlr_seat_pointer_notify_frame(seat);
     }
     bool owns_cursor(wlr_seat_client* client, uint32_t serial) const {
-        return inside && client && client == seat->pointer_state.focused_client &&
+        return inside && !drag_button && !hover_seam && client && client == seat->pointer_state.focused_client &&
             // Do not accept an enter from a previous visit even to this same
             // client. A pointer bound after focus may get a newer enter.
             uint32_t(serial - enter_floor) < 0x80000000u &&
@@ -136,13 +138,20 @@ struct Pointer::State {
     void leave() {
         if (!inside) return;
         frame();
-        inside = false;
-        if (drag_button) { drag_button=0; end_drag(); }
+        inside = false; hover_seam=nullptr;
+        if (drag_button) { drag_button=0; end_drag(false,x,y); }
         lost_target(nullptr);
         rift_cursor_shape(image, "default");
     }
     void route(uint32_t t, bool movement) {
         if (!inside || drag_button) return;
+        const char* seam=(!target && !seat->pointer_state.button_count && !wlr_seat_pointer_has_grab(seat)) ? seam_cursor(x,y) : nullptr;
+        if (seam) {
+            wlr_seat_pointer_notify_clear_focus(seat);
+            if (hover_seam!=seam) rift_cursor_shape(image,seam);
+            hover_seam=seam; return;
+        }
+        if (hover_seam) { hover_seam=nullptr; rift_cursor_shape(image,"default"); }
         double sx = x, sy = y;
         auto* s = target;
         if (s && !rift_surface_coords(s, &sx, &sy)) { lost_target(nullptr); s = nullptr; }
@@ -175,7 +184,7 @@ struct Pointer::State {
         if (!inside) return;
         if (drag_button) {
             if (b==drag_button && value==WL_POINTER_BUTTON_STATE_RELEASED) {
-                drag_button=0; end_drag(); route(t,false);
+                drag_button=0; end_drag(true,x,y); route(t,false);
             }
             return;
         }
@@ -265,6 +274,9 @@ struct Pointer::State {
         }
         void remove(void*) {
             if (active()) {
+                if (s.drag_button && buttons.contains(s.drag_button) && !another_holds(s.drag_button)) {
+                    s.drag_button=0; s.end_drag(false,s.x,s.y);
+                }
                 for (uint32_t b : buttons) if (!another_holds(b)) s.button(now_ms(),b,WL_POINTER_BUTTON_STATE_RELEASED);
                 if (!buttons.empty()) s.frame();
             }
@@ -448,12 +460,13 @@ Pointer::Pointer() = default;
 Pointer::~Pointer() = default;
 bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
                     std::function<bool(double,double,uint32_t)> begin_drag,
-                    std::function<void(double,double)> drag_motion, std::function<void()> end_drag,
-                    std::function<bool(double,double,uint32_t)> shell_press,
+                    std::function<void(double,double)> drag_motion, std::function<void(bool,double,double)> end_drag,
+                    std::function<const char*(double,double)> seam_cursor, std::function<bool(double,double,uint32_t)> shell_press,
                     std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                     std::function<void(wlr_surface*)> on_hover,
                     std::function<void(wl_seat*)> on_keyboard) {
     auto& p = *(state = std::make_unique<State>());
+    p.seam_cursor=std::move(seam_cursor);
     p.begin_drag=std::move(begin_drag); p.drag_motion=std::move(drag_motion); p.end_drag=std::move(end_drag);
     p.shell_press = std::move(shell_press);
     p.before_press = std::move(before_press);
