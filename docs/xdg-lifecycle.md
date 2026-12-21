@@ -17,10 +17,11 @@ of the toplevel content clip. It is not a layout client.
 ## Animated presentation
 
 Clients receive the final layout size, not a series of intermediate
-configures. While a previously full-sized client draws the new size, Rift
-can fit its last committed buffer to the drawn rectangle. Popups remain
+configures. While a client draws the new size, Rift
+clips its last committed buffer without distorting it; newly exposed space
+remains empty until painted. Only animation zoom scales client content. Popups remain
 attached to their owner; the same transform is inverted for pointer
-hit-testing and grab coordinates. See the [theme settings](../README.md#eidos)
+hit-testing and grab coordinates. See the [theme settings](window-motion.md)
 for the opening modes and independent layout duration.
 
 ## Original local acceptance before animated presentation

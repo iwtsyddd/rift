@@ -33,11 +33,15 @@ def check_custom_motion(ctx, chord):
         return all(abs(v-e)<4 for v,e in zip(c,expected))
     wait(lambda: matches(points('custom-open',w//2)[0],red,.25))
     wait(lambda: points('custom-open-done',w//2)==(red,))
+    # Keep A's full-size content while testing overlap of the moving clip.
+    # An immediately committed smaller buffer correctly leaves no red here.
+    feed(a,'pause'); marker('custom-a','PAUSE')
     b=fixture('custom-b','ff20ac70'); marker('custom-b','COMMIT root')
     # A holds ~77.5% of the full tile while B overlaps it. B is only 25%
     # opaque; sample near the right edge of A where both are visible.
     wait(lambda: matches(points('custom-retile',w*7//10)[0],green,.25,red))
     wait(lambda: points('custom-split',w//4,w*3//4)==(red,green))
+    feed(a,'resume')
     chord(36)
     wait(lambda: matches(points('custom-focus',w//4)[0],red,.5))
     wait(lambda: points('custom-focus-done',w//4)==(red,))

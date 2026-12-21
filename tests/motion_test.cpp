@@ -9,6 +9,11 @@ using namespace rift::motion;
 #define CHECK(v) do { if (!(v)) { std::cerr << "check failed at " << __LINE__ << '\n'; return 1; } } while (false)
 int main() {
     Style current; std::string err;
+    CHECK(current.animations.close && current.animations.close->ms == 140);
+    CHECK(sample(*current.animations.close,0) == Pose{});
+    CHECK(sample(*current.animations.close,1).opacity == 0);
+    CHECK(parse_theme("return {animations={focus='none'}}",current,err));
+    CHECK(current.animations.close->ms == 140); // an unrelated override must not disable close
     CHECK(parse_theme(R"(return {animations={open={duration_ms=830,ease="linear",keyframes={
         {at=0,x=-128,scale=.5,opacity=0}, {at=.5,x=8,scale=1.1,opacity=.8}, {at=1}}},
         retile={preset="glide",ease="in-out"}, focus="none",close="slide"},effect="effects/x.frag"})",current,err));

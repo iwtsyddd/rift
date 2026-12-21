@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <deque>
 
 namespace rift {
 
@@ -31,29 +32,39 @@ std::vector<Placement> calculate_layout(Size output, PanelReserve panel,
         return placements;
     }
 
-    const auto left_width = area.width / 2;
-    const auto stack_count = windows.size() - 1;
-    // At least one pixel per column and per row must fit. Check before
-    // narrowing the count for the signed geometry arithmetic.
-    if (left_width > 0 && stack_count <= static_cast<std::size_t>(area.height)) {
-        const auto row_height = area.height / static_cast<std::int32_t>(stack_count);
-        auto y = area.y;
-        for (std::size_t i = 0; i < windows.size(); ++i) {
-            Rect tile{area.x, area.y, left_width, area.height};
-            if (i != 0) {
-                const auto tile_height = i == stack_count ? area.height - (y - area.y) : row_height;
-                tile = {left_width, y, area.width - left_width, tile_height};
-                y += tile_height;
-            }
-            if (tile.width < windows[i].min_width || tile.height < windows[i].min_height) {
-                break;
-            }
-            placements[i].rect = tile;
+    // Split the least divided tile first. Enqueue both children, with the
+    // existing client first. Focus changes cannot reshuffle the workspace
+    // and appending a client changes just one existing cell.
+    std::deque<std::size_t> leaves{0};
+    placements.front().rect = area;
+    for (std::size_t i = 1; i < windows.size(); ++i) {
+        const auto old = leaves.front();
+        leaves.pop_front();
+        auto& first = *placements[old].rect;
+        Rect second = first;
+        if (first.width >= first.height) {
+            first.width /= 2;
+            second.x += first.width;
+            second.width -= first.width;
+        } else {
+            first.height /= 2;
+            second.y += first.height;
+            second.height -= first.height;
         }
-        if (placements.back().rect) {
-            return placements;
+        placements[i].rect = second;
+        leaves.push_back(old);
+        leaves.push_back(i);
+    }
+    bool fits = true;
+    for (std::size_t i = 0; i < windows.size(); ++i) {
+        const auto& r = *placements[i].rect;
+        if (r.width < std::max(1, windows[i].min_width) ||
+            r.height < std::max(1, windows[i].min_height)) {
+            fits = false;
+            break;
         }
     }
+    if (fits) return placements;
 
     const auto selected =
         std::find_if(placements.begin(), placements.end(),

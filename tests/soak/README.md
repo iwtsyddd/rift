@@ -20,6 +20,13 @@ If using a privately extracted wlroots package, set its lib/pkgconfig directory
 in `PKG_CONFIG_PATH` when building and its lib directory in `LD_LIBRARY_PATH`
 when running. No CMake, compositor, system or host settings are changed.
 
+- **tiles.py PARENT RIFT** opens four actual Kitty windows on a private
+  1860×1000 output. It checks glyph pixels, a stalled Kitty during reflow,
+  native pointer coordinates, blank-space input, default close after shortcut
+  and child exit, and a custom/disabled close. Add
+  `--render-node /dev/dri/renderD128` to use an installed Vulkan driver on
+  a render node (no KMS/seat), or `--baseline` only with the pre-fix binary
+  to reproduce the stretching. Screenshots and results stay in its scratch dir.
 - **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
   and tests click routing, hidden window counts, focus, grabs and fullscreen.
   Append `--tiny` to verify all nine desks on a 42-pixel-wide private output.

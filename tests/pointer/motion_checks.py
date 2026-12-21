@@ -11,7 +11,7 @@ def check_motion(ctx, chord):
     x,y = ctx['wrapper']()['at']
     w,h = ctx['wrapper']()['size']
     def set_motion(mode, opening=1000, layout=1000):
-        f.write_text(f'return {{open_mode="{mode}",open_duration_ms={opening},layout_duration_ms={layout},border_width=0}}')
+        f.write_text(f'return {{open_mode="{mode}",open_duration_ms={opening},layout_duration_ms={layout},border_width=0,animations={{close="none"}}}}')
         chord(19)
 
     def stripe(dx=0, dy=h//2, width=w):
@@ -60,9 +60,14 @@ def check_motion(ctx, chord):
     feed(a,'resume'); marker('motion-a',f'COMMIT root {left_final-4}x{h-36}')
     feed(a,'pause'); wait(lambda: ctx['read']('motion-a.out').count('PAUSE') >= 2)
     feed(b,'quit'); assert b.wait(3)==0
-    grown = once_between(red,left_final-4,w-8)
-    wait(lambda: span(red)==(4,w-4) and span(green) is None)
+    wait(lambda: span(green) is None)
+    # The tile expands, but a client withholding the new buffer must not:
+    # its old pixels retain native scale throughout and after the animation.
+    for _ in range(5):
+        assert span(red) == (4,left_final)
+        time.sleep(.21)
     feed(a,'resume')
+    wait(lambda: span(red)==(4,w-4))
     # Unmap/remap the same surface, then reverse direction again during motion.
     c = fixture('motion-c','ff3448da'); marker('motion-c','COMMIT root')
     once_between(blue, (w-4-right_start)//2, w-4-right_start)
@@ -85,7 +90,7 @@ def check_motion(ctx, chord):
     assert set(re.findall(r'ACK root \d+ (\d+x\d+)',ctx['read']('motion-a.out'))) == {
         f'{w-8}x{h-36}',f'{left_final-4}x{h-36}'} # no configure for intermediate sizes
     f.write_text('return {}'); chord(19)
-    print('motion:', first, '-> full; split intermediate', left, right, 'expand', grown,
+    print('motion:', first, '-> full; split intermediate', left, right, 'grow held native until commit',
           '; live input, stalled buffer, unmap/remap/reverse, disabled/reload PASS',flush=True)
 
     from custom_motion_checks import check_custom_motion

@@ -25,8 +25,8 @@ group typography, spacing, placement, corners and colors by component. Use
 launcher states. `background` and `foreground` in the launcher inherit the
 root colors when omitted. Set `launcher.duration_ms` and `launcher.ease` for
 a texture fade without animating the input region. The launcher stays
-keyboard-modal even in its transparent corners. For reduced motion set all
-three duration fields to zero. Values, ranges and defaults are in the example.
+keyboard-modal even in its transparent corners. For reduced motion set the launcher duration to zero and use
+`animations={open="none",close="none",retile="none",focus="none"}`. Values, ranges and defaults are in the example.
 
 The same table controls tile appearance:
 
@@ -43,7 +43,7 @@ Both outline colors also accept `#RRGGBBAA`. Mod+R repaints existing outlines.
 Opening options are captured at map time; focus, output resize and reload
 do not replay the effect. Tiles animate between layout positions when other
 tiles map or unmap. Clients are configured for the final size only; pointer
-coordinates follow the currently drawn tile. When tiles cross in a
+coordinates follow the drawn content, not unpainted space during a resize. When tiles cross in a
 transition, their normal stacking order determines what you see and click.
 Load **only local themes you trust**. The loader accepts an
 owner-controlled regular file (not a symlink); it opens no Lua libraries and

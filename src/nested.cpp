@@ -66,7 +66,7 @@ struct Window {
     };
     std::unique_ptr<Motion> opening, retiling, focusing;
     rift::Rect from{}, layout_box{}, displayed{};
-    bool fit_pending_buffer{};
+    double content_scale = 1;
     bool animate(Clock::time_point now);
     void retile(std::optional<rift::Rect> next, Clock::time_point now, bool animate_layout);
     rift::WindowSpec spec;
@@ -1002,7 +1002,8 @@ static rift::Rect between(rift::Rect a, rift::Rect b, double remaining) {
 }
 bool Window::animate(Clock::time_point now) {
     if (!tile) return false;
-    const auto old = displayed;
+    const auto old = displayed, old_layout = layout_box;
+    const auto old_scale = content_scale;
     layout_box = *tile;
     const auto pose = [now](std::unique_ptr<Motion>& m) -> rift::motion::Pose {
         if (!m) return {};
@@ -1021,18 +1022,14 @@ bool Window::animate(Clock::time_point now) {
     const Motion* phase=opening ? opening.get() : retiling ? retiling.get() : focusing.get();
     rift_window_effect_phase(&scene,phase ? static_cast<float>(phase->time(now)) : 1.f);
     const float opacity=layout_pose.opacity*show.opacity*focus.opacity;
-    if (old != displayed) place();
+    // Tile geometry is a moving clip, not a resampling transform. Only
+    // explicit visual zoom (open, focus or custom retile) scales the content.
+    content_scale = layout_pose.scale * show.scale * focus.scale;
+    if (old != displayed || old_layout != layout_box || old_scale != content_scale) place();
     rift_window_opacity(&scene, opacity);
     return opening || retiling || focusing;
 }
 void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool animate_layout) {
-    const auto& geo = top->base->geometry;
-    if (tile && next && (tile->width != next->width || tile->height != next->height)) {
-        // Keep a previously full-sized buffer filling its tile while the
-        // client asynchronously draws the new size. Don't stretch windows
-        // that deliberately committed content smaller than their configure.
-        fit_pending_buffer |= geo.width == tile->width && geo.height == tile->height;
-    }
     auto track = *rift::motion::preset(rift::motion::Event::Retile,"glide");
     track.ms=session.style.layout_duration_ms;
     if (session.style.animations.retile) track=*session.style.animations.retile;
@@ -1041,7 +1038,6 @@ void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool 
         retiling = std::make_unique<Motion>(Motion{now,track});
     } else retiling.reset();
     tile = next;
-    if (!tile) fit_pending_buffer = false;
     animate(now);
     place();
 }
@@ -1054,21 +1050,23 @@ void Window::place() {
         // in the letterbox. The same geometry drives popup origins and hits.
         const int w = std::min(target.width, geo.width), h = std::min(target.height, geo.height);
         const int x = target.x + (target.width-w)/2, y = target.y + (target.height-h)/2;
-        rift_window_place(&scene, top->base, true, x, y, w, h, x, y, w, h);
+        rift_window_place(&scene, top->base, true, x, y, w, h, x, y, w, h, 1);
         return;
     }
     if (floating && tile && !session.mode().exclusive() && geo.width>0 && geo.height>0) {
         // Old buffers stay at their native scale during configure/ack/commit.
         const int w=std::min(geo.width,target.width),h=std::min(geo.height,target.height);
-        rift_window_place(&scene,top->base,true,target.x,target.y,w,h,target.x,target.y,w,h);
+        rift_window_place(&scene,top->base,true,target.x,target.y,w,h,target.x,target.y,w,h,1);
         return;
     }
-    if (geo.width == target.width && geo.height == target.height) fit_pending_buffer = false;
-    const int source_w = fit_pending_buffer && geo.width > 0 ? geo.width : target.width;
-    const int source_h = fit_pending_buffer && geo.height > 0 ? geo.height : target.height;
+    // Render only committed geometry. If the last buffer is smaller than
+    // the moving clip, the uncovered part stays empty and can't receive
+    // clicks; a newly committed oversized buffer is simply cropped.
+    const int w = std::min(layout_box.width, geo.width);
+    const int h = std::min(layout_box.height, geo.height);
     const auto& r = displayed;
-    rift_window_place(&scene, top->base, tile.has_value(), target.x, target.y, source_w, source_h,
-                      r.x, r.y, r.width, r.height);
+    rift_window_place(&scene, top->base, tile.has_value(), target.x, target.y, w, h,
+                      r.x, r.y, r.width, r.height, content_scale);
 }
 rift::Rect Window::centered_float(rift::Rect area, int offered_width, int offered_height) const {
     const auto& g=top->base->geometry;
@@ -1166,7 +1164,6 @@ void Window::on_unmap(void*) {
     mapped = false;
     opening.reset();
     retiling.reset();
-    fit_pending_buffer = false;
     tile.reset();
     place();
     session.desks.forget(*this, session.neighbor(this, true));

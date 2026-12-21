@@ -6,6 +6,7 @@
 #error "Acceptance checks must not be compiled out"
 #endif
 #include <assert.h>
+#include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <signal.h>
 #include <stdint.h>
@@ -18,6 +19,10 @@
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/pixman.h>
+#include <wlr/config.h>
+#if WLR_HAS_VULKAN_RENDERER
+#include <wlr/render/vulkan.h>
+#endif
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -178,8 +183,30 @@ int main(int argc, char **argv) {
   struct wl_event_loop *loop = wl_display_get_event_loop(d);
   struct wlr_backend *b = wlr_headless_backend_create(loop);
   assert(b);
-  struct wlr_renderer *r = wlr_pixman_renderer_create();
-  assert(r && wlr_renderer_init_wl_shm(r, d));
+  struct wlr_renderer *r = NULL;
+  const char *node = getenv("RIFT_QA_RENDER_NODE");
+  if (node) {
+#if WLR_HAS_VULKAN_RENDERER
+    // Optional GPU-only renderer for the same headless output. Accept a
+    // numbered render node, never a KMS/card or physical input device.
+    unsigned index; char extra;
+    assert(sscanf(node, "/dev/dri/renderD%u%c", &index, &extra) == 1 && index >= 128 && index <= 255);
+    char path[64];
+    snprintf(path, sizeof(path), "/dev/dri/renderD%u", index);
+    assert(strcmp(path, node) == 0);
+    int fd = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+    assert(fd >= 0);
+    r = wlr_vk_renderer_create_with_drm_fd(fd);
+    close(fd);
+    assert(r && wlr_renderer_init_wl_display(r, d));
+#else
+    fputs("QA: Vulkan not available in wlroots\n", stderr);
+    return 1;
+#endif
+  } else {
+    r = wlr_pixman_renderer_create();
+    assert(r && wlr_renderer_init_wl_shm(r, d));
+  }
   struct wlr_allocator *a = wlr_allocator_autocreate(b, r);
   assert(a);
   assert(wlr_compositor_create(d, 6, r) && wlr_subcompositor_create(d) &&

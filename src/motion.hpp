@@ -26,7 +26,11 @@ struct Track {
     bool operator==(const Track&) const = default;
 };
 struct Settings {
-    std::optional<Track> open, close, retile, focus;
+    std::optional<Track> open;
+    std::optional<Track> close = Track{140, 2, {
+        Key{0,{}}, Key{1,{.opacity=0,.scale=.97},Ease::Smooth}
+    }};
+    std::optional<Track> retile, focus;
     bool operator==(const Settings&) const = default;
 };
 inline std::optional<Track> preset(Event e, std::string_view name) {

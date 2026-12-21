@@ -154,7 +154,7 @@ static void update_outline(struct rift_window_scene *win) {
         win->height, win->edge_to_edge ? 0 : RIFT_CORNER_RADIUS, win->border_width);
 }
 static bool transformed(const struct rift_window_scene *win) {
-    return win->width != win->source_width || win->height != win->source_height ||
+    return win->content_scale != 1.0 ||
         win->x != win->root->node.x || win->y != win->root->node.y;
 }
 static void damage_window(struct rift_window_scene *win) {
@@ -234,14 +234,13 @@ static void update_shape(struct rift_window_scene *win, int x, int y, int w, int
     invalidate(win);
 }
 void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xdg,
-        bool visible, int scene_x, int scene_y, int source_width, int source_height,
-        int x, int y, int width, int height) {
+        bool visible, int scene_x, int scene_y, int clip_width, int clip_height,
+        int x, int y, int width, int height, double scale) {
     bool was_transformed = win->root->node.enabled && transformed(win);
     if (visible) {
         update_shape(win, x, y, width, height);
-        win->source_width = source_width;
-        win->source_height = source_height;
-        struct wlr_box clip = { xdg->geometry.x, xdg->geometry.y, source_width, source_height };
+        win->content_scale = scale;
+        struct wlr_box clip = { xdg->geometry.x, xdg->geometry.y, clip_width, clip_height };
         wlr_scene_node_set_position(&win->root->node, scene_x, scene_y);
         wlr_scene_node_set_position(&win->content->node, -clip.x, -clip.y);
         // Only crop this toplevel's content, not its popup subtree.
@@ -303,8 +302,8 @@ struct wl_surface *rift_parent_surface(struct rift_output *g) {
     return wlr_wl_output_get_surface(g->output);
 }
 static void scene_coords(const struct rift_window_scene *win, double *x, double *y) {
-    *x = (*x - win->x) * win->source_width / win->width + win->root->node.x;
-    *y = (*y - win->y) * win->source_height / win->height + win->root->node.y;
+    *x = (*x - win->x) / win->content_scale + win->root->node.x;
+    *y = (*y - win->y) / win->content_scale + win->root->node.y;
 }
 struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     if (g->overlay) return NULL; // Eidos overlays are modal; no hit-through into clients.
@@ -395,11 +394,10 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     const struct rift_window_scene *win = p->win;
     float alpha = buf->opacity * (p->content ? win->opacity : 1.f);
     // Iteration starts at the tile part, so x and y omit the root origin.
-    const double sx = (double)win->width / win->source_width;
-    const double sy = (double)win->height / win->source_height;
-    const int left = win->x + lround(x*sx), top = win->y + lround(y*sy);
-    const int w = lround((x+buf->dst_width)*sx) - lround(x*sx);
-    const int h = lround((y+buf->dst_height)*sy) - lround(y*sy);
+    const double scale = win->content_scale;
+    const int left = win->x + lround(x*scale), top = win->y + lround(y*scale);
+    const int w = lround((x+buf->dst_width)*scale) - lround(x*scale);
+    const int h = lround((y+buf->dst_height)*scale) - lround(y*scale);
     if (w > 0 && h > 0) {
         if (p->content) remember_root(p->win,ss,buf,(struct wlr_box){left,top,w,h},alpha);
         paint_texture(p, (struct wlr_render_texture_options){

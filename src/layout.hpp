@@ -47,7 +47,8 @@ struct Placement {
 
 // Windows must be in opening order with unique, stable IDs. Returns one
 // placement for each input in the same order. Coordinates are output-local
-// logical pixels. Visible rectangles are positive and half-open.
+// logical pixels. New windows bisect the next shallowest tile on its long
+// axis, independent of focus. Visible rectangles are positive and half-open.
 // An empty work area hides all windows. If the requested minimums cannot fit
 // the normal tiling, only the active window gets the work area (or the first
 // when active is missing or stale). A hidden window keeps its ID and no rect.

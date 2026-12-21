@@ -22,6 +22,13 @@ grabbed popup without activating the window behind it.
 | Super+F | Toggle fullscreen on the active window inside the Rift output. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 
+Each workspace splits the next least-divided tile in opening order along its
+longer side. On a typical landscape output two windows are side by side, the
+third goes below the first and the fourth below the second. Opening a window
+changes just one existing cell. Closing the newest restores the prior cells;
+closing an older one re-tiles the remaining opening order. Floating windows
+do not participate.
+
 A newly mapped window normally receives focus. When the active window goes
 away its next mapped neighbor takes focus, wrapping if necessary. With no
 windows there is no keyboard target. Changing focus does not move tiles.

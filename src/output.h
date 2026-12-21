@@ -46,14 +46,14 @@ struct rift_window_scene {
     struct wlr_surface *main_surface;
     bool keep_ghost;
     struct rift_ghost *last_frame;
-    int source_width, source_height;
+    double content_scale; // uniform visual zoom; resizing a tile only clips
     float opacity;
     unsigned effect_frame;
 };
 bool rift_window_create(struct rift_output *, struct wlr_xdg_surface *, struct rift_window_scene *);
 void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
-    bool visible, int scene_x, int scene_y, int source_width, int source_height,
-    int x, int y, int width, int height);
+    bool visible, int scene_x, int scene_y, int clip_width, int clip_height,
+    int x, int y, int width, int height, double scale);
 void rift_window_style(struct rift_window_scene *, bool edge_to_edge, int border_width, uint32_t color);
 void rift_window_stack(struct rift_window_scene *, bool floating);
 void rift_window_effect_phase(struct rift_window_scene *, float phase);
