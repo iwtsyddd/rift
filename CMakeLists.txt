@@ -196,5 +196,8 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME native-seat-simulation COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/seat.py" $<TARGET_FILE:rift-native-fixture>)
         set_tests_properties(native-seat-simulation PROPERTIES TIMEOUT 30)
+        add_test(NAME scroll-protocol COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/pointer/axis.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
+        set_tests_properties(scroll-protocol PROPERTIES TIMEOUT 20)
     endif()
 endif()

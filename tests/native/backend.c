@@ -2,6 +2,7 @@
  * translation unit replaces native_backend.c; it cannot acquire a real seat. */
 #include "native_backend.h"
 #include "output.h"
+#include "../pointer/axis-samples.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +55,14 @@ static int command(int fd, uint32_t mask, void *data) {
         struct wlr_pointer_motion_absolute_event e={.time_msec=104,.pointer=mice,.x=x,.y=y};
         wl_signal_emit_mutable(&mice[0].events.motion_absolute, &e);
         wl_signal_emit_mutable(&mice[0].events.frame, mice);
+    } else if (!strncmp(line,"axis-trace",10) && mouse[0]) {
+        for (size_t j=0;j<sizeof(rift_axis_trace)/sizeof(*rift_axis_trace);++j) {
+            const struct rift_test_axis *a=&rift_axis_trace[j];
+            struct wlr_pointer_axis_event e={.time_msec=a->time,.pointer=mice,.delta=a->delta,
+                .delta_discrete=a->v120,.orientation=a->axis,.source=a->source,.relative_direction=a->direction};
+            wl_signal_emit_mutable(&mice[0].events.axis,&e);
+            if (a->frame_end) wl_signal_emit_mutable(&mice[0].events.frame,mice);
+        }
     } else if (!strncmp(line,"scroll",6) && mouse[0]) {
         struct wlr_pointer_axis_event e={.time_msec=105,.pointer=mice,.delta=15,.delta_discrete=120};
         wl_signal_emit_mutable(&mice[0].events.axis,&e); wl_signal_emit_mutable(&mice[0].events.frame,mice);

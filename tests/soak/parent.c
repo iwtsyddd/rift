@@ -6,6 +6,7 @@
 #error "Acceptance checks must not be compiled out"
 #endif
 #include <assert.h>
+#include "../pointer/axis-samples.h"
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
 #include <signal.h>
@@ -215,6 +216,14 @@ static int input(int fd, uint32_t mask, void *x) {
       case 9: bad_keyboard_event(false); break;
       case 10: wlr_seat_keyboard_notify_modifiers(seat, &kb.modifiers); break;
       default: assert(!"unknown QA keyboard command");
+      }
+      continue;
+    }
+    if (b[i]==254 && getenv("RIFT_QA_AXIS")) {
+      for (size_t j=0;j<sizeof(rift_axis_trace)/sizeof(*rift_axis_trace);++j) {
+        const struct rift_test_axis *a=&rift_axis_trace[j];
+        wlr_seat_pointer_notify_axis(seat,a->time,a->axis,a->delta,a->v120,a->source,a->direction);
+        if (a->frame_end) wlr_seat_pointer_notify_frame(seat);
       }
       continue;
     }

@@ -53,13 +53,26 @@ static void button(void *d, struct wl_pointer *p, uint32_t s, uint32_t t, uint32
     if (v == WL_POINTER_BUTTON_STATE_PRESSED) button_serial = s;
     printf("BTN %u %u\n", b, v);
 }
+static int scroll_damage;
 static void axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t a, wl_fixed_t v) {
+    scroll_damage=1;
+    if (getenv("RIFT_QA_AXIS")) printf("QAX %u %u %d\n",t,a,(int)v);
     printf("AXIS %u %.1f\n", a, wl_fixed_to_double(v));
 }
-static void frame(void *d, struct wl_pointer *p) { puts("FRAME"); }
+static void frame(void *d, struct wl_pointer *p) {
+    if (scroll_damage && root && getenv("RIFT_QA_AXIS_DAMAGE")) {
+        wl_surface_damage(root,24,24,64,64); wl_surface_commit(root);
+    }
+    scroll_damage=0; puts("FRAME");
+}
 static void source(void *d, struct wl_pointer *p, uint32_t s) { printf("SOURCE %u\n", s); }
-static void stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) {}
+static void stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a) { printf("STOP %u %u\n",t,a); }
 static void step(void *d, struct wl_pointer *p, uint32_t a, int32_t n) { printf("STEP %d\n", n); }
+static void value120(void *d, struct wl_pointer *p, uint32_t a, int32_t n) {
+    step(d,p,a,n);
+    if (getenv("RIFT_QA_AXIS")) printf("V120 %u %d\n",a,n);
+}
+static void dir(void *d, struct wl_pointer *p, uint32_t a, uint32_t n) { printf("DIR %u %u\n",a,n); }
 static const struct wl_pointer_listener ptr = {.enter = enter,
                                                .leave = leave,
                                                .motion = motion,
@@ -69,7 +82,7 @@ static const struct wl_pointer_listener ptr = {.enter = enter,
                                                .axis_source = source,
                                                .axis_stop = stop,
                                                .axis_discrete = step,
-                                               .axis_value120 = step};
+                                               .axis_value120 = value120, .axis_relative_direction = dir};
 static struct wl_keyboard *keyboard;
 static struct xkb_state *key_state;
 static void keymap(void *d, struct wl_keyboard *k, uint32_t f, int fd, uint32_t n) {
@@ -137,7 +150,7 @@ static void global(void *unused, struct wl_registry *r, uint32_t name, const cha
     if (!strcmp(iface, "zwp_pointer_constraints_v1"))
         constraints = 1;
     if (!strcmp(iface, "wl_seat")) {
-        seat = wl_registry_bind(r, name, &wl_seat_interface, version < 8 ? version : 8);
+        seat = wl_registry_bind(r, name, &wl_seat_interface, version < 9 ? version : 9);
         wl_seat_add_listener(seat, &sl, NULL);
     }
     if (!strcmp(iface, "wl_subcompositor"))

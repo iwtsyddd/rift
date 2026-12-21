@@ -14,6 +14,7 @@ extern "C" {
 #include <algorithm>
 #include <array>
 #include <list>
+#include <vector>
 #include <set>
 #include <cmath>
 #include <chrono>
@@ -53,24 +54,40 @@ struct Pointer::State {
     bool inside{};
     double x{}, y{};
     uint32_t enter_floor{};
-    struct Axis { bool send{}, stop{}; uint32_t time{}, stop_time{}; double delta{}; int32_t steps{}; uint32_t direction{}; };
-    std::array<Axis, 2> axes{};
+    // A single host frame can contain several samples for the SAME axis.
+    // Forward their timestamps, directions and order. Summing opposite deltas
+    // produces a fictitious zero/axis_stop and loses wheel detents.
+    struct Axis { uint32_t time, axis; double delta; int32_t steps; uint32_t direction; };
+    std::vector<Axis> axes;
+    struct Metadata { int32_t steps{}; uint32_t direction{}; };
+    std::array<Metadata,2> metadata{};
     uint32_t source = WL_POINTER_AXIS_SOURCE_WHEEL;
 
+    static int32_t saturate(int64_t n) {
+        return static_cast<int32_t>(std::clamp<int64_t>(n,INT32_MIN,INT32_MAX));
+    }
+    void steps(uint32_t ax,int64_t n) {
+        if (ax < metadata.size()) metadata[ax].steps=saturate(int64_t(metadata[ax].steps)+n);
+    }
+    void sample(uint32_t t,uint32_t ax,double delta) {
+        if (ax >= metadata.size()) return;
+        auto& m=metadata[ax];
+        axes.push_back({t,ax,delta,m.steps,m.direction});
+        m={};
+    }
     void flush_axes() {
-        for (size_t i = 0; i < axes.size(); ++i) {
-            const auto& a = axes[i];
-            if (inside && !drag_button && a.send)
-                wlr_seat_pointer_notify_axis(seat, a.time, static_cast<wl_pointer_axis>(i), a.delta,
-                    a.steps, static_cast<wl_pointer_axis_source>(source),
-                    static_cast<wl_pointer_axis_relative_direction>(a.direction));
-            if (inside && !drag_button && a.stop)
-                wlr_seat_pointer_notify_axis(seat, a.stop_time, static_cast<wl_pointer_axis>(i), 0, 0,
-                    static_cast<wl_pointer_axis_source>(source),
-                    static_cast<wl_pointer_axis_relative_direction>(a.direction));
+        // value120 (unlike legacy discrete and relative_direction) need not
+        // precede the continuous sample. Preserve any trailing wheel units.
+        if (metadata[0].steps || metadata[1].steps) for (auto it=axes.rbegin();it!=axes.rend();++it) {
+            auto& tail=metadata[it->axis].steps;
+            if (tail && it->delta) { it->steps=saturate(int64_t(it->steps)+tail);tail=0; }
         }
-        axes = {};
-        source = WL_POINTER_AXIS_SOURCE_WHEEL;
+        if (inside && !drag_button) for (const auto& a : axes)
+            wlr_seat_pointer_notify_axis(seat,a.time,static_cast<wl_pointer_axis>(a.axis),a.delta,
+                a.steps,static_cast<wl_pointer_axis_source>(source),
+                static_cast<wl_pointer_axis_relative_direction>(a.direction));
+        axes.clear(); metadata={};
+        source=WL_POINTER_AXIS_SOURCE_WHEEL;
     }
     void frame() {
         flush_axes();
@@ -235,7 +252,9 @@ struct Pointer::State {
             wlr_seat_pointer_notify_axis(s.seat,e.time_msec,e.orientation,e.delta,e.delta_discrete,
                                          e.source,e.relative_direction);
         }
-        void finish_frame(void*) { if (active()) s.frame(); }
+        void finish_frame(void*) {
+            if (active() && !s.drag_button) wlr_seat_pointer_notify_frame(s.seat);
+        }
         void remove(void*) {
             if (active()) {
                 for (uint32_t b : buttons) if (!another_holds(b)) s.button(now_ms(),b,WL_POINTER_BUTTON_STATE_RELEASED);
@@ -305,24 +324,23 @@ struct Pointer::State {
         },
         .axis = [](void* d, wl_pointer*, uint32_t t, uint32_t ax, wl_fixed_t v) {
             auto& p = *static_cast<State*>(d);
-            if (ax < 2) { auto& a = p.axes[ax]; a.send = true; a.time = t; a.delta += wl_fixed_to_double(v); }
+            p.sample(t,ax,wl_fixed_to_double(v));
             if (wl_pointer_get_version(p.host_pointer) < 5) p.frame();
         },
         .frame = [](void* d, wl_pointer*) { static_cast<State*>(d)->frame(); },
         .axis_source = [](void* d, wl_pointer*, uint32_t s) { static_cast<State*>(d)->source = s; },
         .axis_stop = [](void* d, wl_pointer*, uint32_t t, uint32_t ax) {
             auto& p = *static_cast<State*>(d);
-            if (ax < 2) { auto& a = p.axes[ax]; a.stop = true; a.stop_time = t; }
+            p.sample(t,ax,0);
         },
         .axis_discrete = [](void* d, wl_pointer*, uint32_t ax, int32_t n) {
-            if (ax < 2) static_cast<State*>(d)->axes[ax].steps = static_cast<int32_t>(
-                std::clamp<int64_t>(int64_t(n) * WLR_POINTER_AXIS_DISCRETE_STEP, INT32_MIN, INT32_MAX));
+            static_cast<State*>(d)->steps(ax,int64_t(n)*WLR_POINTER_AXIS_DISCRETE_STEP);
         },
         .axis_value120 = [](void* d, wl_pointer*, uint32_t ax, int32_t n) {
-            if (ax < 2) static_cast<State*>(d)->axes[ax].steps = n;
+            static_cast<State*>(d)->steps(ax,n);
         },
         .axis_relative_direction = [](void* d, wl_pointer*, uint32_t ax, uint32_t dir) {
-            if (ax < 2) static_cast<State*>(d)->axes[ax].direction = dir;
+            if (ax < 2) static_cast<State*>(d)->metadata[ax].direction = dir;
         },
 #ifdef WL_POINTER_WARP_SINCE_VERSION
         .warp = nullptr, // bind at most v9
