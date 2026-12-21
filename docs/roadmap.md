@@ -1,102 +1,65 @@
 # Rift roadmap
 
-For usage and configuration, start with the [documentation](README.md).
-This page records milestone acceptance and the work still ahead.
+## Current state
 
-## 09 · Nested acceptance complete
+Rift is a working nested compositor for one output. Native Wayland apps run
+inside its window, while the host compositor still owns the display and input
+devices. The [documentation](README.md) covers the workflow and configuration;
+the [nested smoke test](nested-smoke.md) describes how to verify it.
 
-True fullscreen hides Eidos and releases its space and input area. Both the
-XDG client path and Mod+F were tested in a live Wayland session. The integrated
-Vulkan run included real kitty instances, Lua style reload and input isolation.
-No new buffers were submitted to the parent in any of the three one-second
-idle samples (empty, tiled and fullscreen).
+Native DRM/KMS, physical seat handling and session locking are not implemented.
+The milestones below define what to verify before treating Rift as a standalone
+desktop, not release dates.
 
-On the RX 6800 XT test PC, with a 907 × 464 nested output and two idle kitty
-windows, the Rift process used 10.75 MiB PSS on Pixman and 31.85 MiB on Vulkan.
-These are RAM measurements for Rift alone, excluding the parent, apps and VRAM.
+## Next milestones
 
-## 09.5 · Nested customization and input acceptance complete
+### 10 · Native Wayland session
 
-- Lua motion tracks cover open, close, retile and focus. Optional GLSL
-  overlays play with window events. [Kiln and Meniscus](style-presets.md)
-  show two styles without changing the default.
-- Eidos adds arithmetic, an offline emoji picker and opt-in local app icons.
-  The panel shows read-only Wi-Fi and Bluetooth status and can run
-  [custom widgets](widgets.md) in Lua or opt-in trusted Python.
-- Hover focuses tiled windows by default. Terminals and literal command
-  shortcuts are configurable in [keys.conf](../config/keys.conf).
+1. Add an opt-in DRM/KMS backend for one physical output and a libinput seat.
+   Keep the nested backend available and leave existing login defaults unchanged.
+2. On AMD hardware, verify that a real Wayland client presents on the monitor
+   and receives physical keyboard and pointer input.
+3. Verify VT switch away and back, suspend/resume, and clean exit to the
+   previous session or TTY. Test recovery from startup and runtime failure
+   before recommending an unattended or default login.
 
-The nested Wayland smoke passed on Pixman and RADV Vulkan (RX 6800 XT),
-including real kitty clipboard round trips, window modes, focus and reloads.
-No new buffers were submitted to the parent in any of the one-second idle
-samples (empty, tiled and fullscreen). The widget smoke checked two live
-adapter updates; a separate no-EGL build kept the chosen palette and Lua
-motion without the overlay. These checks do not cover a DRM session,
-physical input, suspend or another GPU.
+Nested presentation does not count toward native acceptance.
 
-In one side-by-side 907 × 464 run with two idle kitty windows, 09 → 09.5
-Rift PSS was 11.14 → 11.64 MiB on Pixman and 31.78 → 25.34 MiB on Vulkan.
-After 12 additional create/close cycles and reopening two windows, it was
-11.66/24.67 MiB. This is a short default-style check of the Rift process
-alone, excluding the parent, apps and VRAM.
+### 11 · Session locking and hardware validation
 
-## 0.09.6 · Nested workspace and shell controls
+1. Implement session locking for the native backend. Verify that unlocked
+   clients receive neither input nor presentation while the session is locked.
+2. Verify that the session stays locked if the lock client crashes, and that
+   VT switching and suspend/resume do not expose the unlocked session.
+3. Repeat native display, input, recovery and lock checks on AMD and NVIDIA.
+   Report each tested configuration separately before calling Rift ready for
+   daily use.
 
-- Nine numbered workspaces on the nested output. Each keeps its focus and
-  fullscreen/maximize state; sending the focused window stays on the source
-  workspace. Implicit shortcuts yield to existing explicit keys.
-- Eidos shows the current workspace and window count. Launcher results scroll
-  in place with Page Up/Down and Home/End, and long queries keep their latest
-  input visible.
-- Passed 11 Release tests and live nested workspace, focus and long-list
-  launcher checks. A 30-minute isolated Pixman run at 1280 × 720 verified
-  91 workspace cycles, 10 Vim editing sessions and 6 terminal reopens.
-  Rift used 23.36 MiB PSS at the last steady sample and 14.39 MiB after the
-  clients closed. These figures exclude the parent compositor, apps and VRAM.
-  This run does not cover DRM, physical input or Vulkan.
+### Deferred scope
 
-- In four fresh Pixman runs per version with two kitty clients, median
-  Rift PSS was 18.18 MiB in both 09.5 and the earlier 09.6 development
-  snapshot. This is a separate short comparison using the same output and
-  workload on both snapshots; it predates the quick settings and floating changes.
-- [Eidos quick settings](quick-settings.md) opens from the status indicators
-  or Mod+S. It controls host audio and playback and shows read-only network
-  and Bluetooth state; brightness, battery and Mako do-not-disturb depend
-  on available host services or hardware. Restricted Lua tables can choose
-  card order, widths, layout, icons, labels and native controls. They cannot
-  run actions or add providers. The private smoke uses virtual audio sinks
-  and a synthetic MPRIS player, not physical devices or live desktop services.
-- [Floating windows](floating.md) can be toggled with Mod+V, moved with
-  Mod+left-drag and resized with Mod+right-drag. A window keeps its floating
-  rectangle across workspace and mode changes. Opt-in `float = app.id`
-  rules match the exact, case-sensitive Wayland app ID at map time; initial
-  maximize and fullscreen requests still take precedence. The nested
-  integration fixture covers geometry, tiling neighbors, focus, remapping
-  and a popup, not arbitrary app or desktop compatibility.
+A stable Eidos extension API, custom quick-settings providers, pointer lock and
+confinement, and broader host-service and client compatibility are not
+implemented. Rift does not claim Hyprland config or plugin compatibility.
+Past work on other compositors is not acceptance evidence for Rift.
 
-## 0.09.7 · Workspace strip and smoother window outlines
+## Nested milestone history
 
-- [Eidos](eidos.md#workspace-strip) shows nine clickable workspace numbers.
-  Active, occupied and empty workspaces look different. A very narrow panel
-  shows one cycling control instead. The strip respects existing input grabs
-  and fullscreen, and its accent, radius and occupancy marks are configurable.
-- Window corners and the inner edge of their outlines are anti-aliased.
-  Straight edges, theme settings and input regions stay unchanged.
-- Clicks, focus and occupied-state changes were verified in isolated nested
-  Pixman sessions. Dark and light corner captures were checked at 100% and
-  with the parent compositor scaling the nested window to 125%. This does
-  not verify native fractional rendering, Vulkan or a native DRM session.
-- The unused Rust layout sketch was removed. The compositor build remains C/C++.
+| Milestone | What was verified |
+| --- | --- |
+| 09 | Real kitty clients, XDG fullscreen and Mod+F, theme reload and input isolation. An integrated Vulkan run submitted no new parent buffers in three one-second idle samples (empty, tiled and fullscreen). |
+| 09.5 | Native Wayland clipboard round trips, window modes, focus and reloads in nested Pixman and RADV Vulkan on RX 6800 XT. Widget smoke saw two live adapter updates; a no-EGL build kept palette and motion without shader overlays. |
+| 0.09.6 | 11 Release tests and live workspace, focus and long-list launcher checks. A 30-minute isolated Pixman soak covered 91 workspace cycles, 10 Vim editing sessions and six terminal reopens. Quick-settings smoke used virtual audio and synthetic MPRIS; the floating-window fixture covered geometry, focus, remapping and a popup. |
+| 0.09.7 | Isolated nested Pixman checks covered workspace strip clicks, focus and occupied state. Dark and light corner captures were checked at 100% and at 125% host scaling, not native fractional rendering. |
 
-## Remaining milestones
+### Historical memory measurements
 
-1. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
-   backend. Test actual presentation, physical input, VT switching, suspend
-   and safe exit on AMD first. Keep nested mode and leave login defaults alone.
-2. **11 · Lock and hardware acceptance.** Implement session locking, verify
-   input isolation and that a crashed lock client leaves the session locked.
-   Test AMD and NVIDIA separately before treating Rift as a daily desktop.
+These are Rift process PSS measurements, excluding the parent compositor,
+clients and VRAM. Rows describe separate runs and should not be compared as
+one benchmark.
 
-Eidos Lua configuration is not a stable extension API. Custom quick-settings
-providers and broader host-service and client compatibility are not complete.
-Pointer lock/confine is still deferred.
+| Run | Setup | Rift PSS |
+| --- | --- | --- |
+| 09 baseline | RX 6800 XT, 907 × 464, two idle kitty windows | 10.75 MiB Pixman; 31.85 MiB Vulkan |
+| 09 → 09.5 comparison | Side by side at 907 × 464, two idle kitty windows | Pixman 11.14 → 11.64 MiB; Vulkan 31.78 → 25.34 MiB. On 09.5 after 12 additional create/close cycles and reopening two windows: 11.66/24.67 MiB. |
+| 09.5 vs. early 09.6 development | Four fresh Pixman runs per snapshot, same output and two kitty clients; predates quick settings and floating | Median 18.18 MiB on both snapshots |
+| 0.09.6 soak | Isolated Pixman, 1280 × 720, 30 minutes | 23.36 MiB at the final steady sample; 14.39 MiB after clients closed |
