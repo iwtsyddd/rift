@@ -1,0 +1,19 @@
+# Rift documentation
+
+## Run Rift
+
+- [Build and run](build.md): dependencies, renderer selection and current limits.
+- [Keyboard and focus](seat.md): defaults, command bindings, terminal and workspaces.
+- [Pointer](pointer.md) and [floating windows](floating.md): mouse behavior, window geometry and float rules.
+
+## Configure Eidos
+
+- [Eidos shell](eidos.md): launcher, app icons and the workspace strip.
+- [Quick settings](quick-settings.md) and [widgets](widgets.md): host controls, status and custom panel entries.
+- [Style presets](style-presets.md), [window motion](window-motion.md) and [GLSL overlays](glsl-effects.md): palette, layout, animations and optional shaders.
+
+## Develop and verify
+
+- [Nested smoke test](nested-smoke.md): verify visible client frames, keyboard input, resize and shutdown.
+- [XDG lifecycle](xdg-lifecycle.md) and [soak tests](../tests/soak/README.md): window lifecycle and longer test runs.
+- [Roadmap](roadmap.md): completed milestones and work toward a native session.

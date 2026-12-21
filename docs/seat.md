@@ -14,8 +14,9 @@ grabbed popup without activating the window behind it.
 | --- | --- |
 | Super+J / Super+K | Next / previous mapped window in opening order; wraps. |
 | Super+Enter / Super+T | Start the configured terminal (kitty by default) on this Rift instance's Wayland socket. |
-| Super+R | Reload local Eidos theme and shortcut settings, retaining the last good settings on error. |
+| Super+R | Reload shortcut, style and widget settings. |
 | Super+Space | Open the modal application search. |
+| Super+S | Open [Eidos quick settings](quick-settings.md). |
 | Super+M | Maximize the focused window below/above the visible panel. Press again to restore its previous geometry. |
 | Super+V | Toggle [floating](floating.md). Mod+left drag moves it; Mod+right drag resizes it. |
 | Super+F | Toggle fullscreen on the active window inside the Rift output. |
@@ -53,8 +54,8 @@ shortcuts and custom commands cannot steal its focus.
 
 ## Custom keys and commands
 
-Use an owner-controlled `~/.config/rift/keys.conf` (or
-`$XDG_CONFIG_HOME/rift/keys.conf`). For example:
+Copy [the example keys.conf](../config/keys.conf) to
+`${XDG_CONFIG_HOME:-$HOME/.config}/rift/keys.conf` and edit the copy. For example:
 
 ```ini
 focus_follows_mouse = true

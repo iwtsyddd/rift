@@ -1,4 +1,4 @@
-# Nested Rift smoke (C++)
+# Nested smoke test
 
 Run this from an existing Linux Wayland desktop. Rift runs as a normal window
 of the current compositor, then hosts one native Wayland client on a second
@@ -7,8 +7,8 @@ host settings, or run the test as root.
 
 ## 1. Build on the desktop
 
-In host terminal A, use **Bash** from the checkout containing the C++ runtime.
-The initial README-only commit does not contain a build.
+In host terminal A, use **Bash** from the source checkout. See
+[build dependencies](build.md#dependencies) before configuring.
 
 ```bash
 git rev-parse HEAD

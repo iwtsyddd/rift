@@ -1,11 +1,16 @@
 # Eidos shell
 
+Eidos provides the app launcher and status panel inside Rift. Press
+**Mod+Space** to search installed apps. The panel includes a workspace strip,
+[status widgets](widgets.md) and [quick settings](quick-settings.md).
+
 ## Styling the shell
 
-Start with [the annotated style sheet](../themes/style.lua) or
-[Ember](../themes/ember.lua), a warm bottom strip with a rounded launcher that
-fades in near the top. To preview either without changing your config, run
-`RIFT_STYLE="$PWD/themes/ember.lua" /path/to/rift` from the checkout.
+Rift defaults to [Graphite](../themes/graphite.lua). Start a custom style
+with the [annotated style sheet](../themes/style.lua), or browse the
+[style presets](style-presets.md). To preview [Ember](../themes/ember.lua)
+without changing your config, run
+`env -u WAYLAND_SOCKET RIFT_STYLE="$PWD/themes/ember.lua" ./build/rift` from the checkout.
 
 Copy your choice to `~/.config/rift/style.lua` (or `$XDG_CONFIG_HOME/rift/style.lua`).
 Edit it and press **Mod+R** inside Rift, including while searching. No client

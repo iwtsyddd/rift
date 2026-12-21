@@ -1,13 +1,7 @@
 # Rift roadmap
 
-## In the nested prototype
-
-The C++ build has XDG windows, tiling, keyboard and pointer focus, shortcuts,
-the built-in Eidos panel, app search and launch, reloadable Lua themes,
-rounded outlines and window animations. Pixman is the default renderer;
-opt-in Vulkan was tested on RX 6800 XT (RADV). The live nested tests cover
-two real kitty clients, resizing, popups, focus, theme reload and a clean exit.
-Eidos intentionally has no window titles, tabs or titlebar buttons.
+For usage and configuration, start with the [documentation](README.md).
+This page records milestone acceptance and the work still ahead.
 
 ## 09 · Nested acceptance complete
 
@@ -93,9 +87,6 @@ alone, excluding the parent, apps and VRAM.
   with the parent compositor scaling the nested window to 125%. This does
   not verify native fractional rendering, Vulkan or a native DRM session.
 - The unused Rust layout sketch was removed. The compositor build remains C/C++.
-
-The version shown by `rift --version` is exactly `0.09.7`. Rift uses that
-as a project version label, not a Semantic Versioning identifier.
 
 ## Remaining milestones
 

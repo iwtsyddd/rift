@@ -1,85 +1,32 @@
-# Rift
+<div align="center">
+  <img src="./icon.svg" width="72" height="72" alt="">
+  <h1>Rift</h1>
+  <p>A nested tiling Wayland compositor for Linux.</p>
+  <p><a href="docs/README.md">Documentation</a> · <a href="docs/roadmap.md">Roadmap</a></p>
+</div>
 
-Rift is a tiling Wayland compositor that runs **inside** your existing Linux
-Wayland desktop. Windows tile in opening order. Eidos, its built-in shell,
-handles app search and a small status panel. No desktop settings need to change.
+Rift opens as a window inside your Wayland desktop and tiles the native Wayland
+apps you start inside it. Eidos, its built-in shell, provides an app launcher
+and a workspace panel. Rift is an experimental compositor, not a standalone
+desktop session.
 
-For what works today, recent changes and what comes next, see the
-[roadmap](docs/roadmap.md).
+## Try it
 
-## Run it
-
-Build from a terminal on a Wayland desktop, not from a TTY. Build requirements:
-a C++20 and C11 compiler, CMake 3.20+, Ninja, pkg-config, wlroots **0.20.2+ in
-the 0.20 series**, Wayland client/server (client 1.24+), Wayland protocols and
-scanner, Lua 5.4 or 5.5, PangoCairo, GIO (gio-unix), Pixman and xkbcommon.
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-env -u WAYLAND_SOCKET ./build/rift
-```
-
-Open a terminal with **Super+Enter** inside the Rift window (defaults to
-kitty). If the host intercepts Super, launch with
-`env -u WAYLAND_SOCKET RIFT_MOD=alt ./build/rift`. Quit by closing Rift's
-outer window.
-
-Pixman is the default renderer. To opt in to wlroots Vulkan, set
-`RIFT_RENDERER=vulkan`. Optional build dependencies: EGL + GLES2 for GLSL
-effects and librsvg 2.52+ + libxml2 for SVG launcher icons. For a private
-wlroots prefix, manual client connection, or Vulkan requirements, see
-[the nested smoke guide](docs/nested-smoke.md). Print the build version with
-`./build/rift --version` and run tests with
-`ctest --test-dir build --output-on-failure`.
-
-## Controls
-
-| Default | Action |
-| --- | --- |
-| Mod+Enter / Mod+T | Open your terminal |
-| Mod+Space | Search installed apps in Eidos |
-| Mod+J / Mod+K | Cycle focus on the current workspace; hovering also focuses by default |
-| Mod+1…9 | Switch workspace |
-| Mod+Shift+1…9 | Send the focused window to another workspace without following |
-| Mod+Q | Ask the focused window to close |
-| Mod+M / Mod+F | Maximize with the panel visible / go fullscreen |
-| Mod+R | Reload keys, style and widgets |
-
-`Mod` is Super unless overridden. Copy [keys.conf](config/keys.conf) to
-`${XDG_CONFIG_HOME:-$HOME/.config}/rift/` to change shortcuts, choose another
-terminal (for example `terminal_command = foot --title "Rift terminal"`), set
-`focus_follows_mouse = false` for click-only focus, or bind a literal command:
-
-```ini
-exec Mod+Shift+b = firefox --private-window
-```
-
-Commands are executable + arguments, not shell expressions. Existing explicit
-shortcuts take precedence over implicit workspace defaults. See
-[keyboard and focus](docs/seat.md#numbered-workspaces) for remapping. Run
-`./build/rift --list-bindings` to see what a new process will load.
-
-## Eidos
-
-Start with [Eidos basics](docs/eidos.md) for launcher use, shell styling and
-icons. [Widgets](docs/widgets.md) covers panel configuration and examples.
-
-[Graphite](themes/graphite.lua) is the default look. To try another
-[style preset](docs/style-presets.md) without replacing your config:
+From a terminal in your existing Wayland session, install the
+[build dependencies](docs/build.md#dependencies) and run these commands from
+the source checkout:
 
 ```sh
-env -u WAYLAND_SOCKET RIFT_STYLE="$PWD/themes/kiln.lua" ./build/rift
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug &&
+  cmake --build build &&
+  env -u WAYLAND_SOCKET ./build/rift
 ```
 
-For your own style, start with [style.lua](themes/style.lua).
+With the Rift window focused, press **Super+Enter** to open a terminal (kitty
+by default) or **Super+Space** to search for apps. If your desktop intercepts
+Super, launch with `env -u WAYLAND_SOCKET RIFT_MOD=alt ./build/rift`. To quit,
+close the outer Rift window.
 
-## Scope
-
-Nested Wayland only. Rift doesn't run a native DRM/KMS session, act as a display
-manager, lock your desktop, or run X11 apps through XWayland. The panel isn't a
-StatusNotifierItem/AppIndicator tray. GLSL can add transparent overlays to
-tiles during window events; it doesn't sample app pixels or blur a backdrop.
-
-[Roadmap](docs/roadmap.md) · [Keyboard and focus](docs/seat.md) ·
-[Pointer behavior](docs/pointer.md) · [XDG lifecycle](docs/xdg-lifecycle.md)
+See the [build guide](docs/build.md) for private wlroots installs and renderer
+options, or [keyboard and focus](docs/seat.md) to change shortcuts and the
+default terminal.
