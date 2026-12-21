@@ -68,5 +68,28 @@ Rift's window/launcher animation interpolation already uses elapsed monotonic
 time; the next evaluation is requested on a backend frame event only while
 needed. The stable presentation-time global lets clients request real
 presentation feedback for a sampled surface; custom rendering must mark the
-actual surface before committing the output, including popups. This does not
+actual surface before committing the output, including popups. A completely covered sampled rectangle is not reported as
+presented. Coverage is conservative for transparent textures and overlays;
+Rift never waits for a pixel readback to answer a timing request. A failed
+output commit immediately discards its pending feedback. This does not
 replace Wayland frame callbacks or change scroll deltas.
+
+## Repeatable private client benchmark
+
+Build `tests/soak/build-parent.sh` as described in
+[the private soak suite](../tests/soak/README.md). Run consecutive comparisons,
+not two simultaneous compositors competing for the GPU:
+
+```sh
+python3 tests/soak/pacing.py /path/to/baseline-build /path/to/candidate-build \
+    /path/to/parent-build/rift-qa-parent --render-node /dev/dri/renderD128
+```
+
+It creates a fresh HOME, seat, display and document for each run, uses real
+Kitty + less, and captures output feedback on each binary with the same
+test-only observer. The fixture takes the compositor's native input path using
+a headless output; it does not perform KMS scanout. The private parent covers
+the nested path. Raw files stay in the reported temporary directories. The
+motion window includes application-launch and idle gaps; use the trace's
+`interval_compositor_animation` metric to isolate subsequent animation frames.
+A headless timer requested at 260000 mHz is **not** a physical 260 Hz panel.

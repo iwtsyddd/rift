@@ -15,3 +15,7 @@ cc -std=c11 -O2 -Wall -Wextra -DWLR_USE_UNSTABLE -I. -Wl,-rpath-link,"$(pkg-conf
 cc -std=c11 -O2 -Wall -Wextra -fPIC -shared -DWLR_USE_UNSTABLE \
     $(pkg-config --define-prefix --cflags wlroots-0.20 wayland-server) \
     "$src/exit-watch.c" -ldl -o rift-qa-exit-watch.so
+# Passive capture for pacing.py; not installed, launched on the private fixture only.
+cc -std=c11 -O2 -Wall -Wextra -fPIC -shared -DWLR_USE_UNSTABLE \
+    $(pkg-config --define-prefix --cflags wlroots-0.20 wayland-server) \
+    "$src/pacing-watch.c" -ldl -o rift-qa-pacing-watch.so
