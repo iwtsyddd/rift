@@ -20,6 +20,9 @@ If using a privately extracted wlroots package, set its lib/pkgconfig directory
 in `PKG_CONFIG_PATH` when building and its lib directory in `LD_LIBRARY_PATH`
 when running. No CMake, compositor, system or host settings are changed.
 
+- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
+  and tests click routing, hidden window counts, focus, grabs and fullscreen.
+  Append `--tiny` to verify all nine desks on a 42-pixel-wide private output.
 - **quick.py** is a separate [quick-settings acceptance test](../../docs/quick-settings.md#verify-without-touching-your-desktop). The parent accepts synthetic clicks as well as keys, all from its private pipe.
 - **bench** runs the common 09.5/09.6 path: open two actual Kitty terminals
   through a shortcut and the application launcher, verify tiling and routed

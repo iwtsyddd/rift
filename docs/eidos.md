@@ -46,6 +46,26 @@ limits file size to 16 KiB, Lua memory to 512 KiB and VM work to 50k
 instructions. These in-process limits are not isolation for untrusted code.
 See [window motion](window-motion.md) for all four animation events.
 
+## Workspace strip
+
+Click a numbered cell to switch to that workspace. The solid accent is your
+current desk. An occupied desk has a softer tint and up to three dots for
+mapped windows; empty desks are dim. The strip does not scan app icons or
+capture previews. On wide panels the exact current window count appears
+beside it. The status widgets still open quick settings.
+
+On narrow panels the brand and count give way first. A shorter strip follows
+the current desk. If only two cells fit they show the current and next desk;
+a single cell shows the current number with a chevron and cycles on click.
+The existing Mod+1…9 bindings always address the full set outside shell or
+client grabs. Fullscreen hides the strip; maximize keeps it.
+
+Use `panel.desk_accent` to override the active outline color **on the strip
+only**. `panel.desk_radius` sets cell corners (0–40, default 8);
+`panel.desk_marks = false` hides the dots without hiding occupied states.
+Typography, alignment and inset follow the other `panel` keys. Mod+R reloads
+these settings without moving focus.
+
 ## Which apps and icons appear?
 
 The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it.

@@ -8,10 +8,11 @@ int main() {
         current.edge != rift::PanelEdge::Bottom || current.height != 36 ||
         current.border_width != 8 || current.border_active != 0xbbccdd09 || current.border_inactive != 0x123456ff ||
         current.open_mode != OpenMode::Scale || current.layout_duration_ms != 95 || current.open_duration_ms != 1000 || current.background != 0x10203040 || current.foreground != 0xabcdefff) return 1;
-    if (!parse_theme("return {panel={font='Monospace Bold',font_size=16,align='end',radius=9,padding=8},"
+    if (!parse_theme("return {panel={font='Monospace Bold',font_size=16,align='end',radius=9,padding=8,desk_radius=4,desk_accent='#ddaabb',desk_marks=false},"
         "launcher={show_icons=true,width=540,height=272,font='Sans 14',anchor='start',input='#11223399',"
         "border_width=0,background='#102030',foreground='#cddcde',duration_ms=80,ease='in-out'}}",current,err) ||
         current.panel.font != "Monospace Bold" || current.panel.font_size != 16 || current.panel.align != Align::End ||
+        current.panel.desk_radius != 4 || current.panel.desk_accent != 0xddaabbff || current.panel.desk_marks ||
         current.panel.radius != 9 || current.panel.padding != 8 || current.launcher.width != 540 ||
         !current.launcher.show_icons || current.launcher.height != 272 || current.launcher.anchor != Align::Start || current.launcher.input != 0x11223399 ||
         current.launcher.background != 0x102030ff || current.launcher.foreground != 0xcddcdeff ||
@@ -19,6 +20,7 @@ int main() {
         return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
+         "return {panel={desk_radius=41}}","return {panel={desk_accent=false}}","return {panel={desk_marks=1}}",
          "return {panel=1}", "return {launcher=function() end}", "return {panel={font_size=0}}",
          "return {panel={font='  '}}", "return {panel={font='a\\0b'}}", "return {launcher={anchor='west'}}",
          "return {launcher={radius=-1}}", "return {launcher={width=999999999}}", "return {launcher={border='#zzff00'}}",

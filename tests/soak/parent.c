@@ -30,7 +30,7 @@
 #include <wlr/types/wlr_xdg_shell.h>
 #include <xkbcommon/xkbcommon.h>
 
-enum { W = 1280, H = 720 };
+static unsigned W = 1280, H = 720;
 static struct wl_display *d;
 static struct wlr_scene *s;
 static struct wlr_output *o;
@@ -84,6 +84,12 @@ static void map(struct wl_listener *l, void *x) {
   assert(t->app_id && !strcmp(t->app_id, "org.rift.Nested"));
   wlr_seat_keyboard_notify_enter(seat, t->base->surface, kb.keycodes,
                                  kb.num_keycodes, &kb.modifiers);
+  if (W!=1280 || H!=720) {
+    // The nested backend maps its initial 1280x720 buffer before subscribing
+    // to later resizes. Send the test size once the wrapper exists.
+    wlr_xdg_toplevel_set_size(t, W, H);
+    wlr_xdg_surface_schedule_configure(t->base);
+  }
   puts("MAPPED");
 }
 static void gone(struct wl_listener *l, void *x) {
@@ -128,13 +134,15 @@ static int input(int fd, uint32_t mask, void *x) {
     if (wanted) {
       xy[4-wanted]=b[i];
       if (--wanted==0 && t && t->base->surface->mapped) {
-        double px=xy[0]+256*xy[1],py=xy[2]+256*xy[3];
+        // High two x bits: 0 click, 1 down, 2 up, 3 motion only.
+        unsigned action=xy[1] >> 6;
+        double px=xy[0]+256*(xy[1]&63),py=xy[2]+256*xy[3];
         assert(px<W && py<H);
         uint32_t time=(uint32_t)(ns()/1000000);
         wlr_seat_pointer_notify_enter(seat,t->base->surface,px,py);
         wlr_seat_pointer_notify_motion(seat,time,px,py);
-        wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_PRESSED);
-        wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_RELEASED);
+        if (!action || action==1) wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_PRESSED);
+        if (!action || action==2) wlr_seat_pointer_notify_button(seat,time,BTN_LEFT,WL_POINTER_BUTTON_STATE_RELEASED);
         wlr_seat_pointer_notify_frame(seat);
       }
       continue;
@@ -155,7 +163,13 @@ static int stop(int signo, void *display) {
   wl_display_terminate(display);
   return 0;
 }
-int main(void) {
+int main(int argc, char **argv) {
+  // Optional private test output dimensions. No host configuration involved.
+  if (argc != 1) {
+    char extra;
+    assert(argc == 2 && sscanf(argv[1], "%ux%u%c", &W, &H, &extra) == 2 &&
+           W && H && W <= 4096 && H <= 4096);
+  }
   assert(!getenv("WAYLAND_DISPLAY") && !getenv("WAYLAND_SOCKET") &&
          !getenv("DISPLAY"));
   setvbuf(stdout, NULL, _IOLBF, 0);

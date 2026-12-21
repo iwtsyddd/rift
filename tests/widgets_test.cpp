@@ -66,7 +66,7 @@ void icon_test(const fs::path& dir) {
     auto config = dir/"icons.lua"; put(config,"return {{image='test-battery',icon='*'}}");
     WidgetService svc; CHECK(svc.start(config,dir/"sys",false));
     auto snapshot=receive(svc); CHECK(snapshot.size()==1 && snapshot[0].image);
-    auto panel = render(160,28,Style{},0,snapshot); CHECK(panel.argb[14*160+140]==0xffff0000);
+    auto panel = render(160,28,Style{},{},snapshot); CHECK(panel.argb[14*160+140]==0xffff0000);
     CHECK(chmod(path.c_str(),0666)==0); svc.reload(); snapshot=receive(svc);
     CHECK(!snapshot[0].image && snapshot[0].icon=="*");
 }
@@ -159,7 +159,7 @@ void adapters(const fs::path& dir) {
 int main(int argc,char** argv) {
     try {
         if (argc==4) {
-            auto pixels = render(std::stoi(argv[2]),28,Style{},0,{{"wifi","",Signal::Off},
+            auto pixels = render(std::stoi(argv[2]),28,Style{},{},{{"wifi","",Signal::Off},
                 {"bluetooth","",Signal::On},{"","LUA70",Signal::On},{"",argv[3],Signal::On}});
             std::ofstream out(argv[1],std::ios::binary);
             out << "P6\n" << pixels.width << ' ' << pixels.height << "\n255\n";
@@ -171,10 +171,10 @@ int main(int argc,char** argv) {
         CHECK(mkdtemp(tmp)); fs::path dir(tmp);
         struct Cleanup { fs::path dir; ~Cleanup(){ fs::remove_all(dir); } } cleanup{dir};
         specs(); system_test(dir/"sys"); icon_test(dir); quick_worker(dir); adapters(dir);
-        auto a=render(180,28,Style{},0,{{"wifi","",Signal::Off}});
-        auto b=render(180,28,Style{},0,{{"wifi","",Signal::On}});
-        CHECK(a.argb!=b.argb && b.argb!=render(180,28,Style{},0).argb);
-        CHECK(render(1,1,Style{},0,{{"","long"}}).argb.size()==1);
+        auto a=render(180,28,Style{},{},{{"wifi","",Signal::Off}});
+        auto b=render(180,28,Style{},{},{{"wifi","",Signal::On}});
+        CHECK(a.argb!=b.argb && b.argb!=render(180,28,Style{},{}).argb);
+        CHECK(render(1,1,Style{},{},{{"","long"}}).argb.size()==1);
         std::puts("widget status, Lua bounds, Python trust/limits, atomic reload and rendering PASS");
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

@@ -183,12 +183,13 @@ struct Session {
         });
         return !closing.empty();
     }
-    std::size_t panel_count{}, painted_workspace{};
+    rift::eidos::DeskState painted_desks;
+    rift::eidos::PanelTargets panel_targets;
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
     wl_event_source* widget_events{};
     bool quick{},outputs{},card_ready{};
-    int quick_page{}, selected_hit=-1,status_left{};
+    int quick_page{}, selected_hit=-1;
     std::string feedback;
     std::vector<rift::eidos::Card> cards;
     std::vector<rift::eidos::Hit> hits;
@@ -279,8 +280,13 @@ struct Session {
     }
     bool shell_press(double x,double y,uint32_t b){
         if(!quick) {
-            if(b!=BTN_LEFT || launcher.visible || !graphics.panel || x<status_left || x>=graphics.panel_w ||
+            if(b!=BTN_LEFT || launcher.visible || !graphics.panel || x<0 || x>=graphics.panel_w ||
                y<graphics.panel_y || y>=graphics.panel_y+graphics.panel_h)return false;
+            if (auto desk=panel_targets.desk_at(x,y-graphics.panel_y)) {
+                workspace_key({*desk,false});
+                return true;
+            }
+            if (x<panel_targets.status_left) return false;
             open_quick();return true;
         }
         if(b!=BTN_LEFT)return true;
@@ -331,8 +337,8 @@ struct Session {
         if (!graphics.output) return false;
         int w{}, h{};
         rift_output_size(&graphics, &w, &h);
-        const auto count = static_cast<std::size_t>(std::ranges::count_if(
-            windows, [this](const Window& w){ return w.mapped && here(w); }));
+        rift::eidos::DeskState state{desks.current()};
+        for (const auto& win:windows) if (win.mapped) ++state.mapped[win.workspace];
         int ph = std::min(h, candidate.height);
         const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
         if (mode().fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
@@ -340,17 +346,19 @@ struct Session {
             close_quick(); reserve = {}; style = candidate;
             return true;
         }
-        if (graphics.panel && candidate == style && widgets == painted_widgets && count == panel_count &&
-            painted_workspace == desks.current() && graphics.panel_w == w && graphics.panel_h == ph && graphics.panel_y == y) return true;
+        if (graphics.panel && candidate == style && widgets == painted_widgets && state == painted_desks &&
+            graphics.panel_w == w && graphics.panel_h == ph && graphics.panel_y == y) return true;
         try {
-            const auto pixels = rift::eidos::render(w, ph, candidate, count, widgets, desks.current()+1,&status_left);
+            rift::eidos::PanelTargets next;
+            const auto pixels = rift::eidos::render(w, ph, candidate, state, widgets, &next);
             if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
+            panel_targets=next;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "rift: Eidos render: %s\n", e.what());
             return false;
         }
-        reserve = {candidate.edge, ph}; style = candidate; panel_count = count;
-        painted_workspace = desks.current(); painted_widgets = widgets;
+        reserve = {candidate.edge, ph}; style = candidate; painted_desks = state;
+        painted_widgets = widgets;
         return true;
     }
     Hook input, keyboard_gone, key, mods;

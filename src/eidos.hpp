@@ -1,6 +1,7 @@
 #pragma once
 #include "layout.hpp"
 #include "widgets.hpp"
+#include "workspaces.hpp"
 #include "motion.hpp"
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,9 @@ struct PanelStyle {
     std::string font = "Sans Medium";
     int font_size = 13, padding = 10, radius = 0;
     Align align = Align::Start;
+    int desk_radius = 8;
+    bool desk_marks = true;
+    std::optional<std::uint32_t> desk_accent;
     bool operator==(const PanelStyle&) const = default;
 };
 struct LauncherStyle {
@@ -52,6 +56,22 @@ struct Panel {
     int width, height;
     std::vector<std::uint32_t> argb; // Cairo native premultiplied AARRGGBB
 };
-Panel render(int width, int height, const Style&, std::size_t mapped,
-             const std::vector<Widget>& widgets = {}, std::size_t workspace = 1, int* status_left = nullptr);
+struct DeskState {
+    std::size_t active{}; // Zero-based throughout; only labels are one-based.
+    std::array<std::size_t,workspace_count> mapped{};
+    bool operator==(const DeskState&) const = default;
+};
+struct PanelTargets {
+    int status_left{};
+    std::array<Rect,workspace_count> desks{}; // keyed by the action's destination
+    std::optional<std::size_t> desk_at(double x,double y) const {
+        for (std::size_t i=0;i<desks.size();++i) {
+            const auto& r=desks[i];
+            if (x>=r.x && y>=r.y && x<r.x+r.width && y<r.y+r.height) return i;
+        }
+        return {};
+    }
+};
+Panel render(int width, int height, const Style&, const DeskState& = {},
+             const std::vector<Widget>& widgets = {}, PanelTargets* targets = nullptr);
 }
