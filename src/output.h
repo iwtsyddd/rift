@@ -13,6 +13,7 @@ struct wl_surface;
 struct wlr_output_layout;
 struct rift_output {
     struct rift_ghost *ghosts;
+    struct rift_scroll_stats *scroll_stats;
     struct wlr_backend *backend, *input;
     struct wlr_session *session;
     struct wl_signal *activation, *input_added, *input_destroy;

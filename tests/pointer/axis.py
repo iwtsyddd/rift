@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
     env=dict(PATH=os.environ["PATH"],LANG="C.UTF-8",HOME=tmp,XDG_RUNTIME_DIR=tmp,
         XDG_CONFIG_HOME=str(cfg.parent), XDG_CACHE_HOME=str(run/"cache"),
         XDG_DATA_HOME=str(run/"data"),XDG_DATA_DIRS=str(run/"empty"),RIFT_RENDERER="pixman",
-        RIFT_QA_AXIS="1",LIBSEAT_BACKEND="seatd",SEATD_SOCK=str(run/"no-seat"),
+        RIFT_QA_AXIS="1",RIFT_SCROLL_STATS="1",LIBSEAT_BACKEND="seatd",SEATD_SOCK=str(run/"no-seat"),
         DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-bus"),DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-bus"))
     if "LD_LIBRARY_PATH" in os.environ: env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
     def case(name, nested, gpu=False):
@@ -135,6 +135,14 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
                 send(outer,b"\xfe" if gpu else b"axis-trace\n")
                 wait(lambda:log.read_text()[offset:].count("SOURCE ")>=2*len(expected))
             time.sleep(.1)
+            measured,mlog=(child,clog) if nested else (outer,olog)
+            measured.terminate();assert measured.wait(timeout=3)==0
+            stats=[row for row in mlog.read_text().splitlines() if row.startswith("rift: scroll ")]
+            assert any(row.startswith("rift: scroll axis_frames="+str((121 if args.workload else 2)*8)+" ") for row in stats),stats
+            import re
+            for metric in ("present_interval","render_commit_wall"):
+                assert any(re.match("rift: scroll "+metric+r" n=[1-9]",row) for row in stats),stats
+            if args.workload: print(name,*stats,sep="\n",flush=True)
         except Exception:
             for log in logs: print(log.name, log.read_text()[-4800:])
             raise

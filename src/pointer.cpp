@@ -1,5 +1,6 @@
 #include "pointer.hpp"
 #include "output.h"
+#include "scroll_stats.h"
 #include "native_backend.h"
 #include "hook.hpp"
 #include "relative-pointer-client.h"
@@ -90,6 +91,7 @@ struct Pointer::State {
         source=WL_POINTER_AXIS_SOURCE_WHEEL;
     }
     void frame() {
+        if (!axes.empty() && inside && !drag_button && g->scroll_stats) rift_scroll_stats_axis(g->scroll_stats);
         flush_axes();
         if (inside && !drag_button) wlr_seat_pointer_notify_frame(seat);
     }
@@ -216,6 +218,7 @@ struct Pointer::State {
         explicit Device(State& s) : s(s) {}
         Hook motion, absolute, press, axis, frame, gone;
         std::set<uint32_t> buttons;
+        bool scrolled{};
         bool active() const { return s.inside && rift_native_active(s.g); }
         void move(void* data) {
             if (!active()) return;
@@ -248,12 +251,17 @@ struct Pointer::State {
         }
         void scroll(void* data) {
             if (!active() || s.drag_button) return;
+            if (s.g->scroll_stats) scrolled=true;
             auto& e = *static_cast<wlr_pointer_axis_event*>(data);
             wlr_seat_pointer_notify_axis(s.seat,e.time_msec,e.orientation,e.delta,e.delta_discrete,
                                          e.source,e.relative_direction);
         }
         void finish_frame(void*) {
-            if (active() && !s.drag_button) wlr_seat_pointer_notify_frame(s.seat);
+            if (active() && !s.drag_button) {
+                if (scrolled && s.g->scroll_stats) rift_scroll_stats_axis(s.g->scroll_stats);
+                wlr_seat_pointer_notify_frame(s.seat);
+            }
+            scrolled=false;
         }
         void remove(void*) {
             if (active()) {

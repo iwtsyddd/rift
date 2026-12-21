@@ -65,7 +65,7 @@ if(RIFT_ENABLE_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
 else()
     message(STATUS "Native session backend: unavailable (nested backend remains enabled)")
 endif()
-target_sources(rift-session PRIVATE src/native_keyboard.cpp src/motion_lua.cpp)
+target_sources(rift-session PRIVATE src/native_keyboard.cpp src/motion_lua.cpp src/scroll_stats.c)
 # Optional shader compilation: Rift still builds and runs without EGL/GLES2.
 option(RIFT_ENABLE_GLSL "Build optional EGL/GLES2 GLSL overlays" ON)
 if(RIFT_ENABLE_GLSL)

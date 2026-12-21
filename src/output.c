@@ -1,4 +1,5 @@
 #include "output.h"
+#include "scroll_stats.h"
 #include "native_backend.h"
 #include "ghost.h"
 #include <wlr/types/wlr_buffer.h>
@@ -128,6 +129,7 @@ bool rift_output_start(struct rift_output *g, struct wl_display *d) {
     g->destroy = &g->output->events.destroy;
     wlr_output_schedule_frame(g->output);
     if (!g->viewport) return false;
+    g->scroll_stats=rift_scroll_stats_create(g->output);
 #if WLR_HAS_VULKAN_RENDERER
     if (wlr_renderer_is_vk(g->renderer)) fputs("rift: Vulkan renderer active\n", stderr);
 #endif
@@ -668,6 +670,7 @@ static bool paint_output(struct rift_output *g) {
     if (popup || g->transformed_popup) wlr_damage_ring_add_whole(ring);
     g->transformed_popup = popup;
     if (!g->output->needs_frame && !pixman_region32_not_empty(&ring->current)) return true;
+    const uint64_t start=g->scroll_stats ? rift_scroll_stats_begin(g->scroll_stats) : 0;
     struct wlr_output_state state;
     wlr_output_state_init(&state);
     struct wlr_render_pass *pass = wlr_output_begin_render_pass(g->output, &state, NULL);
@@ -692,6 +695,7 @@ static bool paint_output(struct rift_output *g) {
         pixman_region32_fini(&damage);
     }
     wlr_output_state_finish(&state);
+    if (start && ok) rift_scroll_stats_end(g->scroll_stats,start);
     return ok;
 }
 bool rift_output_prepare_effect(struct rift_output *g, const char *source,
@@ -734,6 +738,7 @@ bool rift_output_frame(struct rift_output *g) {
     return true;
 }
 void rift_output_finish(struct rift_output *g) {
+    rift_scroll_stats_destroy(g->scroll_stats); g->scroll_stats=NULL;
     rift_wallpaper_destroy(g->wallpaper);
     if (g->effect) wlr_texture_destroy(g->effect);
     free(g->effect_source);

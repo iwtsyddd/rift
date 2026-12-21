@@ -60,6 +60,21 @@ request fails instead of falling back to Pixman. Use the
 [nested smoke test](nested-smoke.md#optional-vulkan-renderer) to verify client
 presentation, not just renderer startup.
 
+### Scroll timing
+
+For one run set `RIFT_SCROLL_STATS=1` before your normal Rift launch (including
+`--native`). On exit stderr reports logical scroll frames and bursts, intervals
+between actual output presentations, and wall time in the renderer/commit path.
+The last two include the sample count, mean, approximate p95 (1 ms buckets)
+and worst sample. Discarded presentations are counted separately.
+
+Only intervals during scroll activity (through 200 ms after the last input
+frame) are included. A sparse wheel or a client that doesn't draw can produce
+few or no samples. Presentation gaps are **not** missed-frame counts. Work
+time includes driver waits: it is neither GPU time nor process CPU usage.
+No input values, device IDs, window names or typed text are recorded; no
+per-event output is written and no timer runs in the background.
+
 ## Check the build
 
 ```sh
