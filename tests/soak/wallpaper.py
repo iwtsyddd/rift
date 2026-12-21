@@ -1,6 +1,7 @@
 """Rift wallpaper on a private 1080p headless parent, with synthetic assets only.
 Usage: python3 tests/soak/wallpaper.py QA_PARENT RIFT
 """
+import argparse
 import ctypes
 import io
 import json
@@ -9,13 +10,20 @@ from pathlib import Path
 import statistics
 import struct
 import subprocess as sp
-import sys
 import tempfile
 import time
 from PIL import Image, ImageDraw
 
 assert __debug__
-parent, rift = (Path(arg).resolve() for arg in sys.argv[1:])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("parent", type=Path)
+parser.add_argument("rift", type=Path)
+parser.add_argument("--render-node", help="use private Vulkan instead of Pixman")
+parser.add_argument("--icd", type=Path, help="installed Vulkan ICD manifest for the isolated env")
+args = parser.parse_args()
+if args.icd and not args.render_node:
+    parser.error("--icd needs --render-node")
+parent, rift = args.parent.resolve(), args.rift.resolve()
 q = Path(tempfile.mkdtemp(prefix="rift-wallpaper-"))
 print(q, flush=True)
 run = q / "run"
@@ -29,6 +37,11 @@ env = dict(PATH="/usr/bin", LANG="C.UTF-8", HOME=str(q), XDG_RUNTIME_DIR=str(run
            DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run / "absent-system"))
 if "LD_LIBRARY_PATH" in os.environ:
     env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
+if args.render_node:
+    env.update(RIFT_RENDERER="vulkan", RIFT_QA_RENDER_NODE=args.render_node)
+    if args.icd:
+        # The isolated XDG data directories can hide installed manifests.
+        env["VK_DRIVER_FILES"] = str(args.icd.resolve())
 
 size = (1920, 1080)
 center = (960, 540)
@@ -244,11 +257,11 @@ try:
     wait(lambda: "theme unchanged: wallpaper:" in log("invalid-start") and
          samples((40, 0), center) == (panel_bg, (0, 0, 0)), "bad startup keeps default theme")
 
-    stats = dict(without_wallpaper_KiB=before, with_1080p_wallpaper_KiB=loaded,
+    stats = dict(renderer=env["RIFT_RENDERER"], without_wallpaper_KiB=before, with_1080p_wallpaper_KiB=loaded,
                  delta_KiB={key: loaded[key]-before[key] for key in before}, idle_seconds=2,
                  wrapper_buffer_commits_in_idle=0, original_file_opens_in_idle_or_resize=0)
     (q / "report.json").write_text(json.dumps(stats, indent=2)+"\n")
-    print("PASS: 1080p PNG, two cover resizes, one open per reload, idle, corruption and startup fallback, "
+    print(f"PASS ({env['RIFT_RENDERER']}): 1080p PNG, two cover resizes, one open per reload, idle, corruption and startup fallback, "
           "transparent/solid/remove, fullscreen, status click")
     print(json.dumps(stats))
 finally:

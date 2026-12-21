@@ -493,19 +493,17 @@ struct Session {
             return;
         }
         std::unique_ptr<wlr_texture,decltype(&rift_wallpaper_destroy)> wallpaper(nullptr,rift_wallpaper_destroy);
-        bool opaque = false;
         if (!next.wallpaper.path.empty()) {
             try {
                 auto file = std::filesystem::path(path).parent_path() / next.wallpaper.path;
-                auto image = rift::eidos::load_wallpaper(file.string(),error);
+                auto image = rift::eidos::load_wallpaper(file.string(),next.wallpaper.color,error);
                 if (!image) {
                     std::fprintf(stderr,"rift: Eidos theme unchanged: wallpaper: %s\n",error.c_str());
                     return;
                 }
-                opaque = cairo_image_surface_get_format(image.get()) == CAIRO_FORMAT_RGB24;
                 wallpaper.reset(rift_wallpaper_upload(&graphics,cairo_image_surface_get_data(image.get()),
                     cairo_image_surface_get_width(image.get()),cairo_image_surface_get_height(image.get()),
-                    cairo_image_surface_get_stride(image.get()),opaque));
+                    cairo_image_surface_get_stride(image.get())));
                 if (!wallpaper) {
                     std::fputs("rift: Eidos theme unchanged: cannot upload wallpaper texture\n",stderr);
                     return;
@@ -546,7 +544,7 @@ struct Session {
             std::fputs("rift: Eidos theme upload failed\n", stderr);
             return;
         }
-        rift_output_wallpaper(&graphics,wallpaper.release(),next.wallpaper.color,opaque);
+        rift_output_wallpaper(&graphics,wallpaper.release(),next.wallpaper.color);
         arrange();
         if(quick && !paint_quick())close_quick();
         if (launcher.visible) {

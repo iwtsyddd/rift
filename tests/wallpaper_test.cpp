@@ -20,11 +20,11 @@ int main() {
     cairo_set_source_rgba(cr,1,0,0,.5); cairo_paint(cr); cairo_destroy(cr);
     assert(cairo_surface_write_to_png(buf.get(),path.c_str())==CAIRO_STATUS_SUCCESS);
     std::string err;
-    auto loaded = load_wallpaper(path,err);
+    auto loaded = load_wallpaper(path,0x204060ff,err);
     assert(loaded && err.empty());
     assert(cairo_image_surface_get_width(loaded.get())==8 && cairo_image_surface_get_height(loaded.get())==2);
-    assert(*reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(loaded.get()))==0x80800000);
-    auto reject=[&](const fs::path& p) { assert(!load_wallpaper(p,err) && !err.empty()); };
+    assert(*reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(loaded.get()))==0xff902030);
+    auto reject=[&](const fs::path& p) { assert(!load_wallpaper(p,0,err) && !err.empty()); };
     reject(dir); reject("in.png"); reject(path.parent_path()/"missing.png");
     assert(chmod(path.c_str(),0666)==0); reject(path); assert(chmod(path.c_str(),0600)==0);
     auto link=fs::path(dir)/"link.png";

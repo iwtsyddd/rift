@@ -35,6 +35,9 @@ when running. No CMake, compositor, system or host settings are changed.
   manual reload, no extra opens/redraws at idle, full-theme rollback and bad
   startup fallback, alpha and solid colors, fullscreen and status click
   routing. It saves screenshots and process memory samples in its scratch dir.
+  To repeat on Vulkan add `--render-node /dev/dri/renderD128` and, if the
+  isolated data paths hide the installed manifest, an explicit `--icd` path
+  (for example `/usr/share/vulkan/icd.d/radeon_icd.json` for RADV).
 - **quick.py** is a separate [quick-settings acceptance test](../../docs/quick-settings.md#verify-without-touching-your-desktop). The parent accepts synthetic clicks as well as keys, all from its private pipe.
 - **bench** runs the common 09.5/09.6 path: open two actual Kitty terminals
   through a shortcut and the application launcher, verify tiling and routed

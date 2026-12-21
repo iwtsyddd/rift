@@ -520,9 +520,8 @@ void rift_overlay_opacity(struct rift_output *g, float opacity) {
         &(struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h});
 }
 struct wlr_texture *rift_wallpaper_upload(struct rift_output *g, const unsigned char *pixels,
-        int w, int h, int stride, bool opaque) {
-    return wlr_texture_from_pixels(g->renderer, opaque ? DRM_FORMAT_XRGB8888 : DRM_FORMAT_ARGB8888,
-        stride, w, h, pixels);
+        int w, int h, int stride) {
+    return wlr_texture_from_pixels(g->renderer, DRM_FORMAT_XRGB8888, stride, w, h, pixels);
 }
 void rift_wallpaper_destroy(struct wlr_texture *texture) {
     if (texture) wlr_texture_destroy(texture);
@@ -532,12 +531,11 @@ static void damage_wallpaper(struct rift_output *g) {
     wlr_damage_ring_add_whole(&g->viewport->damage_ring);
     rift_schedule_frame(g);
 }
-void rift_output_wallpaper(struct rift_output *g, struct wlr_texture *texture, uint32_t color, bool opaque) {
+void rift_output_wallpaper(struct rift_output *g, struct wlr_texture *texture, uint32_t color) {
     const bool changed = texture || g->wallpaper || (color>>8) != (g->wallpaper_color>>8);
     rift_wallpaper_destroy(g->wallpaper);
     g->wallpaper = texture;
     g->wallpaper_color = color;
-    g->wallpaper_opaque = opaque;
     if (changed && !g->wallpaper_hidden) damage_wallpaper(g);
 }
 void rift_output_wallpaper_hidden(struct rift_output *g, bool hidden) {
@@ -548,14 +546,14 @@ void rift_output_wallpaper_hidden(struct rift_output *g, bool hidden) {
 static void paint_wallpaper(struct rift_output *g, struct wlr_render_pass *pass, pixman_region32_t *damage) {
     const struct wlr_box dst = {0, 0, g->output->width, g->output->height};
     struct wlr_texture *texture = g->wallpaper_hidden ? NULL : g->wallpaper;
-    if (!texture || !g->wallpaper_opaque) {
+    if (!texture) {
         const uint32_t c = g->wallpaper_hidden ? 0 : g->wallpaper_color;
         wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
             .box = dst, .color = {(c>>24)/255.f, ((c>>16)&255)/255.f, ((c>>8)&255)/255.f, 1},
             .clip = damage, .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
         });
+        return;
     }
-    if (!texture) return;
     // Cover: crop in source coordinates, then sample the original texture
     // directly into the damaged pixels. No output-sized intermediate buffer.
     const double scale = fmax((double)dst.width/texture->width, (double)dst.height/texture->height);
@@ -563,7 +561,7 @@ static void paint_wallpaper(struct rift_output *g, struct wlr_render_pass *pass,
     wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
         .texture = texture, .dst_box = dst, .clip = damage,
         .src_box = {(texture->width-w)/2, (texture->height-h)/2, w, h},
-        .blend_mode = g->wallpaper_opaque ? WLR_RENDER_BLEND_MODE_NONE : WLR_RENDER_BLEND_MODE_PREMULTIPLIED,
+        .blend_mode = WLR_RENDER_BLEND_MODE_NONE,
     });
 }
 static bool paint_output(struct rift_output *g) {

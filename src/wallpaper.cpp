@@ -11,7 +11,7 @@ namespace {
 constexpr off_t max_encoded = 16 * 1024 * 1024;
 constexpr unsigned max_side = 4096, max_pixels = 4096 * 2160;
 }
-Image load_wallpaper(const std::string& path, std::string& error) {
+Image load_wallpaper(const std::string& path, std::uint32_t color, std::string& error) {
     error.clear();
     if (path.empty() || path.front()!='/') { error="wallpaper path must be absolute"; return {}; }
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
@@ -38,7 +38,33 @@ Image load_wallpaper(const std::string& path, std::string& error) {
         return {};
     }
     auto image = decode_png(data,max_side,max_pixels);
-    if (!image) error="invalid PNG or dimensions exceed 4096 per side / 8,847,360 pixels";
+    if (!image) {
+        error="invalid PNG or dimensions exceed 4096 per side / 8,847,360 pixels";
+        return {};
+    }
+    const auto format = cairo_image_surface_get_format(image.get());
+    if (format == CAIRO_FORMAT_RGB24) return image;
+    if (format != CAIRO_FORMAT_ARGB32) { error="unsupported PNG pixel format"; return {}; }
+    // Flatten premultiplied Cairo pixels in place. Pixman and Vulkan then
+    // display the same transparency result with just one opaque texture and
+    // no blending or output-sized scratch buffer during redraws.
+    cairo_surface_flush(image.get());
+    auto* pixels = cairo_image_surface_get_data(image.get());
+    const int stride = cairo_image_surface_get_stride(image.get());
+    const int width = cairo_image_surface_get_width(image.get()), height = cairo_image_surface_get_height(image.get());
+    for (int y=0;y<height;++y) {
+        auto* row = reinterpret_cast<std::uint32_t*>(pixels+y*stride);
+        for (int x=0;x<width;++x) {
+            const auto v = row[x];
+            const unsigned transparent = 255-(v>>24);
+            if (!transparent) continue;
+            const auto mix = [&](unsigned shift) {
+                return ((v>>shift)&255) + ((((color>>(shift+8))&255)*transparent+127)/255);
+            };
+            row[x] = 0xff000000u | (mix(16)<<16) | (mix(8)<<8) | mix(0);
+        }
+    }
+    cairo_surface_mark_dirty(image.get());
     return image;
 }
 }

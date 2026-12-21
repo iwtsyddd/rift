@@ -22,7 +22,7 @@ struct rift_output {
     struct wlr_scene_output *viewport;
     struct wlr_texture *panel, *overlay, *wallpaper;
     uint32_t wallpaper_color;
-    bool wallpaper_opaque, wallpaper_hidden;
+    bool wallpaper_hidden;
     struct wlr_texture *effect;
     char *effect_source;
     bool effect_animated;
@@ -80,9 +80,9 @@ bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int 
 void rift_overlay_opacity(struct rift_output *, float opacity);
 // Prepare without changing the current wallpaper; publish it only on a valid reload.
 struct wlr_texture *rift_wallpaper_upload(struct rift_output *, const unsigned char *, int w, int h,
-    int stride, bool opaque);
+    int stride);
 void rift_wallpaper_destroy(struct wlr_texture *);
-void rift_output_wallpaper(struct rift_output *, struct wlr_texture *, uint32_t color, bool opaque);
+void rift_output_wallpaper(struct rift_output *, struct wlr_texture *, uint32_t color);
 void rift_output_wallpaper_hidden(struct rift_output *, bool hidden);
 // Only replaces the old effect after a successful bake and upload.
 bool rift_output_effect(struct rift_output *, const char *glsl, const char **error);
