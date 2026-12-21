@@ -1,48 +1,50 @@
 # Rift roadmap
 
-## Current state
+## 0.10.0 · Standalone session
 
-Rift is a working nested compositor for one output. Native Wayland apps run
-inside its window, while the host compositor still owns the display and input
-devices. The [documentation](README.md) covers the workflow and configuration;
-the [nested smoke test](nested-smoke.md) describes how to verify it.
+Rift can start directly from a local text VT with `rift --native`. The
+[launch guide](native.md) covers seat access and recovery. Nested Wayland
+remains supported for development and safe testing. Neither path requires
+Hyprland specifically.
 
-An opt-in [text-VT implementation](native.md) connects one DRM/KMS output and
-a libinput seat. It has not yet been validated on physical hardware. Session
-locking is not implemented.
-The milestones below define what to verify before treating Rift as a standalone
-desktop, not release dates.
+- **Native display and input.** DRM/KMS and libinput via wlroots/libseat,
+  one output, configurable XKB layouts, VT switching, output reattachment
+  and lifecycle diagnostics. Physical checks on RX 6800 XT covered display,
+  input and returning to the same Rift session after switching VTs.
+- **Window management.** Drag a shared edge to resize tiles and drag floating
+  window edges to resize them. Modifier-drag moves tiled windows with a live
+  preview and a drop target. Tile allocation respects client minimum sizes;
+  restored maximized windows do not hide neighbors. Closing fades promptly.
+- **Frame pacing.** Keep individual scroll samples in nested mode, skip
+  undamaged tile content and report both presented and discarded client
+  frames. [Pacing results](frame-pacing-results.md) distinguish real DRM/KMS
+  captures, isolated tests, and idle gaps; they are not a high-refresh
+  hardware qualification.
+- **Clipboard and screenshots.** Print Screen copies the full output to
+  the clipboard. Repeated captures release temporary buffers and bound
+  queued clipboard data.
+- **Eidos.** Configurable left, center and right widgets; focused window
+  title and CPU icon; Lua panel frames and drawing layers anchored to
+  widget groups and workspaces. See [styles and layers](eidos.md).
+- **Memory.** `rift --stats` reports process PSS and DRM resident VRAM.
+  Wallpaper quality can preserve the original texture or fit it within
+  Full HD. Optional [wlroots staging reclaim](../tools/wlroots/README.md)
+  frees idle staging memory at the cost of a slower first upload afterward.
+  It is not enabled by default.
 
 ## Next milestones
 
-### 10 · Native Wayland session
+1. Qualify more hardware: suspend/resume, repeated VT switches, monitor hotplug
+   and failure recovery on AMD and NVIDIA. Measure pacing and memory across
+   refresh rates with real clients.
+2. Add native session locking and verify that lock-client failure, VT switches
+   and suspend/resume never reveal the unlocked session.
+3. Validate multi-output behavior and login/session integration before
+   recommending Rift for unattended or default login.
 
-1. Keep the new text-VT backend opt-in and retain nested mode for testing.
-   Leave existing login defaults unchanged.
-2. On AMD hardware, verify that a real Wayland client presents on the monitor
-   and receives physical keyboard and pointer input.
-3. Verify VT switch away and back, suspend/resume, and clean exit to the
-   previous session or TTY. Test recovery from startup and runtime failure
-   before recommending an unattended or default login.
-
-Nested presentation does not count toward native acceptance.
-
-### 11 · Session locking and hardware validation
-
-1. Implement session locking for the native backend. Verify that unlocked
-   clients receive neither input nor presentation while the session is locked.
-2. Verify that the session stays locked if the lock client crashes, and that
-   VT switching and suspend/resume do not expose the unlocked session.
-3. Repeat native display, input, recovery and lock checks on AMD and NVIDIA.
-   Report each tested configuration separately before calling Rift ready for
-   daily use.
-
-### Deferred scope
-
-A stable Eidos extension API, custom quick-settings providers, pointer lock and
-confinement, and broader host-service and client compatibility are not
-implemented. Rift does not claim Hyprland config or plugin compatibility.
-Past work on other compositors is not acceptance evidence for Rift.
+A stable Eidos extension API, custom quick-settings providers, pointer lock
+and confinement, XWayland and broad Hyprland config/plugin compatibility
+are outside this milestone.
 
 ## Nested milestone history
 

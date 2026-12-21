@@ -11,9 +11,8 @@ it never falls back to hardware.
 
 Use a normal user's foreground shell on a separate **active local text VT**.
 Do not start this from a terminal emulator, SSH, sudo or a display manager.
-Leave the existing session and login configuration unchanged. Because
-physical hardware and VT restoration are not yet qualified, save open work
-and keep a recovery login available. There is **no screen lock**.
+Leave the existing session and login configuration unchanged. Hardware
+coverage is limited; save open work and keep a recovery login available. There is **no screen lock**.
 
 From the checkout, a time-limited first run with the project's private wlroots
 prefix is:
@@ -68,11 +67,12 @@ device. The [seat API](https://wlroots.pages.freedesktop.org/wlroots/wlr/backend
 and [libinput backend](https://wlroots.pages.freedesktop.org/wlroots/wlr/backend/libinput.h.html)
 are provided by wlroots.
 
-Still required **on hardware**: successful modeset and client presentation,
-physical keyboard and pointer input, switching VT away and back, suspend
-and resume, clean return and failure recovery. Additional GPUs/outputs and
-session locking are outside this first implementation. Do not select Rift as
-the default login session on the strength of the headless tests.
+On an RX 6800 XT, physical DRM/KMS Vulkan runs on a 60 Hz display presented
+real clients. Manual checks exercised keyboard, pointer and a switch away
+and back to the same Rift session. The [pacing report](frame-pacing-results.md)
+separates those hardware captures from isolated tests. Extended suspend/resume,
+failure recovery across hardware, additional GPUs and multi-output operation
+are not qualified. Do not make Rift the default login session.
 
 On a VT switch the kernel may reject a KMS atomic commit before libseat has
 delivered its inactive notification. Rift keeps the session and clients alive,

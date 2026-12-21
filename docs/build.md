@@ -1,7 +1,7 @@
 # Build and run
 
-Follow the [quick start](../README.md#try-it) from an existing Linux Wayland
-session, not a TTY. The terminal shortcut needs an installed native Wayland
+Follow the [build instructions](../README.md#build), then choose the
+[native text-console session](native.md) or the [nested smoke test](nested-smoke.md). The terminal shortcut needs an installed native Wayland
 terminal. Rift defaults to kitty; see [keyboard and focus](seat.md#custom-keys-and-commands)
 to use another one.
 
@@ -22,7 +22,7 @@ If your distro does not provide the required wlroots series, see the
 It uses an already extracted, compatible package without replacing system
 libraries.
 
-For the optional Linux text-VT backend, wlroots must report
+For direct launch from a Linux text console, wlroots must report
 `have_drm_backend=true`, `have_libinput_backend=true` and `have_session=true`.
 Install your distribution's development packages for libinput and libseat
 (`libinput` and `seatd` on Arch); CMake reports whether support was built.
@@ -54,8 +54,8 @@ try the wlroots Vulkan renderer for one launch:
 env -u WAYLAND_SOCKET RIFT_RENDERER=vulkan ./build/rift
 ```
 
-Vulkan needs a Vulkan-enabled wlroots build, access to a GPU render node shared
-with the parent compositor and compatible DMA-BUF formats. An explicit Vulkan
+Vulkan needs a Vulkan-enabled wlroots build, access to a compatible GPU render node. In nested mode, the parent compositor
+also needs compatible DMA-BUF formats. An explicit Vulkan
 request fails instead of falling back to Pixman. Use the
 [nested smoke test](nested-smoke.md#optional-vulkan-renderer) to verify client
 presentation, not just renderer startup.
@@ -89,8 +89,8 @@ to Rift's socket without changing the host session environment.
 
 ## Current limits
 
-Rift manages one output. The [native backend](native.md) is experimental and
-not hardware-qualified. Rift does not provide a display manager, session
+Rift manages one output. The [native backend](native.md) is experimental;
+its hardware validation is limited to the configurations listed there. Rift does not provide a display manager, session
 locking or XWayland. Its panel is not a
 StatusNotifierItem/AppIndicator tray. Optional GLSL overlays draw on top of
 tiles; they do not sample client pixels or perform backdrop blur.

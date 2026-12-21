@@ -18,4 +18,4 @@
 
 - [Nested smoke test](nested-smoke.md): verify visible client frames, keyboard input, resize and shutdown.
 - [XDG lifecycle](xdg-lifecycle.md) and [soak tests](../tests/soak/README.md): window lifecycle and longer test runs.
-- [Roadmap](roadmap.md): completed milestones and work toward a native session.
+- [Roadmap](roadmap.md): completed milestones and remaining work for daily use.

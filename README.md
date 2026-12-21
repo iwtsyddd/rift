@@ -1,32 +1,47 @@
 <div align="center">
   <img src="./icon.svg" width="72" height="72" alt="">
   <h1>Rift</h1>
-  <p>A nested tiling Wayland compositor for Linux.</p>
+  <p>A tiling Wayland compositor for Linux.</p>
   <p><a href="docs/README.md">Documentation</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 </div>
 
-Rift opens as a window inside your Wayland desktop and tiles the native Wayland
-apps you start inside it. Eidos, its built-in shell, provides an app launcher
-and a workspace panel. A [text-VT backend](docs/native.md) is under development;
-the supported test workflow remains nested.
+Rift 0.10.0 can run directly from a Linux text console. It drives the display
+through DRM/KMS and reads input through libinput; no Hyprland or other parent
+compositor is required. Eidos provides the app launcher, panel and workspaces.
+A nested session is still available for testing.
 
-## Try it
+## Build
 
-From a terminal in your existing Wayland session, install the
-[build dependencies](docs/build.md#dependencies) and run these commands from
-the source checkout:
+Install the [dependencies](docs/build.md#dependencies), including a
+native-capable wlroots build and the libinput and libseat development packages.
+From the checkout:
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug &&
-  cmake --build build &&
-  env -u WAYLAND_SOCKET ./build/rift
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIFT_ENABLE_NATIVE=ON
+cmake --build build
+./build/rift --version
 ```
 
-With the Rift window focused, press **Super+Enter** to open a terminal (kitty
-by default) or **Super+Space** to search for apps. If your desktop intercepts
-Super, launch with `env -u WAYLAND_SOCKET RIFT_MOD=alt ./build/rift`. To quit,
-close the outer Rift window.
+CMake should print `Native session backend: DRM + libinput via libseat`.
+If it reports the backend is unavailable, see the [build guide](docs/build.md).
 
-See the [build guide](docs/build.md) for private wlroots installs and renderer
-options, or [keyboard and focus](docs/seat.md) to change shortcuts and the
-default terminal.
+## Run directly from a text console
+
+1. Save your work. Switch to a free local text console (for example
+   **Ctrl+Alt+F3**) and log in as your normal user. Do not use sudo or SSH.
+2. Go to the checkout and start Rift in the foreground:
+
+   ```sh
+   ./build/rift --native
+   ```
+
+   To select Vulkan for this run, use
+   `env RIFT_RENDERER=vulkan ./build/rift --native`.
+3. Press **Super+Enter** for a terminal (kitty by default) or **Super+Space**
+   for app search. Press **Ctrl+Alt+Escape** to exit to the text console.
+   Switch back to your original desktop's VT to return to it.
+
+Native mode is experimental and has no session locking. Keep your existing
+login defaults. See the [native guide](docs/native.md) for private wlroots
+installs, seat requirements and troubleshooting. To test Rift in a window
+instead, run `env -u WAYLAND_SOCKET ./build/rift` from your Wayland desktop.
