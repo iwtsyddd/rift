@@ -19,22 +19,32 @@ def check_custom_motion(ctx, chord):
     }}""")
     chord(19)
     a=fixture('custom-a','ffdc2a14'); marker('custom-a','COMMIT root')
-    def halfish(c,original,factor):
-        return all(abs(v-factor*o)<3 for v,o in zip(c,original))
-    wait(lambda: halfish(points('custom-open',w//2)[0],red,.25))
+    # wlroots' Vulkan renderer uses linear-light blending with gamma-2.2 output;
+    # Pixman blends the encoded byte channels. Check actual RGB in each space.
+    linear=ctx['rift_env'].get('RIFT_RENDERER')=='vulkan'
+    def decode(v):
+        u=v/255.
+        return u**2.2 if linear else u
+    def encode(v):
+        u=v**(1/2.2) if linear else v
+        return round(255*u)
+    def matches(c, original, factor, under=black):
+        expected=tuple(encode(factor*decode(a)+(1-factor)*decode(b)) for a,b in zip(original,under))
+        return all(abs(v-e)<4 for v,e in zip(c,expected))
+    wait(lambda: matches(points('custom-open',w//2)[0],red,.25))
     wait(lambda: points('custom-open-done',w//2)==(red,))
     b=fixture('custom-b','ff20ac70'); marker('custom-b','COMMIT root')
     # A holds ~77.5% of the full tile while B overlaps it. B is only 25%
     # opaque; sample near the right edge of A where both are visible.
-    wait(lambda: all(abs(v-e)<4 for v,e in zip(points('custom-retile',w*7//10)[0],(173,75,43))))
+    wait(lambda: matches(points('custom-retile',w*7//10)[0],green,.25,red))
     wait(lambda: points('custom-split',w//4,w*3//4)==(red,green))
     chord(36)
-    wait(lambda: halfish(points('custom-focus',w//4)[0],red,.5))
+    wait(lambda: matches(points('custom-focus',w//4)[0],red,.5))
     wait(lambda: points('custom-focus-done',w//4)==(red,))
     feed(b,'quit'); assert b.wait(4)==0
     wait(lambda: points('custom-expand',w*3//4)==(red,))
     feed(a,'quit'); assert a.wait(4)==0
-    wait(lambda: halfish((px:=points('custom-close',w//2,w//12))[0],red,.5) and px[1]==black)
+    wait(lambda: matches((px:=points('custom-close',w//2,w//12))[0],red,.5) and px[1]==black)
     wait(lambda: points('custom-close-done',w//2)==(black,))
     f.write_text('return {}'); chord(19)
     print('custom motion: held keyframes sampled on open, retile, focus and close after client exit PASS',flush=True)
