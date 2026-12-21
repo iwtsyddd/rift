@@ -55,10 +55,11 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
     (cfg/"style.lua").write_text("return { open_duration_ms=0, layout_duration_ms=0 }")
     proto=Path(sp.check_output(["pkg-config","--variable=pkgdatadir","wayland-protocols"],text=True).strip())
     for xml,stem,hdr in [("stable/xdg-shell/xdg-shell.xml","xdg","xdg-shell-client-protocol.h"),
+            ("stable/presentation-time/presentation-time.xml","pres","presentation-client.h"),
             ("unstable/relative-pointer/relative-pointer-unstable-v1.xml","rel","relative-pointer-client.h")]:
         sp.run(["wayland-scanner","client-header",proto/xml,run/hdr],check=True)
         sp.run(["wayland-scanner","private-code",proto/xml,run/(stem+".c")],check=True)
-    sp.run(["cc","-std=c11",qa/"pointer/probe.c",run/"xdg.c",run/"rel.c","-I",run,
+    sp.run(["cc","-std=c11","-DRIFT_TEST_PRESENTATION",qa/"pointer/probe.c",run/"pres.c",run/"xdg.c",run/"rel.c","-I",run,
             "-lwayland-client","-lxkbcommon","-o",run/"client"],check=True)
     env=dict(PATH=os.environ["PATH"],LANG="C.UTF-8",HOME=tmp,XDG_RUNTIME_DIR=tmp,
         XDG_CONFIG_HOME=str(cfg.parent), XDG_CACHE_HOME=str(run/"cache"),
@@ -103,6 +104,22 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
                 wait(lambda:"WAYLAND_DISPLAY="+sock.name in clog.read_text())
             client,log=start("client",[run/"client","scroll","990000"],dict(e,WAYLAND_DISPLAY=str(sock),RIFT_QA_AXIS_DAMAGE="1"))
             wait(lambda:"COMMIT root" in log.read_text())
+            wait(lambda:"CLOCK_ID " in log.read_text())
+            send(client,b"feedback-root\n"); wait(lambda:"PRESENTED 1 " in log.read_text())
+            # Two commits before the next presentation; superseded feedback must
+            # never be attached to a later buffer. Low-rate clients can request
+            # a frame callback without submitting any damage or a new buffer.
+            send(client,b"feedback-replace\n")
+            wait(lambda:"DISCARDED 2" in log.read_text() and "PRESENTED 3 " in log.read_text())
+            send(client,b"callback-only\n"); wait(lambda:"CALLBACK " in log.read_text())
+            send(client,b"menu\n"); wait(lambda:"COMMIT menu" in log.read_text())
+            send(client,b"feedback-menu\n");wait(lambda:"PRESENTED 4 " in log.read_text())
+            send(client,b"dismiss\n");wait(lambda:"DISMISSED" in log.read_text())
+            send(client,b"cover-root\n"); wait(lambda:"COVER" in log.read_text())
+            send(client,b"feedback-root\n");wait(lambda:"DISCARDED 5" in log.read_text())
+            assert "PRESENTED 5 " not in log.read_text()
+            send(client,b"uncover-root\n");wait(lambda:"UNCOVER" in log.read_text())
+            send(client,b"feedback-root\n");wait(lambda:"PRESENTED 6 " in log.read_text())
             peers=[log]
             if args.workload:
                 for i in range(3):

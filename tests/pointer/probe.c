@@ -145,8 +145,17 @@ static void caps(void *d, struct wl_seat *s, uint32_t c) {
 static void sname(void *d, struct wl_seat *s, const char *n) {}
 static const struct wl_seat_listener sl = {caps, sname};
 static void ping(void *unused, struct xdg_wm_base *a, uint32_t serial) { xdg_wm_base_pong(a, serial); }
+#ifdef RIFT_TEST_PRESENTATION
+#include "presentation-probe.h"
+#endif
 static const struct xdg_wm_base_listener wml = {.ping = ping};
 static void global(void *unused, struct wl_registry *r, uint32_t name, const char *iface, uint32_t version) {
+#ifdef RIFT_TEST_PRESENTATION
+    if (!strcmp(iface, "wp_presentation")) {
+        present_clock = wl_registry_bind(r,name,&wp_presentation_interface,version<2?version:2);
+        wp_presentation_add_listener(present_clock,&clock_listener,NULL);
+    }
+#endif
     if (!strcmp(iface, "zwp_pointer_constraints_v1"))
         constraints = 1;
     if (!strcmp(iface, "wl_seat")) {
@@ -280,6 +289,23 @@ int main(int argc, char **argv) {
             char cmd[64];
             if (!fgets(cmd, sizeof cmd, stdin))
                 return 0;
+#ifdef RIFT_TEST_PRESENTATION
+            if (!strncmp(cmd,"cover-root",10)) {
+                sub=wl_compositor_create_surface(com);
+                pace_cover=wl_subcompositor_get_subsurface(subcom,sub,root);
+                wl_subsurface_set_position(pace_cover,0,0);draw(sub,w,h,0xff8822ff);wl_surface_commit(root);
+                puts("COVER");
+            }
+            if (!strncmp(cmd,"uncover-root",12)) {
+                wl_subsurface_destroy(pace_cover);wl_surface_destroy(sub);sub=NULL;wl_surface_commit(root);puts("UNCOVER");
+            }
+            if (!strncmp(cmd,"feedback-root",13)) test_feedback(root);
+            if (!strncmp(cmd,"feedback-menu",13)) test_feedback(menu);
+            if (!strncmp(cmd,"feedback-replace",16)) { test_feedback(root); test_feedback(root); }
+            if (!strncmp(cmd,"callback-only",13)) {
+                wl_callback_add_listener(wl_surface_frame(root),&cb_listener,NULL);wl_surface_commit(root);
+            }
+#endif
             if (!strncmp(cmd, "pause", 5)) {
                 paused = 1;
                 puts("PAUSE");

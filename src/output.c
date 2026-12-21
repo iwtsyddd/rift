@@ -27,6 +27,7 @@
 #include <wlr/render/vulkan.h>
 #endif
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_xdg_shell.h>
 
 static bool init_renderer(struct rift_output *g, struct wl_display *d, const char *name) {
@@ -83,7 +84,7 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *r
     if (saved) setenv("WLR_SCENE_DISABLE_VISIBILITY", saved, 1);
     else unsetenv("WLR_SCENE_DISABLE_VISIBILITY");
     free(saved);
-    return g->scene != NULL;
+    return g->scene && wlr_presentation_create(d, g->backend, 2);
 }
 
 // The DRM backend reports existing connectors during start. Use the first
@@ -391,7 +392,10 @@ bool rift_surface_coords(struct wlr_surface *s, double *x, double *y) {
     *y -= oy + ly - xdg->geometry.y;
     return true;
 }
+#include "presented.h"
 struct paint {
+    struct wl_list feedback;
+    struct feedback_sample *current;
     struct wlr_render_pass *pass;
     const pixman_region32_t *damage;
     struct rift_window_scene *win;
@@ -400,11 +404,23 @@ struct paint {
 static float border_alpha(const struct rift_window_scene *win) {
     return (win->border_color & 255) / 255.f * win->opacity;
 }
-static void paint_texture(struct paint *p, struct wlr_render_texture_options opt) {
+static bool hits_dst(const pixman_region32_t *clip, struct wlr_box dst) {
+    pixman_box32_t box = {dst.x, dst.y, dst.x+dst.width, dst.y+dst.height};
+    return pixman_region32_contains_rectangle(clip, &box) != PIXMAN_REGION_OUT;
+}
+static void add_texture(struct paint *p, const struct wlr_render_texture_options *opt) {
+    feedback_coverage(&p->feedback,p->current,opt->dst_box,opt->clip,*opt->alpha);
+    wlr_render_pass_add_texture(p->pass,opt);
+}
+static bool paint_texture(struct paint *p, struct wlr_render_texture_options opt) {
+    // Don't report feedback (or submit a texture operation) for a surface
+    // whose actual destination doesn't intersect the current repair region.
+    if (*opt.alpha <= 0.f || !hits_dst(p->damage, opt.dst_box)) return false;
+    bool sampled = false;
     if (!p->content) {
         opt.clip = p->damage;
-        wlr_render_pass_add_texture(p->pass, &opt);
-        return;
+        add_texture(p,&opt);
+        return true;
     }
     const struct rift_window_scene *win = p->win;
     const struct rift_outline *a = &win->outline;
@@ -412,18 +428,20 @@ static void paint_texture(struct paint *p, struct wlr_render_texture_options opt
     pixman_region32_init(&clip);
     opt.clip = &clip;
     pixman_region32_intersect(&clip, p->damage, win->outline_valid ? &a->core : &win->shape);
-    if (pixman_region32_not_empty(&clip)) wlr_render_pass_add_texture(p->pass, &opt);
+    if (hits_dst(&clip, opt.dst_box)) { add_texture(p,&opt); sampled = true; }
     const float alpha = *opt.alpha, border = border_alpha(win);
     if (win->outline_valid) for (size_t i = 0; i < a->count; ++i) {
         const struct rift_fringe *f = &a->fringe[i];
         float covered = alpha * rift_outline_content_alpha(f->outer, f->ring, border);
         if (covered <= 0.f) continue;
         pixman_region32_intersect(&clip, p->damage, &f->clip);
-        if (!pixman_region32_not_empty(&clip)) continue;
+        if (!hits_dst(&clip, opt.dst_box)) continue;
+        sampled = true;
         opt.alpha = &covered;
-        wlr_render_pass_add_texture(p->pass, &opt);
+        add_texture(p,&opt);
     }
     pixman_region32_fini(&clip);
+    return sampled;
 }
 static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data) {
     struct paint *p = data;
@@ -440,12 +458,17 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     const int h = lround((y+buf->dst_height)*scale) - lround(y*scale);
     if (w > 0 && h > 0) {
         if (p->content) remember_root(p->win,ss,buf,(struct wlr_box){left,top,w,h},alpha);
+        p->current=feedback_take(ss->surface);
         paint_texture(p, (struct wlr_render_texture_options){
             .texture = tex, .src_box = buf->src_box,
             .dst_box = {left, top, w, h},
             .alpha = &alpha, .filter_mode = buf->filter_mode,
             .transform = wlr_output_transform_invert(buf->transform),
         });
+        if (p->current) {
+            wl_list_insert(&p->feedback,&p->current->link);
+            p->current=NULL;
+        }
     }
 }
 // Paint a tile's content, then its ring, then its native popup subtrees.
@@ -471,6 +494,7 @@ static void paint_ring(struct paint *p, const pixman_region32_t *region, float a
     if (pixman_region32_not_empty(&clip)) {
         const struct rift_window_scene *win = p->win;
         uint32_t c = win->border_color;
+        feedback_coverage(&p->feedback,NULL,(struct wlr_box){win->x,win->y,win->width,win->height},&clip,a);
         wlr_render_pass_add_rect(p->pass, &(struct wlr_render_rect_options){
             .box = {win->x, win->y, win->width, win->height}, .clip = &clip,
             .color = {((c>>24)&255)/255.f*a, ((c>>16)&255)/255.f*a, ((c>>8)&255)/255.f*a, a},
@@ -682,8 +706,15 @@ static bool paint_output(struct rift_output *g) {
         wlr_damage_ring_rotate_buffer(ring, state.buffer, &damage);
         paint_wallpaper(g, pass, &damage);
         struct paint p = {.pass=pass, .damage=&damage};
+        wl_list_init(&p.feedback);
         paint_windows(g, &p);
         paint_ghosts(g,pass,&damage);
+        if (!wl_list_empty(&p.feedback)) {
+            for (struct rift_ghost *gh=g->ghosts;gh;gh=gh->next)
+                if(gh->buf->texture) feedback_coverage(&p.feedback,NULL,gh->tile,&damage,gh->alpha);
+            if(g->panel) feedback_coverage(&p.feedback,NULL,(struct wlr_box){0,g->panel_y,g->panel_w,g->panel_h},&damage,1);
+            if(g->overlay) feedback_coverage(&p.feedback,NULL,(struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},&damage,g->overlay_opacity);
+        }
         if (g->panel) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->panel, .dst_box = {0, g->panel_y, g->panel_w, g->panel_h}, .clip = &damage,
         });
@@ -691,7 +722,9 @@ static bool paint_output(struct rift_output *g) {
             .texture = g->overlay, .alpha = &g->overlay_opacity, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
         });
         wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
-        ok = wlr_render_pass_submit(pass) && wlr_output_commit_state(g->output, &state);
+        ok = wlr_render_pass_submit(pass);
+        feedback_finish(&p.feedback,g->output,ok);
+        if (ok) ok = wlr_output_commit_state(g->output, &state);
         pixman_region32_fini(&damage);
     }
     wlr_output_state_finish(&state);
