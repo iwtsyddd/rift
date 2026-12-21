@@ -163,3 +163,31 @@ focus otherwise leaves the layout unchanged.
 Rift negotiates server-side decorations but draws no titlebar, tabs or
 buttons. UI painted as application content is left intact. The nested
 Pixman backend uses integer-pixel contours at scale 1, not antialiased blur.
+
+### Drawing on the bar
+
+Use the `panel` table in `style.lua`. See [the floating bar example](../themes/floating-bar.lua).
+`inset_x` (0–32) and `inset_y` (0–16) expose the wallpaper around the
+bar without changing its reserved height or hit targets. `radius`, `stroke`
+(color) and `stroke_width` (0–8) control its outer frame. Keep the insets small
+enough for the font and use sufficient horizontal padding. `desk_underline=false`
+hides the default marker when a badge is used; `active_ink` sets its text color.
+
+`panel.layers` is a dense list of up to 32 shapes. Each shape paints **behind**
+the contents of its anchor. A `bar` layer paints first; the available groups
+then paint layers in list order at their own anchor. Nothing new is clickable.
+No layers run Lua when painting and none schedule timers or frames.
+
+| Field | Values |
+| --- | --- |
+| `anchor` | `bar` (default), `left`, `center`, `right` widget strip, `desks`, or `active` workspace cell. Empty groups don't paint. |
+| `shape` | `rect` (default) or `ellipse`. Make a line with a 1px-wide or high rectangle. |
+| `width`, `height` | Logical pixels (0–4096 / 0–80). Omit or set to 0 to use the anchor extent. |
+| `align`, `x`, `y` | Horizontal `start`, `center` (default), or `end`; offset from that position by x (±2048) and from vertical center by y (±80). |
+| `radius`, `fill` | Rectangle radius 0–80; fill defaults to transparent. |
+| `stroke_width`, `stroke` | Inner ring 0–8px. Colors accept `#RRGGBB` or `#RRGGBBAA`. |
+
+For instance `{anchor="bar",shape="ellipse",align="start",x=5,width=4,height=4,fill="#ffd0bf"}` adds a fixed dot.
+Group shapes follow measured content (including an ellipsized track title) and clip to their slot
+and the round frame. Workspace and widget actions still use their original hit regions.
+This is decorative drawing, not a QML host or a shader callback.

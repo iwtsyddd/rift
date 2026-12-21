@@ -65,6 +65,55 @@ void font(lua_State* l, std::string& out) {
         luaL_error(l,"font must be a nonempty single-line UTF-8 description (at most 96 bytes)");
     out.assign(v);
 }
+void panel_layers(lua_State* l, PanelStyle& panel) {
+    const int list=lua_gettop(l);
+    if (!lua_istable(l,list)) luaL_error(l,"panel.layers must be an array");
+    const auto count=lua_rawlen(l,list);
+    if (count>32) luaL_error(l,"panel.layers limit is 32");
+    // Disallow sparse arrays and fields outside the array.
+    lua_pushnil(l);
+    while (lua_next(l,list)) {
+        const auto i=lua_tointeger(l,-2);
+        if (!lua_isinteger(l,-2) || i<1 || static_cast<size_t>(i)>count)
+            luaL_error(l,"panel.layers must be a dense array");
+        lua_pop(l,1);
+    }
+    for (size_t i=1;i<=count;++i) {
+        lua_rawgeti(l,list,static_cast<lua_Integer>(i));
+        const int node=lua_gettop(l);
+        if (!lua_istable(l,node)) luaL_error(l,"panel layer must be a table");
+        auto& a=panel.layers.emplace_back();
+        lua_pushnil(l);
+        while (lua_next(l,node)) {
+            const auto key=string_at(l,-2);
+            if (key=="anchor") {
+                const auto v=string_at(l,-1);
+                if (v=="bar") a.anchor=PanelAnchor::Bar;
+                else if (v=="left") a.anchor=PanelAnchor::Left;
+                else if (v=="center") a.anchor=PanelAnchor::Center;
+                else if (v=="right") a.anchor=PanelAnchor::Right;
+                else if (v=="desks") a.anchor=PanelAnchor::Desks;
+                else if (v=="active") a.anchor=PanelAnchor::Active;
+                else luaL_error(l,"unknown panel layer anchor");
+            } else if (key=="shape") {
+                const auto v=string_at(l,-1);
+                if (v!="rect" && v!="ellipse") luaL_error(l,"unknown panel layer shape");
+                a.ellipse=v=="ellipse";
+            } else if (key=="align") a.align=alignment(l);
+            else if (key=="x") a.x=number(l,"layer.x",-2048,2048);
+            else if (key=="y") a.y=number(l,"layer.y",-80,80);
+            else if (key=="width") a.width=number(l,"layer.width",0,4096);
+            else if (key=="height") a.height=number(l,"layer.height",0,80);
+            else if (key=="radius") a.radius=number(l,"layer.radius",0,80);
+            else if (key=="stroke_width") a.stroke_width=number(l,"layer.stroke_width",0,8);
+            else if (key=="fill") a.fill=parse_color(l);
+            else if (key=="stroke") a.stroke=parse_color(l);
+            else luaL_error(l,"unknown panel layer field");
+            lua_pop(l,1);
+        }
+        lua_pop(l,1);
+    }
+}
 void section(lua_State* l, Style& s, bool panel) {
     const int table = lua_gettop(l);
     if (!lua_istable(l,table)) luaL_error(l,"%s must be a table",panel?"panel":"launcher");
@@ -77,11 +126,17 @@ void section(lua_State* l, Style& s, bool panel) {
             else if (k == "font_size") p.font_size = number(l,"panel.font_size",8,48);
             else if (k == "padding") p.padding = number(l,"panel.padding",0,96);
             else if (k == "radius") p.radius = number(l,"panel.radius",0,40);
+            else if (k == "inset_x") p.inset_x=number(l,"panel.inset_x",0,32);
+            else if (k == "inset_y") p.inset_y=number(l,"panel.inset_y",0,16);
+            else if (k == "stroke_width") p.stroke_width=number(l,"panel.stroke_width",0,8);
+            else if (k == "stroke") p.stroke=parse_color(l);
+            else if (k == "active_ink") p.active_ink=parse_color(l);
+            else if (k == "layers") panel_layers(l,p);
             else if (k == "desk_radius") p.desk_radius = number(l,"panel.desk_radius",0,40);
             else if (k == "desk_accent") p.desk_accent = parse_color(l);
-            else if (k == "desk_marks" || k == "focus_header") {
+            else if (k == "desk_marks" || k == "focus_header" || k == "desk_underline") {
                 if (!lua_isboolean(l,-1)) luaL_error(l,"panel.%s must be a boolean",lua_tostring(l,-2));
-                (k == "desk_marks" ? p.desk_marks : p.focus_header) = lua_toboolean(l,-1);
+                (k == "desk_marks" ? p.desk_marks : k == "desk_underline" ? p.desk_underline : p.focus_header) = lua_toboolean(l,-1);
             }
             else if (k == "align") p.align = alignment(l);
             else luaL_error(l,"unknown panel field: %s",lua_tostring(l,-2));

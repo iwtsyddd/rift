@@ -15,12 +15,26 @@ namespace rift::eidos {
 enum class OpenMode { Fade, Scale, FadeScale };
 enum class Align { Start, Center, End };
 enum class Ease { Linear, OutCubic, InOut };
+// Declarative paint nodes, decoded on style reload, never executed per frame.
+enum class PanelAnchor { Bar, Left, Center, Right, Desks, Active };
+struct PanelLayer {
+    PanelAnchor anchor = PanelAnchor::Bar;
+    Align align = Align::Center;
+    int x = 0, y = 0, width = 0, height = 0, radius = 0, stroke_width = 0;
+    std::uint32_t fill = 0, stroke = 0;
+    bool ellipse = false;
+    bool operator==(const PanelLayer&) const = default;
+};
 struct PanelStyle {
+    int inset_x = 0, inset_y = 0, stroke_width = 0;
+    std::uint32_t stroke = 0;
+    std::optional<std::uint32_t> active_ink;
+    std::vector<PanelLayer> layers;
     std::string font = "Sans Medium";
     int font_size = 13, padding = 10, radius = 0;
     Align align = Align::Start;
     int desk_radius = 8;
-    bool desk_marks = false;
+    bool desk_marks = false, desk_underline = true;
     bool focus_header = false;
     std::optional<std::uint32_t> desk_accent;
     bool operator==(const PanelStyle&) const = default;

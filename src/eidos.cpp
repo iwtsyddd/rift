@@ -24,6 +24,42 @@ std::string panel_title(std::string_view title) {
 }
 
 namespace {
+// Paint behind real layout slots. Each anchor is independently clipped so an
+// oversized decorative node cannot obscure another group or change its hits.
+void layers(cairo_t* cr, const PanelStyle& style, PanelAnchor anchor, Rect area) {
+    if (area.width<=0 || area.height<=0 || style.layers.empty()) return;
+    cairo_save(cr);
+    cairo_rectangle(cr,area.x,area.y,area.width,area.height);
+    cairo_clip(cr);
+    for (const auto& layer:style.layers) {
+        if (layer.anchor!=anchor) continue;
+        const int w=layer.width?layer.width:area.width;
+        const int h=layer.height?layer.height:area.height;
+        const int extra=area.width-w;
+        const int x=area.x+layer.x+(layer.align==Align::Start?0:layer.align==Align::End?extra:extra/2);
+        const int y=area.y+layer.y+(area.height-h)/2;
+        const int line=std::min({layer.stroke_width,w/2,h/2});
+        auto shape=[&](int inset){
+            Rect box{x+inset,y+inset,w-2*inset,h-2*inset};
+            if (box.width<=0 || box.height<=0) return;
+            if (!layer.ellipse) { draw::path(cr,box,std::max(0,layer.radius-inset)); return; }
+            cairo_save(cr);
+            cairo_translate(cr,box.x+box.width*.5,box.y+box.height*.5);
+            cairo_scale(cr,box.width*.5,box.height*.5);
+            cairo_new_sub_path(cr);
+            cairo_arc(cr,0,0,1,0,2*std::numbers::pi);
+            cairo_close_path(cr);
+            cairo_restore(cr);
+        };
+        if (layer.fill&255) { shape(line); draw::color(cr,layer.fill); cairo_fill(cr); }
+        if (line && (layer.stroke&255)) {
+            cairo_set_fill_rule(cr,CAIRO_FILL_RULE_EVEN_ODD);
+            shape(0); shape(line); draw::color(cr,layer.stroke); cairo_fill(cr);
+            cairo_set_fill_rule(cr,CAIRO_FILL_RULE_WINDING);
+        }
+    }
+    cairo_restore(cr);
+}
 // Only the current desk and mapped desks participate in paint and hit-testing.
 // At small widths keep a slice of the real IDs, always containing the current one.
 void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
@@ -65,14 +101,16 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
     const int mark_y=std::min(area.height-3,(area.height+digit_size)/2+1);
     std::optional<draw::Text> compact;
     auto& digit=digit_size==p.font_size?label:compact.emplace(cr,p.font,digit_size);
+    layers(cr,p,PanelAnchor::Desks,{x-1,0,strip+2,area.height});
     for(int j=0;j<n;++j,x+=cell+gap) {
         const auto id=visible[first+j];
         const bool selected=id==state.active;
-        const auto ink=selected?style.foreground:draw::subdued(style.foreground,82);
+        if(selected) layers(cr,p,PanelAnchor::Active,{x,0,cell,area.height});
+        const auto ink=selected?p.active_ink.value_or(style.foreground):draw::subdued(style.foreground,82);
         digit.label(std::to_string(id+1),{x,0,cell,area.height},ink,Align::Center);
-        if(selected) {
+        if(selected && p.desk_underline) {
             draw::box(cr,{x+(cell-10)/2,mark_y,10,2},p.desk_radius,accent);
-        } else if(p.desk_marks) {
+        } else if(!selected && p.desk_marks) {
             const int marks=static_cast<int>(std::min<std::size_t>(state.mapped[id],3));
             for(int m=0;m<marks;++m)
                 draw::box(cr,{x+(cell-(marks*3-1))/2+m*3,mark_y,2,2},1,ink);
@@ -93,9 +131,15 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         throw std::invalid_argument("invalid panel dimensions");
     draw::Canvas canvas(width,height);
     auto* cr = canvas.cr.get();
-    draw::box(cr,{0,0,width,height},style.panel.radius,style.background);
-    draw::path(cr,{0,0,width,height},style.panel.radius);
+    const auto& p=style.panel;
+    const int ix=std::min(p.inset_x,(width-1)/2), iy=std::min(p.inset_y,(height-1)/2);
+    const Rect frame{ix,iy,width-2*ix,height-2*iy};
+    const int line=std::min({p.stroke_width,(frame.width-1)/2,(frame.height-1)/2});
+    draw::frame(cr,frame,p.radius,line,style.background,p.stroke);
+    const Rect inside{ix+line,iy+line,frame.width-2*line,frame.height-2*line};
+    draw::path(cr,inside,std::max(0,p.radius-line));
     cairo_clip(cr);
+    layers(cr,p,PanelAnchor::Bar,inside);
     const auto pad = std::clamp(style.panel.padding,0,std::max(0,(width-20)/2));
     draw::Text label(cr,style.panel.font,style.panel.font_size);
     int end = width-pad;
@@ -155,7 +199,8 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         const int rule = std::min(height-2,12);
         if (rule>0) draw::box(cr,{status_start-5,(height-rule)/2,1,rule},0,draw::subdued(style.foreground,24));
     }
-    auto paint=[&](const Strip& strip,int at) {
+    auto paint=[&](const Strip& strip,int at,PanelAnchor anchor) {
+      if (strip.width) layers(cr,p,anchor,{at-3,0,strip.width+6,height});
       int x=at;
       for (const auto& slot : strip.slots) {
         const auto& item = *slot.widget;
@@ -176,7 +221,7 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         x += slot.width + 8;
     }
     };
-    paint(right,x);
+    paint(right,x,PanelAnchor::Right);
     if (status_start<end) end=status_start-8;
     // Center is the physical panel center, not the midpoint of the
     // leftover space after an adapter changes width. Reserve room for
@@ -193,11 +238,11 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         auto left=pack(WidgetZone::Left,std::max(0,std::min(inner/3,left_end-pad-24)));
         const int left_start=left_end-left.width;
         if (left.width) {
-            paint(left,left_start); layout.extra_widgets[0]={left_start,0,left.width,height};
+            paint(left,left_start,PanelAnchor::Left); layout.extra_widgets[0]={left_start,0,left.width,height};
         }
         auto center=pack(WidgetZone::Center,std::max(0,std::min(inner/4,end-center_start)));
         if (center.width) {
-            paint(center,center_start); layout.extra_widgets[1]={center_start,0,center.width,height};
+            paint(center,center_start,PanelAnchor::Center); layout.extra_widgets[1]={center_start,0,center.width,height};
         }
         const int title_width=std::min(inner/4,(left.width?left_start-12:left_end)-pad);
         if (title_width>=24) {
@@ -211,13 +256,13 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
     auto center=pack(WidgetZone::Center,std::max(0,2*std::min({mid-pad-36,end-mid-8,inner/6})));
     if (center.width) {
         int start=mid-center.width/2;
-        paint(center,start); layout.extra_widgets[1]={start,0,center.width,height};
+        paint(center,start,PanelAnchor::Center); layout.extra_widgets[1]={start,0,center.width,height};
         end=start-8;
     }
     auto left=pack(WidgetZone::Left,std::max(0,std::min(inner/3,end-pad-36)));
     int start=pad;
     if (left.width) {
-        paint(left,start); layout.extra_widgets[0]={start,0,left.width,height}; start+=left.width+8;
+        paint(left,start,PanelAnchor::Left); layout.extra_widgets[0]={start,0,left.width,height}; start+=left.width+8;
     }
     desk_strip(cr,label,{start,0,end-start,height},style,state,layout);
     if(targets) *targets=layout;

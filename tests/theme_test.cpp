@@ -29,8 +29,21 @@ int main() {
         current != implicit_original) return 1;
     if (!parse_theme("return {wallpaper={color='#151515ff'}}",current,err) ||
         !current.wallpaper.path.empty() || current.wallpaper.color != 0x151515ff) return 1;
+    if (!parse_theme("return {panel={inset_x=5,inset_y=4,stroke_width=1,stroke='#112233',"
+        "active_ink='#778899',desk_underline=false,layers={{anchor='bar',shape='ellipse',align='end',"
+        "x=-2,y=1,width=4,height=3,fill='#aabbcc',stroke='#ddeeff',stroke_width=1},"
+        "{anchor='active',radius=12,fill='#ccddee33'}}}}",current,err) ||
+        current.panel.layers.size()!=2 || !current.panel.layers[0].ellipse ||
+        current.panel.layers[0].align!=Align::End || current.panel.layers[0].x!=-2 ||
+        current.panel.layers[1].anchor!=PanelAnchor::Active || current.panel.layers[1].fill!=0xccddee33 ||
+        current.panel.stroke!=0x112233ff || current.panel.desk_underline) return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
+         "return {panel={layers={[2]={}}}}","return {panel={layers={[1]={},label={}}}}",
+         "return {panel={layers={function() end}}}","return {panel={layers={{stroke_width=12}}}}",
+         "return {panel={layers={{shape='cube'}}}}","return {panel={layers={{anchor='mouse'}}}}",
+         "return {panel={layers={{radius=3,unknown=true}}}}","return {panel={inset_y=50}}",
+         "local t={} for i=1,33 do t[i]={} end return {panel={layers=t}}",
          "return {panel={desk_radius=41}}","return {panel={desk_accent=false}}","return {panel={desk_marks=1}}",
          "return {wallpaper={quality='low'}}","return {wallpaper={quality=false}}",
          "return {wallpaper='ridge.png'}","return {wallpaper={mode='stretch'}}",

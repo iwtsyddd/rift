@@ -16,7 +16,8 @@ assert __debug__
 parent, rift = (Path(a).resolve() for a in sys.argv[1:3])
 tiny=sys.argv[3:]==["--tiny"]
 motion_popup=sys.argv[3:]==["--motion-popup"]
-assert tiny or motion_popup or not sys.argv[3:]
+panel_art=sys.argv[3:]==["--panel-art"]
+assert tiny or motion_popup or panel_art or not sys.argv[3:]
 here = Path(__file__).resolve().parent
 q = Path(tempfile.mkdtemp(prefix='eidos-desk-strip-'))
 print(q, flush=True)
@@ -32,6 +33,11 @@ env = dict(PATH='/usr/bin', LANG='C.UTF-8', HOME=str(q), XDG_RUNTIME_DIR=str(run
 if 'LD_LIBRARY_PATH' in os.environ: env['LD_LIBRARY_PATH']=os.environ['LD_LIBRARY_PATH']
 (cfg/'style.lua').write_text("return {open_duration_ms=0,layout_duration_ms=0,panel={desk_accent='#90abc9'}}")
 (cfg/'widgets.lua').write_text("return {{icon='wifi'}, {icon='bluetooth'}, {icon='clock', text='12:30'}}")
+if panel_art:
+    (cfg/'style.lua').write_text((here.parent.parent/'themes/floating-bar.lua').read_text())
+    (cfg/'widgets.lua').write_text("return {{icon='cpu',text='6%',position='left'},"
+        "{icon='music',text='Studio mix',position='left'},{icon='clock',text='14:20',position='center'},"
+        "{icon='ethernet',position='right'},{icon='bluetooth',position='right'}}")
 ps = []
 def start(name, cmd, e):
     with (q/(name+'.log')).open('wb') as log:
@@ -85,6 +91,23 @@ try:
     sock=run/('rift-'+str(wm.pid))
     wait(lambda:sock.is_socket() and 'MAPPED' in log('parent'),'nested display')
     child=dict(env,WAYLAND_DISPLAY=str(sock))
+    if panel_art:
+        a=start('blue',[q/'probe','Blueprint','ff243842'],child)
+        screen((36,56,66))
+        def styled():
+            im=snap().crop((0,0,1280,48))
+            colors={rgb:n for n,rgb in (im.getcolors(1280*48) or ())}
+            return im if (im.getpixel((640,4))==(73,104,116) and
+                colors.get((153,214,223),0)>20 and colors.get((37,52,61),0)>1500) else None
+        first=wait(styled,'painted frame and active badge')
+        assert first.getpixel((640,0))==(0,0,0)
+        first.save(q/'bar.png')
+        chord(3);screen((0,0,0))
+        second=wait(styled,'workspace change repainted decoration')
+        assert ImageChops.difference(second,first).getbbox()
+        chord(2);screen((36,56,66))
+        print('PASS: outer stroke, exposed wallpaper, active badge, desk switch and return')
+        sys.exit(0)
     if motion_popup:
         # A real popup beyond a scaled root must still repaint and disappear
         # while the tile is held in the same transformed pose. A tile-only

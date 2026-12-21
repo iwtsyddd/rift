@@ -184,6 +184,27 @@ int main(int argc, char** argv) {
     }
     if (render(1920,40,style,active_desk,profile).argb!=
         render(1920,40,style,active_desk,profile,nullptr,{},"  ").argb) return 1;
+    // Decorations are display-only: pixels, parser and click targets are independent.
+    auto decorated=style;
+    auto& d=decorated.panel;
+    d.inset_x=4; d.inset_y=3; d.stroke_width=1; d.stroke=0x40b090ff;
+    d.radius=14; d.active_ink=0x351222ff; d.desk_underline=false;
+    PanelLayer group; group.anchor=PanelAnchor::Left; group.height=24;
+    group.radius=9; group.fill=0xbc7240ff;
+    d.layers.push_back(group);
+    PanelLayer badge; badge.anchor=PanelAnchor::Active; badge.width=20;
+    badge.height=22; badge.ellipse=true; badge.fill=0xff8090ff; d.layers.push_back(badge);
+    PanelLayer line; line.align=Align::End; line.x=-8; line.width=4; line.height=2;
+    line.fill=0xffeeeeff; d.layers.push_back(line);
+    for (int w: {1,8,50,1280}) {
+        PanelTargets before,after;
+        const auto plain=render(w,40,style,active_desk,profile,&before,"ru","Example");
+        const auto art=render(w,40,decorated,active_desk,profile,&after,"ru","Example");
+        if (before.desks!=after.desks || before.status_left!=after.status_left ||
+            before.extra_widgets!=after.extra_widgets || art.argb.front()!=0) return 1;
+        if(w==1280 && (art.argb==plain.argb || art.argb[3*w+w/2]!=0xff40b090 ||
+            std::ranges::count(art.argb,0xffff8090)<20 || std::ranges::count(art.argb,0xffbc7240)<20)) return 1;
+    }
     if (argc == 1) return 0;
     if (argc != 7 && argc != 8) return 2;
     style.background = std::stoul(argv[5], nullptr, 16);
