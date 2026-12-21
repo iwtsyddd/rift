@@ -44,12 +44,16 @@ Past work on other compositors is not acceptance evidence for Rift.
 
 ## Nested milestone history
 
+When bumping the project version, update `RIFT_VERSION` in `CMakeLists.txt`
+and add the matching milestone and validation notes here in the same commit.
+
 | Milestone | What was verified |
 | --- | --- |
 | 09 | Real kitty clients, XDG fullscreen and Mod+F, theme reload and input isolation. An integrated Vulkan run submitted no new parent buffers in three one-second idle samples (empty, tiled and fullscreen). |
 | 09.5 | Native Wayland clipboard round trips, window modes, focus and reloads in nested Pixman and RADV Vulkan on RX 6800 XT. Widget smoke saw two live adapter updates; a no-EGL build kept palette and motion without shader overlays. |
 | 0.09.6 | 11 Release tests and live workspace, focus and long-list launcher checks. A 30-minute isolated Pixman soak covered 91 workspace cycles, 10 Vim editing sessions and six terminal reopens. Quick-settings smoke used virtual audio and synthetic MPRIS; the floating-window fixture covered geometry, focus, remapping and a popup. |
 | 0.09.7 | Isolated nested Pixman checks covered workspace strip clicks, focus and occupied state. Dark and light corner captures were checked at 100% and at 125% host scaling, not native fractional rendering. |
+| 0.09.8 | Balanced splits replace the fixed right-hand stack, stale client buffers are clipped instead of stretched, and the default close fades in 140 ms. Four real kitty clients, delayed redraws and close cleanup were verified in isolated Pixman and RADV Vulkan on RX 6800 XT. |
 
 ### Historical memory measurements
 
