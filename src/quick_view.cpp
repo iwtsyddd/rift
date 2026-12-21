@@ -50,7 +50,6 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     const auto ink = t.foreground.value_or(style.foreground), bg = t.background.value_or(style.background);
     draw::frame(cr, {0, 0, w, h}, std::min(t.radius, 20), std::min(t.border_width, 3), bg, t.border);
     draw::Text small(cr, t.font, 11), title(cr, t.font, 16), normal(cr, t.font, 13);
-    small.label("E I D O S", {pad + 2, 3, w - 48, 17}, t.placeholder);
     title.label(outputs ? std::string_view("Sound output") : std::string_view(quick.title),
                 {pad + 1, 17, w - 52, 25}, ink);
     std::vector<Hit> hits;
