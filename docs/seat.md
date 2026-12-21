@@ -162,6 +162,13 @@ In `keys.conf` use `screenshot = Print` (default), a chord such as
 `screenshot = Mod+F8`, or `screenshot = none`. One capture is processed at a
 time (up to 16 megapixels). An unavailable capture or a newer selection leaves the clipboard alone.
 
+Screenshot pixels are transient; the current PNG lives in a sealed anonymous
+RAM-backed file, not a growing heap cache or a file in your home directory.
+A replacement frees the old PNG unless an already accepted paste is still
+reading it. Up to three transfers can finish asynchronously within five
+seconds and a shared 96 MiB transfer budget. A stalled or disconnected
+receiver cannot hold old screenshots indefinitely.
+
 ### Manipulating tiled windows
 
 Hover the gap between two tiles for the horizontal or vertical resize cursor.

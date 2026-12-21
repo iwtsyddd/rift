@@ -79,7 +79,7 @@ static int command(int fd, uint32_t mask, void *data) {
         reject_commit=true; rift_damage_all(g);
     } else if (!strncmp(line,"drop-output",11)) {
         if (g->output) wlr_output_destroy(g->output);
-    } else if (sscanf(line,"new-output %u %u",&k,&v)==2 && k>=64 && v>=64 && k<=1600 && v<=1200) {
+    } else if (sscanf(line,"new-output %u %u",&k,&v)==2 && k>=64 && v>=64 && k<=4096 && v<=2160) {
         if (g->backend && !g->output) wlr_headless_add_output(g->backend,k,v);
     } else if (!strncmp(line,"drop-backend",12)) {
         if (g->backend) wlr_backend_destroy(g->backend);
@@ -94,7 +94,11 @@ bool rift_native_preflight(void) { return true; }
 bool rift_native_backends(struct rift_output *g, struct wl_event_loop *l) {
     loop=l;
     g->backend = wlr_headless_backend_create(loop);
-    if (!g->backend || !wlr_headless_add_output(g->backend,800,600)) return false;
+    unsigned width=800,height=600;
+    const char* size=getenv("RIFT_FIXTURE_OUTPUT");
+    if (size && (sscanf(size,"%ux%u",&width,&height)!=2 || width<64 || height<64 ||
+        width>4096 || height>2160)) return false;
+    if (!g->backend || !wlr_headless_add_output(g->backend,width,height)) return false;
     g->input = wlr_headless_backend_create(loop);
     if (!g->input) return false;
     g->input_added=&g->input->events.new_input; g->input_destroy=&g->input->events.destroy;

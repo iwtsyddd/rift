@@ -16,6 +16,8 @@ import zlib
 ap=argparse.ArgumentParser(description=__doc__)
 ap.add_argument("fixture",type=Path); ap.add_argument("rift",type=Path)
 ap.add_argument("--gpu-parent",type=Path); ap.add_argument("--node",type=Path)
+ap.add_argument("--stress", type=int, default=0, help="stress the private native output with N 4K clipboard cycles")
+ap.add_argument("--check-bound", action="store_true", help="fail if stress leaves 12 MiB extra PSS or any FD/VRAM drift after warmup")
 args=ap.parse_args()
 assert __debug__ and bool(args.node)==bool(args.gpu_parent)
 qa=Path(__file__).resolve().parents[1]
@@ -69,6 +71,7 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
             DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-bus"),DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-bus"),
             RIFT_QA_DUMP=str(run/"out.png"),MESA_SHADER_CACHE_DISABLE="true")
         if "LD_LIBRARY_PATH" in os.environ: env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
+        if args.stress: env["RIFT_FIXTURE_OUTPUT"]="3840x2160"
         if gpu:
             env["RIFT_QA_RENDER_NODE"]=str(args.node)
             env["VK_DRIVER_FILES"]=":".join(map(str,Path("/usr/share/vulkan/icd.d").glob("*.json")))
@@ -119,6 +122,49 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
             def dump(cmd_name,green):
                 off=len(log.read_text());cmd(cmd_name);wait(lambda:"DUMP DONE" in log.read_text()[off:])
                 return pixels(run/"out.png",dims,green)
+            if args.stress:
+                def m():
+                    proc=Path(f"/proc/{parent.pid}")
+                    def value(key):
+                        return int(re.search("^"+key+r":\s*(\d+)",(proc/"smaps_rollup").read_text(),re.M)[1])
+                    drm={}
+                    if gpu:
+                        for f in (proc/"fdinfo").iterdir():
+                            try: fields=dict(line.split(":",1) for line in f.read_text().splitlines() if ":" in line)
+                            except FileNotFoundError: continue
+                            client=fields.get("drm-client-id")
+                            n=fields.get("drm-resident-vram") or fields.get("drm-memory-vram")
+                            if client and n:
+                                amount, unit=n.split()
+                                drm.setdefault((fields.get("drm-pdev"),client),int(amount)*(1024 if unit=="MiB" else 1))
+                    return (value("Pss"),value("Pss_Anon"),len(list((proc/"fd").iterdir())),sum(drm.values()) if drm else None)
+                def phase(label):
+                    print(name, label, m(), flush=True)
+                def simple_snap():
+                    off=len(log.read_text()); key(99)
+                    wait(lambda:"SELECTION 1" in log.read_text()[off:] and "MIME image/png" in log.read_text()[off:])
+                before=m()
+                phase("baseline_PSS_KiB_Anon_KiB_FD_VRAM_KiB")
+                peak=before[0]
+                warm_vram=None
+                for i in range(args.stress):
+                    simple_snap(); phase(f"shot_{i+1}"); now=m(); peak=max(peak,now[0])
+                    if gpu and i==2: warm_vram=now[3]
+                    if args.check_bound and gpu and i>=2: assert now[3]==warm_vram,(warm_vram,now)
+                    off=len(log.read_text()); cmd("dump"); wait(lambda:"DUMP DONE" in log.read_text()[off:])
+                    if i%3==2:
+                        off=len(log.read_text()); key(48); wait(lambda:"KEY 48 1" in log.read_text()[off:]); cmd("text")
+                        wait(lambda:"MIME text/plain" in log.read_text()[off:])
+                        phase(f"replaced_{i+1}")
+                time.sleep(.6)
+                off=len(log.read_text()); key(48); wait(lambda:"KEY 48 1" in log.read_text()[off:]); cmd("text"); wait(lambda:"MIME text/plain" in log.read_text()[off:])
+                phase("final_after_text")
+                after=m()
+                if args.check_bound:
+                    assert max(after[0],peak)-before[0]<12288,(before,after,peak)
+                    assert after[2]==before[2],(before,after)
+                    if gpu: assert warm_vram is not None and after[3]==warm_vram,(warm_vram,after)
+                return
             snap();wait(lambda:"TEXT CANCELED" in log.read_text())
             first=dump("dump",True)
             cmd("file-fd");wait(lambda:"FILE FD" in log.read_text() and (run/"out.png").read_bytes()==first)
@@ -137,6 +183,25 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                 wait(lambda:"KENTER root" in log.read_text()[off:])
                 snap()
                 assert dump("dump",False) != first
+            if not nested:
+                # The old image must survive an accepted slow transfer,
+                # then both reference and compositor write FD disappear at its
+                # deadline even though the receiver keeps its read FD open.
+                pfd=Path(f"/proc/{parent.pid}/fd")
+                def open_pngs():
+                    n=0
+                    for fd in pfd.iterdir():
+                        try: n+=os.readlink(fd).startswith("/memfd:rift-clipboard-png")
+                        except FileNotFoundError: pass
+                    return n
+                off=len(log.read_text()); cmd("hold")
+                wait(lambda:"HOLD" in log.read_text()[off:])
+                off=len(log.read_text());key(48); wait(lambda:"KEY 48 1" in log.read_text()[off:])
+                cmd("text");wait(lambda:"MIME text/plain" in log.read_text()[off:])
+                assert open_pngs()==1  # only the accepted transfer owns it
+                wait(lambda:open_pngs()==0)
+                off=len(log.read_text());cmd("drain");wait(lambda:"DUMP DONE" in log.read_text()[off:])
+                assert 0 < (run/"out.png").stat().st_size <= 4096
             assert "screenshot unavailable" not in (clog if nested else plog).read_text()
             if nested and gpu:
                 # The virtual parent logs every submitted child buffer (B).
@@ -151,6 +216,8 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                 if p.poll() is None: p.terminate()
                 try: p.wait(timeout=2)
                 except sp.TimeoutExpired:p.kill();p.wait()
-    case("native-fixture-pixman",False,False);case("nested-pixman",True,False)
+    case("native-fixture-pixman",False,False)
+    if not args.stress: case("nested-pixman",True,False)
     if args.node:
-        case("native-fixture-vulkan",False,True);case("nested-vulkan",True,True)
+        case("native-fixture-vulkan",False,True)
+        if not args.stress: case("nested-vulkan",True,True)
