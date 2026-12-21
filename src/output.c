@@ -274,9 +274,23 @@ void rift_damage_all(struct rift_output *g) {
 static void update_shape(struct rift_window_scene *win, int x, int y, int w, int h) {
     if (x == win->x && y == win->y && w == win->width && h == win->height) return;
     invalidate(win);
-    win->x = x; win->y = y; win->width = w; win->height = h;
-    rounded(&win->shape, x, y, w, h, win->edge_to_edge ? 0 : RIFT_CORNER_RADIUS);
-    update_outline(win);
+    const int dx=x-win->x, dy=y-win->y;
+    win->x=x; win->y=y;
+    if (w==win->width && h==win->height) {
+        // A live drag translates identical coverage; no rasterization,
+        // new texture, or resize of client buffers on each pointer event.
+        pixman_region32_translate(&win->shape,dx,dy);
+        if (win->outline_valid) {
+            struct rift_outline *a=&win->outline;
+            pixman_region32_translate(&a->core,dx,dy);
+            for(unsigned k=1;k<=RIFT_COVERAGE_STEPS;++k) pixman_region32_translate(&a->ring[k],dx,dy);
+            for(size_t k=0;k<a->count;++k) pixman_region32_translate(&a->fringe[k].clip,dx,dy);
+        }
+    } else {
+        win->width=w; win->height=h;
+        rounded(&win->shape,x,y,w,h,win->edge_to_edge ? 0 : RIFT_CORNER_RADIUS);
+        update_outline(win);
+    }
     invalidate(win);
 }
 void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xdg,
@@ -300,8 +314,43 @@ void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xd
         invalidate(win);
     }
 }
+void rift_drag_source(struct rift_output *g, struct rift_window_scene *win) {
+    if (g->drag_source == win) return;
+    if (g->drag_source) invalidate(g->drag_source);
+    g->drag_source=win;
+    if (win) invalidate(win);
+}
+static unsigned drop_edges(struct wlr_box b,int inset,int line,struct wlr_box edges[4]) {
+    b.x+=inset; b.y+=inset; b.width-=2*inset; b.height-=2*inset;
+    if (b.width<2*line || b.height<2*line) return 0;
+    edges[0]=(struct wlr_box){b.x,b.y,b.width,line};
+    edges[1]=(struct wlr_box){b.x,b.y+b.height-line,b.width,line};
+    edges[2]=(struct wlr_box){b.x,b.y+line,line,b.height-line*2};
+    edges[3]=(struct wlr_box){b.x+b.width-line,b.y+line,line,b.height-line*2};
+    return 4;
+}
+static struct wlr_box drop_box(const struct rift_output *g) {
+    return (struct wlr_box){g->drop_x,g->drop_y,g->drop_w,g->drop_h};
+}
+void rift_drop_outline(struct rift_output *g,int x,int y,int w,int h,uint32_t color) {
+    if (x==g->drop_x && y==g->drop_y && w==g->drop_w && h==g->drop_h && color==g->drop_color) return;
+    const struct wlr_box boxes[2]={drop_box(g),{x,y,w,h}};
+    g->drop_x=x; g->drop_y=y; g->drop_w=w; g->drop_h=h; g->drop_color=color;
+    if (!g->output) return;
+    bool changed=false;
+    for (unsigned j=0;j<2;++j) {
+        struct wlr_box edges[4];
+        unsigned count=drop_edges(boxes[j],6,5,edges);
+        for(unsigned i=0;i<count;++i) {
+            wlr_damage_ring_add_box(&g->viewport->damage_ring,&edges[i]);
+            changed=true;
+        }
+    }
+    if (changed) rift_schedule_frame(g);
+}
 void rift_window_destroy(struct rift_window_scene *win) {
     rift_ghost_enable(win,false);
+    if (win->output->drag_source==win) rift_drag_source(win->output,NULL);
     if (win->root) wlr_scene_node_destroy(&win->root->node);
     pixman_region32_fini(&win->shape);
     rift_outline_fini(&win->outline);
@@ -360,7 +409,7 @@ struct wlr_surface *rift_surface_at(struct rift_output *g, double x, double y) {
     struct wlr_scene_node *root, *part;
     wl_list_for_each_reverse(root, &g->scene->tree.children, link) {
         struct rift_window_scene *win = root->data;
-        if (!root->enabled || !win) continue;
+        if (!root->enabled || !win || win==g->drag_source) continue;
         double sx = x, sy = y;
         scene_coords(win, &sx, &sy);
         wl_list_for_each_reverse(part, &win->root->children, link) {
@@ -529,24 +578,44 @@ static void paint_border(struct paint *p) {
         pixman_region32_fini(&clip);
     }
 }
+static void paint_window(struct rift_output *g, struct paint *p, struct rift_window_scene *win) {
+    if (!win || !win->root->node.enabled) return;
+    p->win = win;
+    struct wlr_scene_node *part;
+    wl_list_for_each(part, &win->root->children, link) {
+        if (!part->enabled) continue;
+        p->content = part == &win->content->node;
+        // All tile content/effects/borders are clipped to this tile.
+        // Popups are separate parts and can extend outside it.
+        if (p->content && pixman_region32_contains_rectangle(p->damage,
+                pixman_region32_extents(&win->shape)) == PIXMAN_REGION_OUT) continue;
+        wlr_scene_node_for_each_buffer(part, paint_surface, p);
+        if (p->content) {
+            paint_effect(g, p);
+            paint_border(p);
+        }
+    }
+}
 static void paint_windows(struct rift_output *g, struct paint *p) {
-    struct wlr_scene_node *root, *part;
+    struct wlr_scene_node *root;
     wl_list_for_each(root, &g->scene->tree.children, link) {
         struct rift_window_scene *win = root->data;
-        if (!root->enabled || !win) continue;
-        p->win = win;
-        wl_list_for_each(part, &win->root->children, link) {
-            if (!part->enabled) continue;
-            p->content = part == &win->content->node;
-            // All tile content/effects/borders are clipped to this tile.
-            // Popups are separate parts and can extend outside it.
-            if (p->content && pixman_region32_contains_rectangle(p->damage,
-                    pixman_region32_extents(&win->shape)) == PIXMAN_REGION_OUT) continue;
-            wlr_scene_node_for_each_buffer(part, paint_surface, p);
-            if (p->content) {
-                paint_effect(g, p);
-                paint_border(p);
-            }
+        if (win!=g->drag_source) paint_window(g,p,win);
+    }
+    paint_window(g,p,g->drag_source);
+}
+static void paint_drop_outline(struct rift_output *g, struct paint *p) {
+    const struct wlr_box box=drop_box(g);
+    const uint32_t color=g->drop_color;
+    for(unsigned layer=0;layer<2;++layer) {
+        struct wlr_box edges[4];
+        const unsigned n=layer ? drop_edges(box,7,3,edges) : drop_edges(box,6,5,edges);
+        for(unsigned i=0;i<n;++i) if(hits_dst(p->damage,edges[i])) {
+            feedback_coverage(&p->feedback,NULL,edges[i],p->damage,1);
+            wlr_render_pass_add_rect(p->pass,&(struct wlr_render_rect_options){
+                .box=edges[i], .clip=p->damage, .color={layer?(color>>24)/255.f:.035f,
+                    layer?((color>>16)&255)/255.f:.035f,layer?((color>>8)&255)/255.f:.035f,1},
+            });
         }
     }
 }
@@ -720,6 +789,7 @@ static bool paint_output(struct rift_output *g) {
         wl_list_init(&p.feedback);
         paint_windows(g, &p);
         paint_ghosts(g,pass,&damage);
+        paint_drop_outline(g,&p);
         if (!wl_list_empty(&p.feedback)) {
             for (struct rift_ghost *gh=g->ghosts;gh;gh=gh->next)
                 if(gh->buf->texture) feedback_coverage(&p.feedback,NULL,gh->tile,&damage,gh->alpha);

@@ -7,6 +7,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+struct rift_window_scene;
 struct wlr_xdg_surface;
 struct wlr_surface;
 struct wl_surface;
@@ -19,6 +20,9 @@ struct rift_output {
     struct wlr_session *session;
     struct wl_signal *activation, *input_added, *input_destroy;
     bool native, present_rejected;
+    struct rift_window_scene *drag_source;
+    int drop_x, drop_y, drop_w, drop_h;
+    uint32_t drop_color;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct wlr_scene *scene;
@@ -68,6 +72,8 @@ void rift_window_effect_phase(struct rift_window_scene *, float phase);
 void rift_window_opacity(struct rift_window_scene *, float opacity);
 void rift_schedule_frame(struct rift_output *);
 void rift_damage_all(struct rift_output *);
+void rift_drag_source(struct rift_output *, struct rift_window_scene *);
+void rift_drop_outline(struct rift_output *, int x, int y, int w, int h, uint32_t color);
 void rift_window_destroy(struct rift_window_scene *);
 struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *);
 struct wl_signal *rift_tree_destroy_signal(struct wlr_scene_tree *);

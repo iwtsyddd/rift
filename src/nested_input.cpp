@@ -220,6 +220,11 @@ void Session::on_key(void* p) {
             }
         }
     }
+    if (!released && code==KEY_ESC && graphics.drag_source) {
+        consumed.insert(code);
+        cancel_drag();
+        return;
+    }
     const auto sym = xkb_state_key_get_one_sym(kb->xkb_state, code + 8);
     if (launcher.visible || quick) {
         if (released) pending_mod.erase(code);
@@ -306,7 +311,7 @@ void Session::lose_host_keyboard_focus() {
     consumed.clear();
     pending_mod.clear();
     modifier_used = pass_modifier = false;
-    drag.reset();
+    cancel_drag();
     // A native wl_keyboard.leave invalidates the client's depressed keys.
     // Do not simulate taps or releases into an unfocused client or a popup.
     wlr_seat_keyboard_end_grab(seat);

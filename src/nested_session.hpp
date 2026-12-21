@@ -169,7 +169,16 @@ struct Session {
     std::vector<rift::Split> seams;
     const rift::Split* seam_at(double x,double y);
     void finish_drag(bool commit,double x,double y);
-    struct Drag { Window* win; rift::Rect box; double x,y; bool resize; std::optional<rift::Split> seam{}; };
+    void cancel_drag();
+    Window* tile_hit(double x,double y);
+    bool can_swap_tiles(Window& from,Window& to);
+    void refresh_tile_drop();
+    struct Drag { Window* win; rift::Rect box; double x,y; bool resize; std::optional<rift::Split> seam{};
+        int dx{},dy{};
+        double drop_x{},drop_y{};
+        Window* hovered{};
+        Window* target{};
+    };
     std::optional<Drag> drag;
     bool focus_available() const {
         return !drag && !launcher.visible && !quick && !seat->pointer_state.button_count &&

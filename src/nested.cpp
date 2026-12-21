@@ -72,6 +72,7 @@ void Session::on_frame(void*) {
     bool again = animate_launcher(now);
     again |= animate_ghosts(now);
     for (auto& win : windows) again |= win.animate(now);
+    refresh_tile_drop();
     if (!rift_output_frame(&graphics)) {
         if (graphics.native && graphics.present_rejected && !present_retry && present_timer) {
             await_seat=present_retry=true;
@@ -89,7 +90,7 @@ void Session::on_frame(void*) {
 }
 
 void Session::on_resize(void* p) {
-    drag.reset();
+    cancel_drag();
     if (!rift_output_resize(&graphics, p)) { fail("output state change failed"); return; }
     arrange();
     if(quick && !paint_quick())close_quick();

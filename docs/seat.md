@@ -171,3 +171,15 @@ default), drag from inside one client to another with the left button and
 release. Dropping on a gap, a floating window or outside Rift makes no change.
 These gestures do not convert tiles into floating windows. Floating windows
 retain their existing modifier-drag bindings.
+
+While moving a tile with Mod+left, its live content follows the pointer at
+native scale. The original slot stays reserved. The outline marks a valid
+destination before release, even when the moved window partly covers it.
+Release over the destination to exchange the two clients. Drop elsewhere,
+press Escape or switch away from the session to restore the original tile.
+
+For a private visual regression check, build the test parent from
+[the soak guide](../tests/soak/README.md) and run
+`python3 tests/soak/tile-drag.py PATH_TO_PARENT PATH_TO_RIFT`.
+Add `--render-node /dev/dri/renderD128` to test Vulkan when available.
+The test uses synthetic mouse input and captures only its disposable display.
