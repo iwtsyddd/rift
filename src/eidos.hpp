@@ -18,7 +18,7 @@ struct PanelStyle {
     int font_size = 13, padding = 10, radius = 0;
     Align align = Align::Start;
     int desk_radius = 8;
-    bool desk_marks = true;
+    bool desk_marks = false;
     std::optional<std::uint32_t> desk_accent;
     bool operator==(const PanelStyle&) const = default;
 };

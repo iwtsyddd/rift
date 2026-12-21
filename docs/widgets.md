@@ -16,7 +16,7 @@ Copy the optional example [widgets.lua](../config/widgets.lua) to
 Use Mod+R (the reload binding) after changing it. Removing it restores the
 two default icons; `return {}` hides all widgets. A rejected reload retains
 the previous valid configuration. When full the row truncates at the right;
-the existing window counter keeps at least one third of the usable width.
+the status row leaves at least one third of the usable width for the workspace strip.
 
 Each evaluation has only a fresh `status` table with `wifi` and `bluetooth`
 (`on`, `off`, `unknown`) plus local integer `hour` and `minute`. Return an

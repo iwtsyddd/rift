@@ -28,8 +28,9 @@ when running. No CMake, compositor, system or host settings are changed.
   a render node (no KMS/seat), or `--baseline` only with the pre-fix binary
   to reproduce the stretching. Screenshots and results stay in its scratch dir.
 - **theme-reload.py PARENT RIFT** checks that the live panel retains the\n  previous theme when a GLSL reload fails, then updates on successful compilation.\n- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
-  and tests click routing, hidden window counts, focus, grabs and fullscreen.
-  Append `--tiny` to verify all nine desks on a 42-pixel-wide private output.
+  and tests sparse workspace IDs, hidden empty workspaces, click routing, focus,
+  grabs and fullscreen. Append `--tiny` to verify every keyboard shortcut and
+  the single current workspace marker on a 42-pixel-wide private output.
 - **wallpaper.py PARENT RIFT** uses synthetic PNGs and a private 1080p Pixman
   parent. It checks center-cover after two live resizes, one file open per
   manual reload, no extra opens/redraws at idle, full-theme rollback and bad

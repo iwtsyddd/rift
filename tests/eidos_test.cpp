@@ -17,27 +17,73 @@ int main(int argc, char** argv) {
     for (auto width : {0, max_width+1}) {
         try { render(width, 20, style, {0,{1}}); return 1; } catch (const std::invalid_argument&) {}
     }
-    // Paint and input geometry move together. Gaps never switch desktops or
-    // intercept status widgets. A hidden desk changes the strip independently.
+    // Paint and hits share real IDs, preserve gaps and keep the status column
+    // fixed. Desk 5 remains available even when it has no mapped window.
     PanelTargets hits;
-    DeskState state{4,{0,1,0,0,2,0,0,0,0}};
+    DeskState state{4,{0,1,0,0,0,0,0,0,2}};
     auto draw = [&](int width) { return render(width,28,style,state,{{"wifi","",Signal::On}},&hits); };
     auto base=draw(700);
+    const auto full_hits=hits;
     for(std::size_t i=0;i<rift::workspace_count;++i) {
         const auto r=hits.desks[i];
+        if (i!=1 && i!=4 && i!=8) {
+            if(r.width || r.height) return 1;
+            continue;
+        }
         if (r.width<18 || r.x+r.width>hits.status_left || hits.desk_at(r.x+r.width/2.,14)!=i ||
             hits.desk_at(r.x+r.width,14) || hits.desk_at(r.x,r.y+r.height)) return 1;
     }
+    if(!(hits.desks[1].x<hits.desks[4].x && hits.desks[4].x<hits.desks[8].x)) return 1;
     state.mapped[1]=0;
-    if(base.argb==draw(700).argb) return 1;
-    state.mapped[1]=3; auto capped=draw(700); state.mapped[1]=55;
+    auto fewer=draw(700);
+    if(base.argb==fewer.argb || hits.desks[1].width || hits.status_left!=full_hits.status_left ||
+       hits.desk_at(full_hits.desks[8].x+1,14)) return 1;
+    for(int y=0;y<28;++y)
+        if(!std::equal(base.argb.begin()+700*y+hits.status_left,base.argb.begin()+700*(y+1),
+                       fewer.argb.begin()+700*y+hits.status_left)) return 1;
+    state.mapped[1]=3; auto plain=draw(700); state.mapped[1]=55;
+    if(plain.argb!=draw(700).argb) return 1;
+    style.panel.desk_marks=true;
+    auto capped=draw(700);
+    if(capped.argb==plain.argb) return 1;
+    state.mapped[1]=3;
     if(capped.argb!=draw(700).argb) return 1;
     style.panel.desk_marks=false;
-    if(capped.argb==draw(700).argb) return 1;
-    // At 30 px the current-number/next button must still reach all nine.
-    for(std::size_t i=0;i<rift::workspace_count;++i) {
-        state.active=i; draw(30); auto next=(i+1)%rift::workspace_count;
-        const auto r=hits.desks[next]; if(r.width<12 || hits.desk_at(r.x+1,14)!=next) return 1;
+    // Accent affects only the slim marker, not a cell background or its number.
+    style.panel.desk_accent=0xff0000ff;
+    const auto tinted=draw(700);
+    style.panel.desk_accent=0x00ff00ff;
+    const auto other=draw(700);
+    const auto active=hits.desks[state.active];
+    int changed=0;
+    for(int y=0;y<28;++y) for(int x=0;x<700;++x) if(tinted.argb[y*700+x]!=other.argb[y*700+x]) {
+        if(x<active.x || x>=active.x+active.width || y<21 || y>=23) return 1;
+        ++changed;
+    }
+    if(changed!=20) return 1;
+    // Narrow layouts never invent IDs or make a visible label switch to
+    // another desk. All nine current labels must still render distinctly.
+    for(const auto align:{Align::Start,Align::Center,Align::End}) {
+        style.panel.align=align;
+        std::vector<std::vector<std::uint32_t>> labels;
+        for(std::size_t i=0;i<rift::workspace_count;++i) {
+            state.active=i;
+            auto tiny=draw(30);
+            if(std::ranges::find(labels,tiny.argb)!=labels.end()) return 1;
+            labels.push_back(std::move(tiny.argb));
+            for(int width:{12,30,42,66,100}) {
+                draw(width);
+                int hits_count=0,last_x=-1;
+                for(std::size_t id=0;id<rift::workspace_count;++id) {
+                    const auto r=hits.desks[id];
+                    if(!r.width) continue;
+                    if((id!=i && !state.mapped[id]) || r.x<=last_x ||
+                       r.x+r.width>hits.status_left || hits.desk_at(r.x+r.width/2.,14)!=id) return 1;
+                    ++hits_count;last_x=r.x;
+                }
+                if(!hits.desks[i].width || (width<=42 && hits_count!=1)) return 1;
+            }
+        }
     }
     style=Style{};
     // Each built-in glyph is distinct, confined to its square and evenly

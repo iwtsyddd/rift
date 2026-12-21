@@ -82,23 +82,24 @@ the black default. No URL, slideshow or background watcher.
 
 ## Workspace strip
 
-Click a numbered cell to switch to that workspace. The solid accent is your
-current desk. An occupied desk has a softer tint and up to three dots for
-mapped windows; empty desks are dim. The strip does not scan app icons or
-capture previews. On wide panels the exact current window count appears
-beside it. The status widgets still open quick settings.
+The panel shows the current workspace and workspaces with mapped windows.
+The numbers are their real IDs, with a thin underline for the current one
+even when it is empty. Click a number to switch to that exact workspace.
+On wide panels the exact current window count appears beside the strip.
+The status widgets still open quick settings.
 
-On narrow panels the brand and count give way first. A shorter strip follows
-the current desk. If only two cells fit they show the current and next desk;
-a single cell shows the current number with a chevron and cycles on click.
-The existing Mod+1…9 bindings always address the full set outside shell or
-client grabs. Fullscreen hides the strip; maximize keeps it.
+On narrow panels the brand and count give way first. If not all occupied
+workspaces fit, the strip keeps those nearest to the current workspace in
+the visible list. At a single slot it shows just the current number.
+Mod+1 through Mod+9 still reach every workspace, even if it is hidden in
+the panel. Fullscreen hides the strip; maximize keeps it.
 
-Use `panel.desk_accent` to override the active outline color **on the strip
-only**. `panel.desk_radius` sets cell corners (0–40, default 8);
-`panel.desk_marks = false` hides the dots without hiding occupied states.
-Typography, alignment and inset follow the other `panel` keys. Mod+R reloads
-these settings without moving focus.
+`panel.desk_accent` sets the underline color (default: panel foreground).
+`panel.desk_radius` controls the rounding of the underline ends.
+`panel.desk_marks = true` adds up to three small window dots beneath occupied
+inactive workspaces; they are off by default. Typography, alignment and inset
+still follow the other `panel` keys. Mod+R reloads these settings without
+moving focus.
 
 ## Which apps and icons appear?
 

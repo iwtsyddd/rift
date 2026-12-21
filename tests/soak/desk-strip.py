@@ -30,7 +30,7 @@ env = dict(PATH='/usr/bin', LANG='C.UTF-8', HOME=str(q), XDG_RUNTIME_DIR=str(run
            DBUS_SYSTEM_BUS_ADDRESS='unix:path='+str(run/'absent-system'))
 if 'LD_LIBRARY_PATH' in os.environ: env['LD_LIBRARY_PATH']=os.environ['LD_LIBRARY_PATH']
 (cfg/'style.lua').write_text("return {open_duration_ms=0,layout_duration_ms=0,panel={desk_accent='#90abc9'}}")
-(cfg/'widgets.lua').write_text("return {{text='12:30'}}")
+(cfg/'widgets.lua').write_text("return {{icon='wifi'}, {icon='bluetooth'}, {icon='clock', text='12:30'}}")
 ps = []
 def start(name, cmd, e):
     with (q/(name+'.log')).open('wb') as log:
@@ -54,7 +54,7 @@ def snap():
     return Image.open(io.BytesIO(b)).convert('RGB')
 def accent_box():
     img=snap().crop((0,0,500,28))
-    # Bound exact solid fill anywhere in the band, independent of digit shape.
+    # Bound the exact accent anywhere in the band, independent of digit shape.
     delta=ImageChops.difference(img,Image.new('RGB',img.size,(144,171,201)))
     r,g,b=delta.split()
     return ImageChops.invert(ImageChops.lighter(r,ImageChops.lighter(g,b)).point(lambda c:255 if c else 0)).getbbox()
@@ -89,38 +89,64 @@ try:
     if tiny:
         click(30,90,3); time.sleep(.04)
         def band():return snap().crop((0,0,42,28)).tobytes()
-        refs=[]
-        for i in range(9):
-            chord(2+i); time.sleep(.05); refs.append(band())
+        refs=[band()]
+        for i in range(1,9):
+            chord(2+i)
+            previous=refs[-1]
+            refs.append(wait(lambda:(v if (v:=band())!=previous else None),'next keyboard desk'))
         assert len(set(refs))==9
-        # The ninth advances to the first, then each button reaches its neighbour.
-        for ref in refs:
+        # The single visible label designates the current desk, never a hidden
+        # destination. Test every keyboard label and click with the cursor parked.
+        for i,ref in enumerate(refs):
+            chord(2+i);wait(lambda:band()==ref,'restore keyboard desk')
             click(center,14);click(30,90,3)
-            wait(lambda:band()==ref,'single-cell destination')
-        print('PASS: actual 42px-wide nested output, all nine pointer and keyboard states')
+            time.sleep(.08)
+            assert band()==ref, 'single-cell click must keep its own desk'
+        a=start('blue',[q/'probe','Blueprint','ff243842'],child)
+        wait(lambda:snap().getpixel((21,90))==(36,56,66),'workspace 9 probe')
+        chord(2);wait(lambda:band()==refs[0],'keyboard opens hidden desk 1')
+        wait(lambda:snap().getpixel((21,90))!=(36,56,66),'workspace 9 hidden')
+        chord(10);wait(lambda:snap().getpixel((21,90))==(36,56,66),'keyboard returns to desk 9')
+        click(center,14);click(30,90,3)
+        write(host,bytes([45|128,45]))
+        wait(lambda:'KEY 45 0' in log('blue'),'occupied single-cell click retains focus')
+        assert 'BTN ' not in log('blue'), 'single-cell click leaked'
+        snap().crop((0,0,42,28)).save(q/'workspace-strip-tiny.png')
+        print('PASS: 42px private output, nine keyboard labels, exact single-cell clicks, occupied workspace stays reachable')
         sys.exit(0)
-    chord(3);b=wait(lambda:(b if (b:=accent_box()) and b[0]>center else None),'second desk')
-    step=(b[0]+b[2])//2-center
-    ws(1);current(1)
+
     a=start('blue',[q/'probe','Blueprint','ff243842'],child)
-    screen((36,56,66));ws(2);current(2)
+    screen((36,56,66))
+    chord(5)  # Desk 4 was hidden until it became current.
+    b=wait(lambda:(b if (b:=accent_box()) and b[0]>center else None),'second visible desk')
+    step=(b[0]+b[2])//2-center
     b=start('plum',[q/'probe','Notebook','ff493449'],child)
-    screen((73,52,73));ws(1);current(1);screen((36,56,66))
+    screen((73,52,73))
+    chord(10)  # Row now represents real IDs 1, 4, 9; 9 is current and empty.
+    current(3);screen((0,0,0));click(700,14,3)
+    allshot=snap();allshot.save(q/'workspace-switcher.png')
+    allshot.crop((0,0,allshot.width,28)).save(q/'workspace-strip.png')
+    marker=accent_box()
+    assert marker and marker[3]-marker[1]==2, 'active indicator must not be a filled cell'
+    # Removing a background client collapses the strip; remapping it restores
+    # the original order while desk 9 remains current and empty.
+    write(b,b'pause\nunmap\n');current(2)
+    write(b,b'remap\nresume\n');current(3)
+    assert not ImageChops.difference(allshot.crop((0,0,260,28)),snap().crop((0,0,260,28))).getbbox()
+    ws(1);current(1);screen((36,56,66))
+    ws(3);current(1);screen((36,56,66))  # Former desk 9 slot is now inert.
+    click(center+step//2,14);current(1);screen((36,56,66))
+    write(host,bytes([44|128,44]))
+    wait(lambda:'KEY 44 0' in log('blue'),'inert slots and gaps retain focus')
+    ws(2);current(2);screen((73,52,73))  # Visible slot 2 must switch to ID 4, not ID 2.
+    ws(1);current(1);screen((36,56,66))
     write(host,bytes([45|128,45]));wait(lambda:'KEY 45 0' in log('blue'),'restored focus')
     assert 'KEY 45 ' not in log('plum')
     assert 'BTN ' not in log('blue') and 'BTN ' not in log('plum'), 'unbalanced panel input'
-    ws(3);current(3);click(700,14)
-    allshot=snap();allshot.save(q/'workspace-switcher.png')
-    allshot.crop((0,0,390,28)).save(q/'workspace-strip.png')
-    cell=(center+step-step//2,0,center+step+step//2,28)
-    full=allshot.crop(cell)
-    def differs(): return ImageChops.difference(full,snap().crop(cell)).getbbox()
-    write(b,b'pause\nunmap\n');wait(differs,'hidden unmap must repaint occupancy')
-    write(b,b'remap\nresume\n');wait(lambda:not differs(),'hidden remap must repaint occupancy')
-    current(3)
     # First click dismisses quick settings without activating the cell below.
+    chord(10);current(3)
     click(1254,14);time.sleep(.25);ws(1);current(3);ws(1);current(1)
-    chord(57);time.sleep(.15);ws(3);current(1);write(host,bytes([129,1]))
+    chord(57);time.sleep(.15);ws(2);current(1);write(host,bytes([129,1]))
     screen((36,56,66))
     # Held client buttons and popup grabs retain the click. Only a separate
     # click after the popup has dismissed may switch the workspace.
@@ -132,15 +158,14 @@ try:
     click(640,360,2);ws(2)
     wait(lambda:'POPUP_DONE' in log('blue')[off:],'outside click to grabbed popup')
     current(1);write(a,b'dismiss\n');wait(lambda:'DISMISSED' in log('blue')[off:],'popup destroyed')
-    ws(2);current(2);ws(1);current(1)
+    ws(2);current(2);screen((73,52,73));ws(1);current(1)
     write(a,b'full\n');wait(lambda:not accent_box(),'fullscreen must suppress strip')
-    off=len(log('blue'));ws(3);wait(lambda:'BTN 272 0' in log('blue')[off:],'fullscreen client should get click')
-    write(a,b'normal\n');current(1);ws(9);current(9)
-    chord(2);current(1);screen((36,56,66))
+    off=len(log('blue'));ws(2);wait(lambda:'BTN 272 0' in log('blue')[off:],'fullscreen client should get click')
+    write(a,b'normal\n');current(1)
     # Clicking the currently active desk leaves its keyboard recipient intact.
     ws(1);off=len(log('blue'));write(host,bytes([46|128,46]))
     wait(lambda:'KEY 46 0' in log('blue')[off:],'repeat selection')
-    print('PASS: desk clicks, first/ninth, focus, hidden unmap/remap, quick, launcher, fullscreen and no button leaks')
+    print('PASS: sparse 1/4/9, empty current, hidden gaps, unmap/remap, focus, quick, launcher, grabs, fullscreen and no button leaks')
 finally:
     for p in reversed(ps):
         if p.poll() is None:

@@ -2,16 +2,23 @@
 
 namespace rift::eidos {
 namespace {
-// A single geometry pass drives both paint and clicks. Give the strip priority
-// over secondary labels; on tiny outputs the surviving cell advances cyclically.
+// Only the current desk and mapped desks participate in paint and hit-testing.
+// At small widths keep a slice of the real IDs, always containing the current one.
 void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
                const DeskState& state, PanelTargets& targets) {
-    const int count=static_cast<int>(workspace_count), active=static_cast<int>(state.active);
-    const int h=std::min(32,area.height-6);
+    const int h=std::min(32,area.height-4);
     if (h<8 || area.width<12) return;
     const auto& p=style.panel;
-    const int gap=2, ideal=std::clamp(p.font_size+13,22,44);
-    const int min_cell=std::clamp(p.font_size+4,18,32);
+    std::array<std::size_t,workspace_count> visible{};
+    int count=0,current=0;
+    for(std::size_t id=0;id<workspace_count;++id) {
+        if(id==state.active) current=count;
+        else if(!state.mapped[id]) continue;
+        visible[count++]=id;
+    }
+    const int digit_size=std::min({p.font_size,std::max(8,(area.height-3)*3/4),area.width-4});
+    const int gap=2, ideal=std::clamp(digit_size+7,20,44);
+    const int min_cell=std::clamp(digit_size+3,16,36);
     const int n=std::clamp((area.width+gap)/(min_cell+gap),1,count);
     const int cell=std::min(ideal,(area.width-(n-1)*gap)/n);
     const int strip=n*cell+(n-1)*gap;
@@ -30,28 +37,26 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
     if(show_brand) {
         label.label("Rift",{x,0,brand-14,area.height},style.foreground); x+=brand;
     }
-    const int first=std::clamp(active-n/2,0,count-n);
-    const bool cycle=n<=2 && n<count;
-    const auto accent=p.desk_accent.value_or(style.border_active);
+    const int first=std::clamp(current-n/2,0,count-n);
+    const auto accent=p.desk_accent.value_or(style.foreground);
+    const int mark_y=std::min(area.height-3,(area.height+digit_size)/2+1);
+    std::optional<draw::Text> compact;
+    auto& digit=digit_size==p.font_size?label:compact.emplace(cr,p.font,digit_size);
     for(int j=0;j<n;++j,x+=cell+gap) {
-        const int id=cycle?(active+j)%count:first+j;
-        const bool current=id==active;
-        const Rect box{x,(area.height-h)/2,cell,h};
-        const auto population=state.mapped[id];
-        const auto ink=current?(style.background|255u):draw::subdued(style.foreground,population?96:62);
-        draw::box(cr,box,p.desk_radius,current?accent:draw::subdued(population?accent:style.foreground,population?24:7));
-        const int marks=p.desk_marks?static_cast<int>(std::min<std::size_t>(population,3)):0;
-        const bool advance=n==1;
-        label.label(std::to_string(id+1),{x,box.y,cell-(advance?4:0),h-(marks?3:0)},ink,Align::Center);
-        if(advance) {
-            const int cx=x+cell-3,cy=box.y+h/2;
-            draw::color(cr,ink); cairo_set_line_width(cr,1.3);
-            cairo_move_to(cr,cx-1,cy-2); cairo_line_to(cr,cx+1,cy); cairo_line_to(cr,cx-1,cy+2); cairo_stroke(cr);
+        const auto id=visible[first+j];
+        const bool selected=id==state.active;
+        const auto ink=selected?style.foreground:draw::subdued(style.foreground,82);
+        digit.label(std::to_string(id+1),{x,0,cell,area.height},ink,Align::Center);
+        if(selected) {
+            draw::box(cr,{x+(cell-10)/2,mark_y,10,2},p.desk_radius,accent);
+        } else if(p.desk_marks) {
+            const int marks=static_cast<int>(std::min<std::size_t>(state.mapped[id],3));
+            for(int m=0;m<marks;++m)
+                draw::box(cr,{x+(cell-(marks*3-1))/2+m*3,mark_y,2,2},1,ink);
         }
-        for(int m=0;m<marks;++m)
-            draw::box(cr,{x+(cell-(marks*3-1))/2+m*3,box.y+h-4,2,2},1,ink);
-        // Keep cell gaps and the reserved edges inert.
-        targets.desks[n==1?(id+1)%count:id]=box;
+        // The unpainted area around each number is still a full mouse target.
+        // Cell gaps, hidden IDs and the reserved edges are inert.
+        targets.desks[id]={x,(area.height-h)/2,cell,h};
     }
     if(show_summary) label.label(windows,{x-gap+14,0,summary-14,area.height},draw::subdued(style.foreground,72));
 }

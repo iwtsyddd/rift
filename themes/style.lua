@@ -13,8 +13,8 @@ return {
         font = "Sans Medium", font_size = 13,    -- Pango family/weight; absolute px 8..48
         align = "start",                        -- workspace strip: start | center | end
         padding = 10, radius = 0,               -- horizontal inset 0..96; corners 0..40
-        desk_radius = 8, desk_marks = true,     -- desk corners 0..40; up to 3 window dots
-        -- desk_accent = "#87abd6",             -- otherwise inherits border_active
+        desk_radius = 8, desk_marks = false,    -- underline corners 0..40; optional window dots
+        -- desk_accent = "#87abd6",             -- otherwise uses panel foreground
     },
 
     launcher = {
