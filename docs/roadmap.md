@@ -21,7 +21,20 @@ On the RX 6800 XT test PC, with a 907 × 464 nested output and two idle kitty
 windows, the Rift process used 10.75 MiB PSS on Pixman and 31.85 MiB on Vulkan.
 These are RAM measurements for Rift alone, excluding the parent, apps and VRAM.
 
-## Remaining milestones
+## 09.5 · Customization and desktop ergonomics (in progress)
+
+- Window motion: Lua-defined tracks, keyframes and easing; optional GLSL effects
+  with a documented rendering contract and a safe fallback.
+- Eidos launcher: broader local icon support (still opt-in), emoji picker, and
+  arithmetic with `/`, `*`, `+`, `-`, parentheses and standard precedence.
+- Window control: focus on pointer entry, configurable terminal shortcuts and
+  user-defined bindings, without interfering with modal keyboard input.
+- Eidos panel: Wi-Fi and Bluetooth indicators plus reusable providers and
+  user-defined widgets in Lua and optional Python.
+- Acceptance: keep the current nested workflow; verify the new paths with real
+  Wayland clients and test software fallback separately from GPU effects.
+
+## Remaining milestones after 09.5
 
 1. **10 · Native Wayland session.** Add a separate one-output DRM/KMS + libinput
    backend. Test actual presentation, physical input, VT switching, suspend
