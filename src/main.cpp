@@ -13,6 +13,7 @@
 #include "bindings.hpp"
 #include "effect.h"
 #include "session_stats.h"
+#include "lifecycle.hpp"
 
 namespace {
 struct DisplayDeleter {
@@ -21,7 +22,8 @@ struct DisplayDeleter {
         wl_display_destroy(display);
     }
 };
-int stop(int, void* display) {
+int stop(int sig, void* display) {
+    rift::lifecycle(sig==SIGINT ? "exit reason=sigint" : "exit reason=sigterm");
     wl_display_terminate(static_cast<wl_display*>(display));
     return 0;
 }

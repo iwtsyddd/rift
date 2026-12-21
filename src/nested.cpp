@@ -1,5 +1,6 @@
 #include "nested_session.hpp"
 #include "session_stats.h"
+#include "lifecycle.hpp"
 #include "nested.hpp"
 #include "scroll_stats.h"
 #include <spawn.h>
@@ -50,6 +51,7 @@ int Session::reap(int, void* data) {
 void Session::fail(const char* message) {
     std::fprintf(stderr, "rift: %s\n", message);
     ok = false;
+    rift::lifecycle("exit reason=session-error");
     wl_display_terminate(display);
 }
 
@@ -96,6 +98,7 @@ void Session::on_resize(void* p) {
 }
 
 void Session::on_output_gone(void*) {
+    if (!shutting_down) rift::lifecycle("exit reason=output-destroyed");
     graphics.output = nullptr;
     pointer.stop();
     frame.reset(); resize.reset(); output_gone.reset();
@@ -103,6 +106,7 @@ void Session::on_output_gone(void*) {
 }
 
 void Session::on_backend_gone(void*) {
+    if (!shutting_down) rift::lifecycle("exit reason=backend-destroyed");
     pointer.stop();
     backend_gone.reset(); graphics.backend = nullptr;
     wl_display_terminate(display);
@@ -191,7 +195,9 @@ bool Session::run(bool native, std::string_view socket) {
     if (!rift_stats_init(display,rift::renderer_name(settings.renderer))) return false;
     std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
     std::fflush(stdout);
+    rift::lifecycle(native ? "running backend=drm" : "running backend=wayland");
     wl_display_run(display);
+    rift::lifecycle("event-loop-stopped");
     return ok;
 }
 

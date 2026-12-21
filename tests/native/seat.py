@@ -48,11 +48,11 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         return p
     def log(name):
         return (run/name).read_text(errors="replace") if (run/name).exists() else ""
-    def wait(fn):
+    def wait(fn, proc=None, log_name="server"):
         end=time.monotonic()+3
         while time.monotonic()<end:
             if fn(): return
-            assert p.poll() is None, log("server")
+            assert (proc or p).poll() is None, log(log_name)
             time.sleep(.015)
         raise AssertionError("event not observed")
     def commands(*lines):
@@ -69,7 +69,7 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         assert blocked.wait(timeout=3)==1 and "no usable keyboard" in log("no-keyboard")
         assert not (run/f"rift-{blocked.pid}").exists()
         print("PASS seat without a keyboard fails cleanly and releases its socket")
-        p = start("server",[fixture,"--native"],dict(env,RIFT_TRACE_WINDOWS="1"))
+        p = start("server",[fixture,"--native"],dict(env,RIFT_TRACE_WINDOWS="1",RIFT_TRACE_LIFECYCLE="1"))
         socket=run/f"rift-{p.pid}"
         wait(lambda: socket.is_socket() and "WAYLAND_DISPLAY="+socket.name in log("server"))
         # Query via the compositor's socket rather than peeking into another PID.
@@ -181,7 +181,15 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         # Exercise only the fixture's VT callback, never a kernel operation.
         assert "KEY 60 " not in log("a")[off:]
         key(1,1); assert p.wait(timeout=3)==0 and not socket.exists()
-        print("PASS VT dispatch and compositor exit restore private socket state")
+        life=[line for line in log("server").splitlines() if line.startswith("rift-lifecycle ")]
+        assert "rift-lifecycle request-vt target=2" in life
+        assert "rift-lifecycle seat active=0" in life and "rift-lifecycle seat active=1" in life
+        assert life[-2:]==["rift-lifecycle exit reason=native-emergency-shortcut","rift-lifecycle event-loop-stopped"],life
+        q=start("signals",[fixture,"--native"],dict(env,RIFT_TRACE_LIFECYCLE="1"))
+        wait(lambda: "WAYLAND_DISPLAY=rift-"+str(q.pid) in log("signals"), q, "signals")
+        q.terminate()
+        assert q.wait(timeout=3)==0 and "rift-lifecycle exit reason=sigterm" in log("signals")
+        print("PASS VT dispatch and clean exit diagnosis: shortcut vs SIGTERM, without the physical seat")
     except Exception:
         print("server:",log("server"),"client:",log("a"),file=sys.stderr)
         raise

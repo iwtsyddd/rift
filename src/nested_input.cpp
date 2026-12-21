@@ -1,4 +1,5 @@
 #include "nested_session.hpp"
+#include "lifecycle.hpp"
 #include "screenshot.h"
 #include <wayland-client.h>
 #include <sys/mman.h>
@@ -54,6 +55,7 @@ void Session::sync_native_focus() {
 
 void Session::on_native_activation(void*) {
     const bool active_seat = rift_native_active(&graphics);
+    rift::lifecycle(active_seat ? "seat active=1" : "seat active=0");
     if (present_timer) wl_event_source_timer_update(present_timer,0);
     await_seat=!active_seat; present_retry=false;
     pointer.native_active(active_seat);
@@ -208,8 +210,12 @@ void Session::on_key(void* p) {
             if (vt || code == KEY_ESC) {
                 consumed.insert(code);
                 if (vt) {
+                    if (rift::trace_lifecycle()) std::fprintf(stderr,"rift-lifecycle request-vt target=%u\n",vt);
                     if (!rift_native_switch_vt(&graphics, vt)) std::fputs("rift: VT switch failed\n", stderr);
-                } else wl_display_terminate(display);
+                } else {
+                    rift::lifecycle("exit reason=native-emergency-shortcut");
+                    wl_display_terminate(display);
+                }
                 return;
             }
         }

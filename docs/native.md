@@ -80,3 +80,9 @@ waits for seat activation, and fully damages the next frame. There is one
 deferred retry if the same text VT still owns the foreground; persistent
 failures remain errors. No output polling or seat-permission changes are
 needed. Unplugging the sole connector is distinct from pausing the seat.
+
+For an unexpected exit, start with `RIFT_TRACE_LIFECYCLE=1 rift --native`.
+The `rift-lifecycle` lines distinguish requested VT switches, seat
+activation, signals, the emergency shortcut, and lost outputs or backends.
+A graphics teardown warning printed after an exit reason is not itself
+the exit reason. The trace does not record ordinary input or app names.
