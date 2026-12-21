@@ -70,6 +70,13 @@ struct DeskState {
 };
 struct PanelTargets {
     int status_left{};
+    std::array<Rect,2> extra_widgets{}; // actual left and center strip hit regions
+    bool status_at(double x,double y) const {
+        if (x>=status_left) return true;
+        for (auto r:extra_widgets)
+            if (x>=r.x && x<r.x+r.width && y>=r.y && y<r.y+r.height) return true;
+        return false;
+    }
     std::array<Rect,workspace_count> desks{}; // keyed by the action's destination
     std::optional<std::size_t> desk_at(double x,double y) const {
         for (std::size_t i=0;i<desks.size();++i) {

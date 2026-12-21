@@ -43,6 +43,9 @@ void specs() {
                      "return {{image='../bad'}}","return {{python='/tmp/code.py'}}","return {{python='../code.py'}}",
                      "return {{python='a.py',every=0}}","return {{python='a.py'},{python='b.py'},{python='c.py'}}"})
         CHECK(!widget_config(bad,sample,s,error) && s.size()==2 && s[0].item.text=="T5");
+    CHECK(widget_config("return {{text='cpu',position='left'}, {python='meter.py',position='center'}, {builtin='network'}}",sample,s,error));
+    CHECK(s[0].item.zone==WidgetZone::Left && s[1].item.zone==WidgetZone::Center && s[2].item.zone==WidgetZone::Right && s[2].item.icon=="ethernet");
+    CHECK(!widget_config("return {{text='test',position='middle'}}",sample,s,error));
     CHECK(widget_config("return {}",sample,s,error) && s.empty());
 }
 void system_test(const fs::path& root) {

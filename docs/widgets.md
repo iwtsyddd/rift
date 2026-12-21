@@ -83,3 +83,23 @@ normal filesystem and network permissions. Do not copy unreviewed scripts here.
 This is Rift's own widget API, not a freedesktop StatusNotifierItem/AppIndicator
 host or an XEmbed tray. The strip does not discover apps' tray menus or provide notifications. System controls live only in the quick-settings card. Named PNG lookup is not
 a full implementation of icon-theme inheritance.
+
+### Placing widgets
+
+A Lua widget table can set `position='left'`, `'center'` or `'right'`.
+The same field works on a Python adapter or on a built-in source, e.g.
+`{builtin='network', position='left'}`. Existing entries (including the
+bare network and Bluetooth names) stay on the right. Array order within a
+zone is preserved. Left widgets go before workspaces; center widgets stay
+centered on the output rather than moving when another label changes. Place a
+clock and a track title in the same zone to control their relative order.
+Each zone is clipped to its budget on narrow screens so that workspaces and
+status hit regions never overlap.
+
+```lua
+return {
+  {icon='music', text='No media', position='left', python='music.py', every=5},
+  {icon='clock', text=status.hour..':'..(status.minute<10 and '0' or '')..status.minute, position='center'},
+  'network', 'bluetooth',
+}
+```

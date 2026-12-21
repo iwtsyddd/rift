@@ -136,6 +136,19 @@ int main(int argc, char** argv) {
             hits.desks!=plain_hits.desks) return 1;
     }
 
+    auto distributed=tray;
+    distributed[0].zone=WidgetZone::Left; distributed[1].zone=WidgetZone::Center;
+    distributed.push_back({"sun","",Signal::On});
+    for (int w: {28,50,90,160,301,700}) {
+        (void)render(w,28,style,state,distributed,&hits,"en");
+        auto left=hits.extra_widgets[0], center=hits.extra_widgets[1];
+        if (w==700 && (!left.width || !center.width || center.x+center.width/2!=350)) return 1;
+        for (auto r:hits.desks) if (r.width) {
+            for(int x=r.x;x<r.x+r.width;++x) if(hits.status_at(x,14)) return 1;
+        }
+        for(auto r:hits.extra_widgets) if(r.width && (!hits.status_at(r.x+r.width/2,14) ||
+                r.x<0 || r.x+r.width>hits.status_left)) return 1;
+    }
     if (argc == 1) return 0;
     if (argc != 7 && argc != 8) return 2;
     style.background = std::stoul(argv[5], nullptr, 16);

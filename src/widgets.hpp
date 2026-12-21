@@ -10,11 +10,13 @@ struct _cairo_surface;
 
 namespace rift::eidos {
 enum class Signal { On, Off, Unknown };
+enum class WidgetZone { Left, Center, Right };
 struct Widget {
     // Built-in symbolic names draw vectors; unrecognized names remain literal UTF-8.
     std::string icon, text;
     Signal state{Signal::On};
     std::shared_ptr<_cairo_surface> image{};
+    WidgetZone zone{WidgetZone::Right};
     bool operator==(const Widget&) const = default;
 };
 enum class Transport { None, Ethernet, Wifi, Other };

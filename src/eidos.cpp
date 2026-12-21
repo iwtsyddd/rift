@@ -77,10 +77,10 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
     int end = width-pad;
     const int size = std::clamp(height-4,1,16);
     struct Slot { const Widget* widget; draw::Icon symbol; int icon, text, width; };
-    std::vector<Slot> slots;
-    int total = 0;
+    struct Strip { std::vector<Slot> slots; int width{}; };
     const int inner=width-2*pad;
-    const int budget=std::max(0,std::min(inner*2/3,inner-28));
+    const bool centered=std::any_of(widgets.begin(),widgets.end(),[](auto& w){return w.zone==WidgetZone::Center;});
+    const int budget=std::max(0,std::min(centered?inner/3:inner*2/3,inner-28));
     auto measure = [&](const std::string& value, int cap){
         if (value.empty()) return 0;
         label.size(label.font_size);
@@ -89,29 +89,35 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         int measured{}; pango_layout_get_pixel_size(label.layout.get(),&measured,nullptr);
         return std::min(cap,measured);
     };
-    for (const auto& widget : widgets) {
+    auto pack=[&](WidgetZone zone,int room) {
+      Strip strip;
+      for (const auto& widget : widgets) {
+        if (widget.zone!=zone) continue;
         const auto symbol = draw::icon_named(widget.icon);
         const int iw = (symbol!=draw::Icon::None || widget.image) ? size : measure(widget.icon,32);
         const int gap = iw && !widget.text.empty() ? 4 : 0;
-        int available = budget-total-(slots.empty()?0:8);
+        int available = room-strip.width-(strip.slots.empty()?0:8);
         if (available < iw+gap || available <= 0) break;
         const int tw = std::min(measure(widget.text,150),available-iw-gap);
         Slot slot{&widget,symbol,iw,tw,iw+gap+tw};
         if (!slot.width) continue;
-        total += (slots.empty()?0:8) + slot.width;
-        slots.push_back(slot);
-    }
-    int x = end - total;
+        strip.width += (strip.slots.empty()?0:8) + slot.width;
+        strip.slots.push_back(slot);
+      }
+      return strip;
+    };
+    auto right=pack(WidgetZone::Right,budget);
+    int x=end-right.width;
     PanelTargets layout;
-    layout.status_left=slots.empty()?width:std::max(0,x-6);
+    layout.status_left=right.slots.empty()?width:std::max(0,x-6);
     // Put the passive layout label just left of the widgets. At narrow
     // widths it yields to the existing widget and desk budgets. The widgets
     // keep their previous quick-settings hit region and right alignment.
     int status_start = x;
-    const int gap = slots.empty() ? 0 : 8;
+    const int gap = right.slots.empty() ? 0 : 8;
     const int layout_size = std::min({style.panel.font_size,12,height-4});
     const int layout_width = std::max(size,2*layout_size);
-    if (!keyboard_layout.empty() && layout_size>=8 && total+gap+layout_width<=budget) {
+    if (!keyboard_layout.empty() && layout_size>=8 && right.width+gap+layout_width<=budget) {
         draw::Text compact(cr,style.panel.font,layout_size);
         if (compact.fits(keyboard_layout,layout_width)) {
             status_start -= gap+layout_width;
@@ -122,7 +128,9 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         const int rule = std::min(height-2,12);
         if (rule>0) draw::box(cr,{status_start-5,(height-rule)/2,1,rule},0,draw::subdued(style.foreground,24));
     }
-    for (const auto& slot : slots) {
+    auto paint=[&](const Strip& strip,int at) {
+      int x=at;
+      for (const auto& slot : strip.slots) {
         const auto& item = *slot.widget;
         auto rgba = style.foreground;
         if (item.state != Signal::On) rgba=draw::subdued(rgba,item.state == Signal::Off ? 68 : 48);
@@ -140,8 +148,25 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
         if (slot.text) label.label(item.text,{x+slot.width-slot.text,0,slot.text,height},rgba);
         x += slot.width + 8;
     }
-    if (status_start<end) end = status_start-8;
-    desk_strip(cr,label,{pad,0,end-pad,height},style,state,layout);
+    };
+    paint(right,x);
+    if (status_start<end) end=status_start-8;
+    // Center is the physical panel center, not the midpoint of the
+    // leftover space after an adapter changes width. Reserve room for
+    // the current desktop even when the panel is very narrow.
+    const int mid=width/2;
+    auto center=pack(WidgetZone::Center,std::max(0,2*std::min({mid-pad-36,end-mid-8,inner/6})));
+    if (center.width) {
+        int start=mid-center.width/2;
+        paint(center,start); layout.extra_widgets[1]={start,0,center.width,height};
+        end=start-8;
+    }
+    auto left=pack(WidgetZone::Left,std::max(0,std::min(inner/3,end-pad-36)));
+    int start=pad;
+    if (left.width) {
+        paint(left,start); layout.extra_widgets[0]={start,0,left.width,height}; start+=left.width+8;
+    }
+    desk_strip(cr,label,{start,0,end-start,height},style,state,layout);
     if(targets) *targets=layout;
     return canvas.finish();
 }

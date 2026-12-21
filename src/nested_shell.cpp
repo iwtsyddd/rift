@@ -57,7 +57,7 @@ bool Session::shell_press(double x,double y,uint32_t b) {
             workspace_key({*desk,false});
             return true;
         }
-        if (x<panel_targets.status_left) return false;
+        if (!panel_targets.status_at(x,y-graphics.panel_y)) return false;
         open_quick();return true;
     }
     if(b!=BTN_LEFT)return true;

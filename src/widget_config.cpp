@@ -209,23 +209,23 @@ int decode(lua_State* l) {
             static_cast<size_t>(lua_tointeger(l,-2)) > n) return luaL_error(l,"expected a dense widget array");
         lua_pop(l,1);
     }
+    auto builtin=[&](Widget& w,std::string_view v) {
+        if (v=="network") { w.icon=network_icon(ctx.sample.network.transport); w.state=ctx.sample.network.state; }
+        else if(v=="wifi" || v=="bluetooth") { w.icon=v; w.state=v=="wifi" ? ctx.sample.wifi : ctx.sample.bluetooth; }
+        else luaL_error(l,"unknown built-in widget");
+    };
     int adapters{};
     for (size_t i = 1; i <= n; ++i) {
         lua_rawgeti(l,1,i);
         auto& spec = ctx.specs.emplace_back();
         if (lua_type(l,-1) == LUA_TSTRING) {
-            const auto v = str(l,-1);
-            if (v == "network") {
-                spec.item.icon = network_icon(ctx.sample.network.transport);
-                spec.item.state = ctx.sample.network.state;
-            } else {
-                if (v != "wifi" && v != "bluetooth") return luaL_error(l,"unknown built-in widget");
-                spec.item.icon = v;
-                spec.item.state = v == "wifi" ? ctx.sample.wifi : ctx.sample.bluetooth;
-            }
+            builtin(spec.item,str(l,-1));
         } else {
             if (!lua_istable(l,-1)) return luaL_error(l,"expected a widget table");
             const int table = lua_gettop(l);
+            lua_getfield(l,table,"builtin");
+            if (!lua_isnil(l,-1)) builtin(spec.item,str(l,-1));
+            lua_pop(l,1);
             lua_pushnil(l);
             while (lua_next(l,table)) {
                 const auto k = str(l,-2);
@@ -235,7 +235,13 @@ int decode(lua_State* l) {
                     spec.every = static_cast<int>(lua_tointeger(l,-1));
                 } else {
                     const auto v = str(l,-1);
-                    if (k == "python") {
+                    if (k == "builtin") { /* Applied before explicit fields. */ }
+                    else if (k == "position") {
+                        if (v=="left") spec.item.zone=WidgetZone::Left;
+                        else if (v=="center") spec.item.zone=WidgetZone::Center;
+                        else if (v=="right") spec.item.zone=WidgetZone::Right;
+                        else return luaL_error(l,"expected position left, center or right");
+                    } else if (k == "python") {
                         if (!filename(v)) return luaL_error(l,"expected a local .py basename");
                         spec.python = v;
                     } else if (k == "image") {
