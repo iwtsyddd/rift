@@ -208,7 +208,7 @@ int main(int argc, char **argv) {
     color = strtoul(argv[2], NULL, 16);
     const int initial_fullscreen = argc > 3 && !strcmp(argv[3], "fullscreen");
     const int initial_max = argc > 3 && !strcmp(argv[3], "maximized");
-    small = argc > 3 && !initial_fullscreen && !initial_max;
+    small = argc > 3 && !strcmp(argv[3], "small");
     d = wl_display_connect(NULL);
     assert(d);
     struct wl_registry *r = wl_display_get_registry(d);
@@ -221,7 +221,7 @@ int main(int argc, char **argv) {
     top = xdg_surface_get_toplevel(xs);
     xdg_toplevel_add_listener(top, &tl, NULL);
     xdg_toplevel_set_title(top, argv[1]);
-    xdg_toplevel_set_app_id(top, "rift.lifecycle-probe");
+    xdg_toplevel_set_app_id(top, argc > 4 ? argv[4] : "rift.lifecycle-probe");
     if (initial_max) xdg_toplevel_set_maximized(top);
     if (initial_fullscreen) xdg_toplevel_set_fullscreen(top, NULL);
     wl_surface_commit(root);

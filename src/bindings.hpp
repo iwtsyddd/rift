@@ -62,6 +62,8 @@ struct Bindings {
     bool focus_follows_mouse = true;
     Argv terminal_command{"kitty"};
     std::vector<ExecBinding> custom;
+    std::vector<std::string> float_app_ids;
+    [[nodiscard]] bool starts_floating(std::string_view app_id) const;
     using Target = std::variant<Action, WorkspaceCommand, const Argv*>;
     [[nodiscard]] Argv terminal_argv() const;
     [[nodiscard]] std::optional<Target> lookup(Chord) const;

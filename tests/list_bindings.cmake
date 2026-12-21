@@ -1,6 +1,6 @@
 # Use a private config and no host Wayland connection.
 file(MAKE_DIRECTORY "${DIR}/rift")
-file(WRITE "${DIR}/rift/keys.conf" "modifier=super\nclose=none\ntoggle_maximize=Mod+F9,Mod+m\nfocus_follows_mouse=false\nterminal_command=foot --title 'user term'\nexec Mod+Shift+Ctrl+b = echo 'x y' '$HOME'\n")
+file(WRITE "${DIR}/rift/keys.conf" "modifier=super\nclose=none\nfloat=Socksicle.desktop\nfloat=org.example.Player\ntoggle_maximize=Mod+F9,Mod+m\nfocus_follows_mouse=false\nterminal_command=foot --title 'user term'\nexec Mod+Shift+Ctrl+b = echo 'x y' '$HOME'\n")
 set(run "${CMAKE_COMMAND}" -E env --unset=WAYLAND_DISPLAY --unset=RIFT_TERMINAL "XDG_CONFIG_HOME=${DIR}" RIFT_MOD=alt "${RIFT}" --list-bindings)
 execute_process(COMMAND ${run} RESULT_VARIABLE rc OUTPUT_VARIABLE config)
 string(FIND "${config}" "toggle_maximize = Mod+F9, Mod+m" found)
@@ -16,6 +16,9 @@ endif()
 string(FIND "${config}" "exec Mod+Ctrl+Shift+b = 'echo' 'x y' '$HOME'" custom)
 if(custom LESS 0)
     message(FATAL_ERROR "custom command missing")
+endif()
+if(NOT config MATCHES "float = Socksicle\\.desktop" OR NOT config MATCHES "float = org\\.example\\.Player")
+    message(FATAL_ERROR "float rules missing from listing")
 endif()
 # The listed configuration, including its help comments, must round-trip.
 file(WRITE "${DIR}/rift/keys.conf" "${config}")

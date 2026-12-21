@@ -44,6 +44,7 @@ wlroots prefix, manual client connection, or Vulkan requirements, see
 | Mod+Shift+1…9 | Send the focused window to another workspace without following |
 | Mod+Q | Ask the focused window to close |
 | Mod+M / Mod+F | Maximize with the panel visible / go fullscreen |
+| Mod+V | Toggle floating for the focused window |
 | Mod+R | Reload keys, style and widgets |
 
 `Mod` is Super unless overridden. Copy [keys.conf](config/keys.conf) to
@@ -93,4 +94,4 @@ tiles during window events; it doesn't sample app pixels or blur a backdrop.
 [Roadmap](docs/roadmap.md) · [Keyboard and focus](docs/seat.md) ·
 [Pointer behavior](docs/pointer.md) · [XDG lifecycle](docs/xdg-lifecycle.md)
 
-[Using floating windows (Mod+V)](docs/floating.md)
+[Floating windows and per-app rules](docs/floating.md)

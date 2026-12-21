@@ -69,6 +69,9 @@ std::string quote_command(const Argv& argv) {
     }
     return out;
 }
+bool Bindings::starts_floating(std::string_view app_id) const {
+    return std::ranges::find(float_app_ids, app_id) != float_app_ids.end();
+}
 Argv Bindings::terminal_argv() const {
     // Preserve the legacy executable-only override; never split it.
     if (auto* env = std::getenv("RIFT_TERMINAL"); env && *env) return {env};
@@ -123,6 +126,14 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
             if (terminal_seen || !parse_command(value, candidate.terminal_command))
                 return invalid("expected one terminal_command with an executable and at most 63 arguments");
             terminal_seen = true;
+            continue;
+        }
+        if (name == "float") {
+            if (value.empty() || value.find_first_not_of(
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-") != value.npos)
+                return invalid("expected float = exact Wayland app ID");
+            if (candidate.starts_floating(value)) return invalid("duplicate float app ID");
+            candidate.float_app_ids.emplace_back(value);
             continue;
         }
         if (name.starts_with("exec ") || name.starts_with("exec\t")) {

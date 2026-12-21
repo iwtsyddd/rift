@@ -49,12 +49,13 @@ struct Window {
     wlr_xdg_toplevel* top;
     rift_window_scene scene{};
     std::string title, app_id;
-    bool mapped{}, floating{};
+    bool mapped{}, floating{}, first_map{true};
     std::optional<rift::Rect> saved_float;
     rift::Rect fit(rift::Rect requested, rift::Rect area) const {
         return rift::fit_float(requested,area,{top->current.min_width,top->current.min_height},
                                {top->current.max_width,top->current.max_height});
     }
+    rift::Rect centered_float(rift::Rect area, int offered_width, int offered_height) const;
     using Clock = std::chrono::steady_clock;
     struct Motion {
         Clock::time_point start;
@@ -244,16 +245,9 @@ struct Session {
         if (!win || !win->mapped || !here(*win) || !focus_available() || mode().exclusive()) return false;
         const auto area=workarea();
         if (!area.width || !area.height) return false;
-        if (!win->floating && !win->saved_float) {
-            const auto& g=win->top->base->geometry;
-            auto natural=[](int size,int tiled,int extent) {
-                return size>0 && size!=tiled ? size : std::max(1,extent*2/3);
-            };
-            auto r=win->fit({0,0,natural(g.width,win->tile ? win->tile->width : 0,area.width),
-                                   natural(g.height,win->tile ? win->tile->height : 0,area.height)},area);
-            r.x=area.x+(area.width-r.width)/2; r.y=area.y+(area.height-r.height)/2;
-            win->saved_float=r;
-        }
+        if (!win->floating && !win->saved_float)
+            win->saved_float=win->centered_float(area,win->tile ? win->tile->width : 0,
+                                                win->tile ? win->tile->height : 0);
         win->floating=!win->floating;
         win->opening.reset(); win->retiling.reset(); win->focusing.reset();
         rift_window_stack(&win->scene,win->floating);
@@ -806,7 +800,11 @@ struct Session {
             if (exclusive) {
                 if (&win==selected && area.width>0 && area.height>0) rect=area;
             } else if (win.floating) {
-                if (area.width>0 && area.height>0) rect=win.fit(*win.saved_float,area);
+                if (area.width>0 && area.height>0) {
+                    if (!win.saved_float)
+                        win.saved_float=win.centered_float(area,win.top->scheduled.width,win.top->scheduled.height);
+                    rect=win.fit(*win.saved_float,area);
+                }
             } else tiled.push_back(win.spec);
             result.push_back({win.id,rect});
         }
@@ -1064,12 +1062,28 @@ void Window::place() {
     rift_window_place(&scene, top->base, tile.has_value(), target.x, target.y, source_w, source_h,
                       r.x, r.y, r.width, r.height);
 }
+rift::Rect Window::centered_float(rift::Rect area, int offered_width, int offered_height) const {
+    const auto& g=top->base->geometry;
+    const auto natural=[](int size,int offered,int extent) {
+        return size>0 && size!=offered ? size : std::max(1,extent*2/3);
+    };
+    auto r=fit({0,0,natural(g.width,offered_width,area.width),
+                   natural(g.height,offered_height,area.height)},area);
+    r.x=area.x+(area.width-r.width)/2;
+    r.y=area.y+(area.height-r.height)/2;
+    return r;
+}
 void Window::configure_preview() {
     const bool allowed = session.here(*this) && !session.mode().exclusive() && session.focus_available();
     const bool full = allowed && top->requested.fullscreen;
     const bool max = allowed && top->requested.maximized && !full;
     wlr_xdg_toplevel_set_maximized(top, max);
     wlr_xdg_toplevel_set_fullscreen(top, full);
+    if (!full && !max && first_map && session.bindings.starts_floating(app_id)) {
+        // Ask for the client's own logical size instead of a tile-sized first buffer.
+        wlr_xdg_toplevel_set_size(top,0,0);
+        return;
+    }
     for (const auto& p : session.placements(this, {.maximized=max, .fullscreen=full})) {
         if (p.id == id) wlr_xdg_toplevel_set_size(top, p.rect ? p.rect->width : 0, p.rect ? p.rect->height : 0);
     }
@@ -1107,6 +1121,10 @@ void Window::on_commit(void*) {
     }
 }
 void Window::on_map(void*) {
+    if (first_map) {
+        floating=session.bindings.starts_floating(app_id);
+        first_map=false;
+    }
     mapped = true;
     rift_window_stack(&scene,floating);
     session.remove_ghosts(id); // a rapid remap must not render both images

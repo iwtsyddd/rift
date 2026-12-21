@@ -19,5 +19,19 @@ toplevel. Exit exclusive mode before changing its floating state.
 This is Rift policy, not a dependency on Hyprland. Compare its
 [window rules](https://wiki.hypr.land/configuring/core/rules/window-rules/) and
 [mouse bindings](https://wiki.hypr.land/configuring/core/binds/devices/mouse/).
-All windows start tiled. No Windows-style title bar, per-app float rules or
-Hyprland config parser is implied.
+## Float an application at launch
+
+By default, windows start tiled. To start a particular application floating,
+add a line to `${XDG_CONFIG_HOME:-$HOME/.config}/rift/keys.conf`:
+
+```ini
+float = Socksicle.desktop
+```
+
+Use the exact, case-sensitive Wayland app ID (letters, digits, dot, underscore
+and hyphen), not the window title, executable name or a wildcard. Use one
+line per app. Press **Mod+R** and restart the app; already mapped windows are
+not changed. An app launched from a terminal follows the same rule as one
+opened from the launcher. New matching windows start centered at their own
+committed size, limited by the work area and app size constraints. An
+initial maximize or fullscreen request still takes precedence.

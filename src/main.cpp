@@ -55,6 +55,8 @@ int main(int argc, char** argv) {
             }
             std::putchar('\n');
         }
+        for (const auto& app_id : bindings.float_app_ids)
+            std::printf("float = %s\n", app_id.c_str());
         for (const auto& exec : bindings.custom)
             std::printf("exec %s = %s\n", rift::chord_name(exec.chord).c_str(), rift::quote_command(exec.argv).c_str());
         std::puts("\n# Inside search: type, BackSpace, Up/Down, Return/KP_Enter, Escape. "

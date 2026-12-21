@@ -47,3 +47,43 @@ def check_floating(ctx,chord,key,modifier):
     feed(fixed,'quit'); assert fixed.wait(4)==0
     feed(a,'quit'); assert a.wait(4)==0
     print('floating:',initial,'->',moved,'->',resized,'; natural 80x50, tile, overlap input, mode/workspace restore PASS',flush=True)
+
+
+def check_float_rule(ctx, chord, key):
+    wait,feed,fixture,marker,move,click=(ctx[k] for k in ('wait','feed','fixture','marker','move','click'))
+    x,y=ctx['wrapper']()['at']; w,h=ctx['wrapper']()['size']
+    red=(208,44,55); green=(40,180,120); purple=(255,0,255)
+    keys=ctx['themefile'].with_name('keys.conf')
+    original=keys.read_text()
+    keys.write_text('float = org.rift.probe\n')
+    chord(19)  # Mod+R
+    a=fixture('rule-tiled','ffd02c37','normal','org.rift.probe.extra')
+    marker('rule-tiled',f'TOP {w-8}x{h-36}')
+    b=fixture('rule-float','ff28b478','small','org.rift.probe')
+    marker('rule-float','COMMIT root 80x50')
+    assert 'TOP 0x0' in ctx['read']('rule-float.out')
+    fx=x+(w-80)//2; fy=y+28+(h-28-50)//2
+    centered=(fx,fy,fx+80,fy+50)
+    def matches():
+        frame=ctx['snap']('float-rule')
+        return (ctx['tile_bbox'](frame,green)==centered and
+                ctx['tile_bbox'](frame,red)==(x+4,y+32,x+w-4,y+h-4))
+    wait(matches)
+    # Scope is exact (the longer app ID remains tiled) and new windows only.
+    keys.write_text('')
+    chord(19)
+    wait(matches)
+    feed(b,'menu')
+    marker('rule-float','COMMIT menu 48x32')
+    popup=wait(lambda: ctx['bbox'](ctx['snap']('float-rule-popup'),purple))
+    assert popup==(fx+10,fy+8,fx+58,fy+40),popup
+    move(popup[0]+5,popup[1]+5); click(1); click(0)
+    marker('rule-float','ENTER menu'); marker('rule-float','BTN 272 0')
+    key(45); marker('rule-float','KEY 45 0')
+    feed(b,'dismiss')
+    marker('rule-float','DISMISSED')
+    feed(b,'quit'); assert b.wait(4)==0
+    feed(a,'quit'); assert a.wait(4)==0
+    keys.write_text(original)
+    chord(19)
+    print('float rule: native first configure, exact match, reload, popup/input PASS', flush=True)
