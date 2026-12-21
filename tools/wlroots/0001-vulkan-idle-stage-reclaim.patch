@@ -1,0 +1,252 @@
+--- a/include/render/vulkan.h
++++ b/include/render/vulkan.h
+@@ -346,6 +346,10 @@
+ 		struct wlr_vk_command_buffer *cb;
+ 		uint64_t last_timeline_point;
+ 		struct wl_list buffers; // wlr_vk_shared_buffer.link
++		struct wl_event_source *reclaim_timer;
++		struct wl_listener reclaim_loop_destroy;
++		int64_t last_large_submit_ms;
++		bool reclaim_armed;
+ 	} stage;
+ 
+ 	struct {
+@@ -398,6 +402,12 @@
+ 
+ // Creates a vulkan renderer for the given device.
+ struct wlr_renderer *vulkan_renderer_create_for_device(struct wlr_vk_device *dev);
++
++// These hooks run on the Wayland event loop thread, like the renderer.
++void vulkan_stage_init_idle_reclaim(struct wlr_renderer *renderer,
++	struct wl_event_loop *loop);
++void vulkan_stage_note_submission(struct wlr_vk_renderer *renderer,
++	struct wlr_vk_command_buffer *cb);
+ 
+ // stage utility - for uploading/retrieving data
+ // Gets an command buffer in recording state which is guaranteed to be
+--- a/render/vulkan/pass.c
++++ b/render/vulkan/pass.c
+@@ -643,6 +643,7 @@
+ 		wl_list_remove(&stage_buf->link);
+ 		wl_list_insert(&stage_cb->stage_buffers, &stage_buf->link);
+ 	}
++	vulkan_stage_note_submission(renderer, stage_cb);
+ 
+ 	if (!vulkan_sync_render_pass_release(renderer, pass)) {
+ 		wlr_log(WLR_ERROR, "Failed to sync render buffer");
+--- a/render/vulkan/renderer.c
++++ b/render/vulkan/renderer.c
+@@ -41,6 +41,8 @@
+ 
+ static const VkDeviceSize min_stage_size = 1024 * 1024; // 1MB
+ static const VkDeviceSize max_stage_size = 256 * min_stage_size; // 256MB
++static const VkDeviceSize warm_stage_budget = 4 * min_stage_size;
++static const int stage_idle_ms = 10000;
+ static const size_t start_descriptor_pool_size = 256u;
+ static bool default_debug = true;
+ 
+@@ -220,7 +222,12 @@
+ 	// simple greedy allocation algorithm - should be enough for this usecase
+ 	// since all allocations are freed together after the frame
+ 	struct wlr_vk_shared_buffer *buf;
++	// A clock or panel upload must not keep an otherwise idle large slab hot.
++	bool small = r->stage.reclaim_timer && size <= warm_stage_budget / 2;
+ 	wl_list_for_each_reverse(buf, &r->stage.buffers, link) {
++		if (small && buf->buf_size > warm_stage_budget && buf->allocs.size == 0) {
++			continue;
++		}
+ 		VkDeviceSize start = 0u;
+ 		if (buf->allocs.size > 0) {
+ 			const struct wlr_vk_allocation *allocs = buf->allocs.data;
+@@ -273,6 +280,9 @@
+ 		bsize = bsize < last_size ? last_size : bsize;
+ 	}
+ 
++	if (small && bsize > warm_stage_budget) {
++		bsize = warm_stage_budget;
++	}
+ 	if (bsize > max_stage_size) {
+ 		wlr_log(WLR_INFO, "vulkan stage buffers have reached max size");
+ 		bsize = max_stage_size;
+@@ -473,6 +483,18 @@
+ 	return true;
+ }
+ 
++static void release_command_buffer_stage(struct wlr_vk_command_buffer *cb,
++		struct wlr_vk_renderer *renderer, int64_t now) {
++	struct wlr_vk_shared_buffer *buf, *buf_tmp;
++	wl_list_for_each_safe(buf, buf_tmp, &cb->stage_buffers, link) {
++		buf->allocs.size = 0;
++		buf->last_used_ms = now;
++
++		wl_list_remove(&buf->link);
++		wl_list_insert(&renderer->stage.buffers, &buf->link);
++	}
++}
++
+ static void release_command_buffer_resources(struct wlr_vk_command_buffer *cb,
+ 		struct wlr_vk_renderer *renderer, int64_t now) {
+ 	struct wlr_vk_texture *texture, *texture_tmp;
+@@ -482,19 +504,115 @@
+ 		wlr_texture_destroy(&texture->wlr_texture);
+ 	}
+ 
+-	struct wlr_vk_shared_buffer *buf, *buf_tmp;
+-	wl_list_for_each_safe(buf, buf_tmp, &cb->stage_buffers, link) {
+-		buf->allocs.size = 0;
+-		buf->last_used_ms = now;
+-
+-		wl_list_remove(&buf->link);
+-		wl_list_insert(&renderer->stage.buffers, &buf->link);
+-	}
++	release_command_buffer_stage(cb, renderer, now);
+ 
+ 	if (cb->color_transform) {
+ 		wlr_color_transform_unref(cb->color_transform);
+ 		cb->color_transform = NULL;
+ 	}
++}
++
++static void arm_stage_reclaim(struct wlr_vk_renderer *r, int delay_ms) {
++	r->stage.reclaim_armed = wl_event_source_timer_update(r->stage.reclaim_timer, delay_ms) == 0;
++}
++
++void vulkan_stage_note_submission(struct wlr_vk_renderer *r,
++		struct wlr_vk_command_buffer *cb) {
++	if (r->stage.reclaim_timer == NULL) {
++		return;
++	}
++	struct wlr_vk_shared_buffer *buf;
++	wl_list_for_each(buf, &cb->stage_buffers, link) {
++		if (buf->buf_size > warm_stage_budget) {
++			r->stage.last_large_submit_ms = get_current_time_msec();
++			if (!r->stage.reclaim_armed) {
++				arm_stage_reclaim(r, stage_idle_ms);
++			}
++			return;
++		}
++	}
++}
++
++static int reclaim_idle_stage(void *data) {
++	struct wlr_vk_renderer *r = data;
++	r->stage.reclaim_armed = false;
++	int64_t now = get_current_time_msec();
++	int64_t left = r->stage.last_large_submit_ms + stage_idle_ms - now;
++	if (left > 0) {
++		arm_stage_reclaim(r, (int)left);
++		return 0;
++	}
++
++	uint64_t current_point;
++	VkResult res = r->dev->api.vkGetSemaphoreCounterValueKHR(r->dev->dev,
++		r->timeline_semaphore, &current_point);
++	if (res != VK_SUCCESS) {
++		// In particular, do not spin or free buffers on a lost device.
++		return 0;
++	}
++	for (size_t i = 0; i < VULKAN_COMMAND_BUFFERS_CAP; i++) {
++		struct wlr_vk_command_buffer *cb = &r->command_buffers[i];
++		// Membership in stage_buffers proves a successful submission. The
++		// completed timeline point proves its staging reads are finished.
++		if (cb->vk != VK_NULL_HANDLE && !cb->recording &&
++				cb->timeline_point != 0 && cb->timeline_point <= current_point) {
++			release_command_buffer_stage(cb, r, now);
++		}
++	}
++
++	VkDeviceSize kept = 0, freed = 0;
++	struct wlr_vk_shared_buffer *buf, *tmp;
++	wl_list_for_each_safe(buf, tmp, &r->stage.buffers, link) {
++		// The renderer list can also hold uploads that have not been
++		// submitted, as well as synchronous readback/upload spans. Their
++		// allocations remain nonempty until wlroots is done with them.
++		if (buf->allocs.size != 0) {
++			continue;
++		}
++		if (buf->buf_size <= warm_stage_budget - kept) {
++			kept += buf->buf_size;
++		} else {
++			freed += buf->buf_size;
++			shared_buffer_destroy(r, buf);
++		}
++	}
++	if (freed > 0) {
++		wlr_log(WLR_DEBUG, "Reclaimed %zu KiB of idle Vulkan staging",
++			(size_t)(freed / 1024));
++	}
++	// A pending GPU batch is left alone. Its normal completion path (or
++	// renderer teardown) remains responsible; this timer never polls it.
++	return 0;
++}
++
++static void finish_stage_reclaim(struct wlr_vk_renderer *r) {
++	if (r->stage.reclaim_timer == NULL) {
++		return;
++	}
++	wl_event_source_remove(r->stage.reclaim_timer);
++	wl_list_remove(&r->stage.reclaim_loop_destroy.link);
++	r->stage.reclaim_timer = NULL;
++	r->stage.reclaim_armed = false;
++}
++
++static void handle_reclaim_loop_destroy(struct wl_listener *listener, void *data) {
++	struct wlr_vk_renderer *r = wl_container_of(listener, r, stage.reclaim_loop_destroy);
++	finish_stage_reclaim(r);
++}
++
++void vulkan_stage_init_idle_reclaim(struct wlr_renderer *renderer,
++		struct wl_event_loop *loop) {
++	struct wlr_vk_renderer *r = vulkan_get_renderer(renderer);
++	if (r->stage.reclaim_timer != NULL) {
++		return;
++	}
++	r->stage.reclaim_timer = wl_event_loop_add_timer(loop, reclaim_idle_stage, r);
++	if (r->stage.reclaim_timer == NULL) {
++		wlr_log_errno(WLR_ERROR, "Could not enable idle Vulkan staging reclaim");
++		return;
++	}
++	r->stage.reclaim_loop_destroy.notify = handle_reclaim_loop_destroy;
++	wl_event_loop_add_destroy_listener(loop, &r->stage.reclaim_loop_destroy);
+ }
+ 
+ static struct wlr_vk_command_buffer *get_command_buffer(
+@@ -514,7 +632,7 @@
+ 	int64_t now = get_current_time_msec();
+ 	struct wlr_vk_shared_buffer *buf, *buf_tmp;
+ 	wl_list_for_each_safe(buf, buf_tmp, &renderer->stage.buffers, link) {
+-		if (buf->allocs.size == 0 && buf->last_used_ms + 10000 < now) {
++		if (buf->allocs.size == 0 && buf->last_used_ms + stage_idle_ms < now) {
+ 			shared_buffer_destroy(renderer, buf);
+ 		}
+ 	}
+@@ -1111,6 +1229,7 @@
+ 
+ static void vulkan_destroy(struct wlr_renderer *wlr_renderer) {
+ 	struct wlr_vk_renderer *renderer = vulkan_get_renderer(wlr_renderer);
++	finish_stage_reclaim(renderer);
+ 	struct wlr_vk_device *dev = renderer->dev;
+ 	if (!dev) {
+ 		free(renderer);
+--- a/render/wlr_renderer.c
++++ b/render/wlr_renderer.c
+@@ -23,6 +23,7 @@
+ 
+ #if WLR_HAS_VULKAN_RENDERER
+ #include <wlr/render/vulkan.h>
++#include "render/vulkan.h"
+ #endif // WLR_HAS_VULKAN_RENDERER
+ 
+ #include "render/wlr_renderer.h"
+@@ -90,6 +91,11 @@
+ 		return false;
+ 	}
+ 
++#if WLR_HAS_VULKAN_RENDERER
++	if (wlr_renderer_is_vk(r) && env_parse_bool("WLR_VULKAN_STAGE_IDLE_RECLAIM")) {
++		vulkan_stage_init_idle_reclaim(r, wl_display_get_event_loop(wl_display));
++	}
++#endif
+ 	return true;
+ }
+ 
