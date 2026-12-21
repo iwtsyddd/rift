@@ -16,7 +16,8 @@ grabbed popup without activating the window behind it.
 | Super+Enter / Super+T | Start the configured terminal (kitty by default) on this Rift instance's Wayland socket. |
 | Super+R | Reload local Eidos theme and shortcut settings, retaining the last good settings on error. |
 | Super+Space | Open the modal application search. |
-| Super+M | Maximize the focused window below/above the visible panel. Press again to tile it. |
+| Super+M | Maximize the focused window below/above the visible panel. Press again to restore its previous geometry. |
+| Super+V | Toggle [floating](floating.md). Mod+left drag moves it; Mod+right drag resizes it. |
 | Super+F | Toggle fullscreen on the active window inside the Rift output. |
 | Super+Q | Send the active XDG toplevel a close request. The client decides whether to exit. |
 

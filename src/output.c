@@ -168,6 +168,17 @@ static void invalidate(struct rift_window_scene *win, const pixman_region32_t *a
     wlr_damage_ring_add(&win->output->viewport->damage_ring, area);
     wlr_output_schedule_frame(win->output->output);
 }
+// Scene order is also the painter's order and the reverse input order.
+void rift_window_stack(struct rift_window_scene *win, bool floating) {
+    win->floating = floating;
+    struct wlr_scene_node *node = &win->root->node;
+    if (floating) { wlr_scene_node_raise_to_top(node); return; }
+    struct wlr_scene_node *p;
+    wl_list_for_each(p, &node->parent->children, link) {
+        struct rift_window_scene *other = p->data;
+        if (other && other->floating) { wlr_scene_node_place_below(node, p); break; }
+    }
+}
 void rift_window_style(struct rift_window_scene *win, bool edge_to_edge, int width, uint32_t color) {
     if (win->edge_to_edge != edge_to_edge) {
         win->edge_to_edge = edge_to_edge;

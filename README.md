@@ -92,3 +92,5 @@ tiles during window events; it doesn't sample app pixels or blur a backdrop.
 
 [Roadmap](docs/roadmap.md) · [Keyboard and focus](docs/seat.md) ·
 [Pointer behavior](docs/pointer.md) · [XDG lifecycle](docs/xdg-lifecycle.md)
+
+[Using floating windows (Mod+V)](docs/floating.md)

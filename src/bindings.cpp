@@ -161,6 +161,8 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
     for (const auto& custom : candidate.custom) if (!unique(custom.chord)) return false;
     const auto quick=static_cast<size_t>(Action::quick_settings);
     if(!seen[quick])candidate.keys[quick].clear();
+    const auto floating=static_cast<size_t>(Action::toggle_floating);
+    if (!seen[floating]) candidate.keys[floating].clear();
     const auto terminal = static_cast<size_t>(Action::terminal);
     // The new Mod+t default must not invalidate an older user's explicit
     // assignment to that key. Explicit conflicting bindings always fail.
@@ -175,6 +177,7 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
         if (!seen[i] && !assigned.insert(candidate.keys[i].front()).second) candidate.keys[i].clear();
     if (!seen[terminal] && !assigned.contains({XKB_KEY_t})) candidate.keys[terminal].push_back({XKB_KEY_t});
     if(!seen[quick] && !assigned.contains({XKB_KEY_s}))candidate.keys[quick].push_back({XKB_KEY_s});
+    if (!seen[floating] && !assigned.contains({XKB_KEY_v})) candidate.keys[floating].push_back({XKB_KEY_v});
     out = std::move(candidate);
     error.clear();
     return true;

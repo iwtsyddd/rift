@@ -10,7 +10,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 namespace rift {
-enum class Action { next, previous, terminal, close, reload, launcher, fullscreen, toggle_maximize, quick_settings, count };
+enum class Action { next, previous, terminal, close, reload, launcher, fullscreen, toggle_maximize, quick_settings, toggle_floating, count };
 struct WorkspaceCommand {
     std::size_t index;
     bool send;
@@ -27,7 +27,8 @@ inline constexpr std::array base_commands{
     Command{"launcher", XKB_KEY_space, "Open application search"},
     Command{"fullscreen", XKB_KEY_f, "Toggle fullscreen including the panel area"},
     Command{"toggle_maximize", XKB_KEY_m, "Toggle maximized work area with the panel visible"},
-    Command{"quick_settings", XKB_KEY_s, "Open Eidos quick settings"}
+    Command{"quick_settings", XKB_KEY_s, "Open Eidos quick settings"},
+    Command{"toggle_floating", XKB_KEY_v, "Toggle floating for the focused window"}
 };
 static_assert(base_commands.size() == static_cast<unsigned>(Action::count));
 // Numeric commands use the same discovery/config registry as ordinary actions.

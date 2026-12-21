@@ -199,6 +199,9 @@ static void open_menu(int grab, int seam) {
     wl_surface_commit(menu);
 }
 int main(int argc, char **argv) {
+    // poll() observes the pipe fd, not lines read ahead into stdio's buffer.
+    // Back-to-back fixture commands must not strand the second line.
+    setvbuf(stdin, NULL, _IONBF, 0);
     assert(argc >= 3);
     setbuf(stdout, NULL);
     color = strtoul(argv[2], NULL, 16);

@@ -36,7 +36,10 @@ struct Pointer::State {
     wlr_relative_pointer_manager_v1* relative_manager{};
     rift_cursor_image* image{};
     Hook set_cursor, set_shape, focus_changed, target_unmap, target_gone;
-    std::function<bool(double,double,uint32_t)> shell_press;
+    std::function<bool(double,double,uint32_t)> begin_drag,shell_press;
+    std::function<void(double,double)> drag_motion;
+    std::function<void()> end_drag;
+    uint32_t drag_button{};
     std::function<void()> before_press;
     std::function<void(wlr_surface*)> on_click, on_hover;
     wlr_surface* target{};
@@ -50,11 +53,11 @@ struct Pointer::State {
     void flush_axes() {
         for (size_t i = 0; i < axes.size(); ++i) {
             const auto& a = axes[i];
-            if (inside && a.send)
+            if (inside && !drag_button && a.send)
                 wlr_seat_pointer_notify_axis(seat, a.time, static_cast<wl_pointer_axis>(i), a.delta,
                     a.steps, static_cast<wl_pointer_axis_source>(source),
                     static_cast<wl_pointer_axis_relative_direction>(a.direction));
-            if (inside && a.stop)
+            if (inside && !drag_button && a.stop)
                 wlr_seat_pointer_notify_axis(seat, a.stop_time, static_cast<wl_pointer_axis>(i), 0, 0,
                     static_cast<wl_pointer_axis_source>(source),
                     static_cast<wl_pointer_axis_relative_direction>(a.direction));
@@ -64,7 +67,7 @@ struct Pointer::State {
     }
     void frame() {
         flush_axes();
-        if (inside) wlr_seat_pointer_notify_frame(seat);
+        if (inside && !drag_button) wlr_seat_pointer_notify_frame(seat);
     }
     bool owns_cursor(wlr_seat_client* client, uint32_t serial) const {
         return inside && client && client == seat->pointer_state.focused_client &&
@@ -108,11 +111,12 @@ struct Pointer::State {
         if (!inside) return;
         frame();
         inside = false;
+        if (drag_button) { drag_button=0; end_drag(); }
         lost_target(nullptr);
         rift_cursor_shape(image, "default");
     }
     void route(uint32_t t, bool movement) {
-        if (!inside) return;
+        if (!inside || drag_button) return;
         double sx = x, sy = y;
         auto* s = target;
         if (s && !rift_surface_coords(s, &sx, &sy)) { lost_target(nullptr); s = nullptr; }
@@ -139,10 +143,16 @@ struct Pointer::State {
         if (!inside) return;
         // Image position is clipped to the output, not the grab coordinates.
         rift_cursor_move(image, x, y);
-        route(t, changed);
+        if (drag_button) drag_motion(x,y); else route(t, changed);
     }
     void button(uint32_t t, uint32_t b, uint32_t value) {
         if (!inside) return;
+        if (drag_button) {
+            if (b==drag_button && value==WL_POINTER_BUTTON_STATE_RELEASED) {
+                drag_button=0; end_drag(); route(t,false);
+            }
+            return;
+        }
         route(t, false);
         auto& p = seat->pointer_state;
         const bool held = std::any_of(p.buttons, p.buttons + p.button_count,
@@ -150,6 +160,9 @@ struct Pointer::State {
         if (value == WL_POINTER_BUTTON_STATE_PRESSED) {
             if (held || p.button_count >= WLR_POINTER_BUTTONS_CAP) return;
             if (!p.button_count && !wlr_seat_pointer_has_grab(seat) && shell_press(x,y,b)) return;
+            if (!p.button_count && !wlr_seat_pointer_has_grab(seat) && begin_drag(x,y,b)) {
+                drag_button=b; return;
+            }
             // Popup grabs need the outside click even when the hit is empty.
             if (!p.focused_surface && !wlr_seat_pointer_has_grab(seat)) return;
             before_press(); // A pending modifier belongs to the client for a mouse chord.
@@ -224,7 +237,7 @@ struct Pointer::State {
             [](void* d, zwp_relative_pointer_v1*, uint32_t hi, uint32_t lo,
                wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t ux, wl_fixed_t uy) {
                 auto& p = *static_cast<State*>(d);
-                if (p.inside && p.relative_manager && p.seat->pointer_state.focused_surface)
+                if (p.inside && !p.drag_button && p.relative_manager && p.seat->pointer_state.focused_surface)
                     wlr_relative_pointer_manager_v1_send_relative_motion(p.relative_manager, p.seat,
                         (uint64_t(hi) << 32) | lo, wl_fixed_to_double(dx), wl_fixed_to_double(dy),
                         wl_fixed_to_double(ux), wl_fixed_to_double(uy));
@@ -302,10 +315,13 @@ struct Pointer::State {
 Pointer::Pointer() = default;
 Pointer::~Pointer() = default;
 bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
+                    std::function<bool(double,double,uint32_t)> begin_drag,
+                    std::function<void(double,double)> drag_motion, std::function<void()> end_drag,
                     std::function<bool(double,double,uint32_t)> shell_press,
                     std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                     std::function<void(wlr_surface*)> on_hover) {
     auto& p = *(state = std::make_unique<State>());
+    p.begin_drag=std::move(begin_drag); p.drag_motion=std::move(drag_motion); p.end_drag=std::move(end_drag);
     p.shell_press = std::move(shell_press);
     p.before_press = std::move(before_press);
     p.on_click = std::move(on_click);

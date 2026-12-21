@@ -39,7 +39,7 @@ struct rift_window_scene {
     pixman_region32_t shape; // output coordinates; shared by rendering and input
     pixman_region32_t border; // inside the tile; paint only, never an input node
     int x, y, width, height, border_width;
-    bool edge_to_edge;
+    bool edge_to_edge, floating;
     uint32_t border_color;
     struct wlr_surface *main_surface;
     bool keep_ghost;
@@ -53,6 +53,7 @@ void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
     bool visible, int scene_x, int scene_y, int source_width, int source_height,
     int x, int y, int width, int height);
 void rift_window_style(struct rift_window_scene *, bool edge_to_edge, int border_width, uint32_t color);
+void rift_window_stack(struct rift_window_scene *, bool floating);
 void rift_window_effect_phase(struct rift_window_scene *, float phase);
 void rift_window_opacity(struct rift_window_scene *, float opacity);
 void rift_schedule_frame(struct rift_output *);

@@ -57,6 +57,8 @@ def check_seat(ctx):
         send(mod,1); mods(mask); send(42,1); mods(mask|1); key(code)
         send(42,0); mods(mask); send(mod,0); mods(0)
 
+    from floating_checks import check_floating
+    check_floating(ctx,chord,key,lambda down: (send(mod,int(down)),mods(mask if down else 0)))
     from workspace_checks import check_workspaces
     check_workspaces(ctx,chord,key,send_to)
     from fullscreen_checks import check_fullscreen, check_kitty_fullscreen
