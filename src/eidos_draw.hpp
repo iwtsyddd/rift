@@ -74,7 +74,6 @@ struct Text {
         font_size(std::min(64*PANGO_SCALE,px ? px*PANGO_SCALE : pango_font_description_get_size(font.get()))),
         absolute(px || pango_font_description_get_size_is_absolute(font.get())) {
         pango_layout_set_single_paragraph_mode(layout.get(),TRUE);
-        pango_layout_set_ellipsize(layout.get(),PANGO_ELLIPSIZE_END);
     }
     void size(int target) {
         if (target && absolute) pango_font_description_set_absolute_size(font.get(),target);
@@ -82,9 +81,19 @@ struct Text {
         else pango_font_description_unset_fields(font.get(),PANGO_FONT_MASK_SIZE);
         pango_layout_set_font_description(layout.get(),font.get());
     }
-    void label(std::string_view text, Rect r, std::uint32_t rgba, Align align = Align::Start) {
+    bool fits(std::string_view text, int width) {
+        size(font_size);
+        pango_layout_set_width(layout.get(),-1);
+        pango_layout_set_text(layout.get(),text.data(),static_cast<int>(text.size()));
+        int measured{};
+        pango_layout_get_pixel_size(layout.get(),&measured,nullptr);
+        return measured<=width;
+    }
+    void label(std::string_view text, Rect r, std::uint32_t rgba, Align align = Align::Start,
+               PangoEllipsizeMode ellipsize = PANGO_ELLIPSIZE_END) {
         if (r.width < 1 || r.height < 1) return;
         size(font_size);
+        pango_layout_set_ellipsize(layout.get(),ellipsize);
         pango_layout_set_width(layout.get(),r.width*PANGO_SCALE);
         pango_layout_set_alignment(layout.get(),align == Align::Center ? PANGO_ALIGN_CENTER :
             align == Align::End ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);

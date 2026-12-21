@@ -48,7 +48,11 @@ See [window motion](window-motion.md) for all four animation events.
 
 ## Which apps and icons appear?
 
-The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it. ↑/↓ scroll through **all matches**, not just the visible rows. Names, generic names, executable names, desktop IDs and keywords are searchable. It checks `$XDG_DATA_HOME/applications`, application directories in `$XDG_DATA_DIRS`, and the default user and system [Flatpak exports](https://docs.flatpak.org/en/latest/conventions.html). A higher-priority desktop ID masks lower copies. Hidden, NoDisplay, missing TryExec and desktop-specific exclusions are respected for Rift. Binaries without a desktop file aren't indexed.
+The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it.
+
+↑/↓ move through **all matches** and wrap at either end. Page Up / Page Down move by the number of visible rows without wrapping; Home / End jump to the first / last result. These keys work in the emoji list too. Editing the query selects the first new result. On a narrow output the input shows the newest characters rather than clipping what you just typed.
+
+Names, generic names, executable names, desktop IDs and keywords are searchable. It checks `$XDG_DATA_HOME/applications`, application directories in `$XDG_DATA_DIRS`, and the default user and system [Flatpak exports](https://docs.flatpak.org/en/latest/conventions.html). A higher-priority desktop ID masks lower copies. Hidden, NoDisplay, missing TryExec and desktop-specific exclusions are respected for Rift. Binaries without a desktop file aren't indexed.
 
 Entries must belong to root or the current user and not be group/other writable. System catalog directories must be root-owned; user catalog directories are also allowed in trusted user data locations. Links must resolve inside the catalog or its Flatpak deployment. A changed entry must be reopened before launch. The catalog scan stops at 4096 apps / 32768 directory entries, depth 8, 128 KiB per desktop file.
 

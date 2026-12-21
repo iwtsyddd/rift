@@ -101,7 +101,7 @@ void Launcher::snapshot() {
     reset();
 }
 void Launcher::filter() {
-    matches.clear(); selected=0;
+    matches.clear(); first_row=selected=0;
     tools=search_tools(query);
     if (mode()!=SearchMode::apps) return;
     const auto text=fold(query.c_str());
@@ -130,6 +130,26 @@ void Launcher::backspace() {
 }
 void Launcher::step(int direction) {
     if (auto n=count()) selected = (selected+n+direction) % n;
+}
+void Launcher::page(int direction) {
+    const auto n=count();
+    if (!n) return;
+    auto shift=[&](std::size_t i) {
+        return direction>0 ? std::min(n-1,i+page_size) : i-std::min(i,page_size);
+    };
+    selected=shift(selected);
+    first_row=shift(first_row);
+}
+void Launcher::jump(bool last) {
+    selected=last && count() ? count()-1 : 0;
+}
+std::size_t Launcher::viewport(std::size_t rows) {
+    page_size=std::max<std::size_t>(1,rows);
+    // Keep an on-screen selection anchored when reversing direction. Fill
+    // spare rows after an output resize without moving the selected result.
+    const auto last_start=count()-std::min(count(),page_size);
+    const auto min_start=selected+1-std::min(selected+1,page_size);
+    return first_row=std::clamp(first_row,min_start,std::min(selected,last_start));
 }
 std::string_view Launcher::empty_hint() const {
     return mode()==SearchMode::apps ? std::string_view("No matching applications") : tools.notice;

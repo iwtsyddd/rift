@@ -12,6 +12,7 @@ class Launcher {
     std::unique_ptr<Catalog> catalog;
     std::vector<std::size_t> matches;
     ToolResults tools;
+    std::size_t first_row = 0, page_size = 1;
     void filter();
 public:
     bool visible = false;
@@ -24,6 +25,10 @@ public:
     void append(std::string_view text);
     void backspace();
     void step(int direction);
+    void page(int direction);
+    void jump(bool last);
+    // Reconcile keyboard scroll position with the actual number of painted rows.
+    [[nodiscard]] std::size_t viewport(std::size_t rows);
     bool launch(const std::string& display, std::string& error) const;
     [[nodiscard]] std::size_t count() const { return tools.mode == SearchMode::apps ? matches.size() : tools.rows.size(); }
     [[nodiscard]] SearchMode mode() const { return tools.mode; }
@@ -34,5 +39,5 @@ public:
 };
 // Output-relative paint box, inset from the work area (not an input target).
 [[nodiscard]] std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&);
-Panel render_launcher(int width, int height, const Style&, const Launcher&, bool failed);
+Panel render_launcher(int width, int height, const Style&, Launcher&, bool failed);
 }

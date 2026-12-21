@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 #include "eidos_draw.hpp"
+#include <initializer_list>
 
 namespace rift::eidos {
 namespace {
@@ -20,7 +21,7 @@ std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&
     const auto y = s.anchor == Align::Start ? my : s.anchor == Align::End ? free-my : free/2;
     return Rect{(output.width-w)/2,top+y,w,h};
 }
-Panel render_launcher(int width, int height, const Style& style, const Launcher& list, bool failed) {
+Panel render_launcher(int width, int height, const Style& style, Launcher& list, bool failed) {
     if (width < min_w || height < min_h || width > max_width || height > max_width)
         throw std::invalid_argument("invalid launcher dimensions");
     const auto& s = style.launcher;
@@ -48,15 +49,30 @@ Panel render_launcher(int width, int height, const Style& style, const Launcher&
     const auto rows = static_cast<std::size_t>((rows_h+s.row_gap)/steps);
     const auto selected=list.selected;
     const auto& query=list.query;
-    const auto offset = selected >= rows ? selected+1-rows : 0;
+    const auto offset = list.viewport(rows);
     const int inner_w = width-2*padx, label_x = padx+inset, label_w = inner_w-2*inset;
     const auto fg = s.foreground.value_or(style.foreground);
     draw::Text text(cr,s.font);
     draw::box(cr,{padx,pady,inner_w,input_h},s.item_radius,s.input);
-    text.label(query.empty() ? "Search apps   ·   = calculate   ·   : emoji" : query,{label_x,pady,label_w,input_h},
-               query.empty() ? s.placeholder : s.input_text);
-    if (!list.count())
-        text.label(list.empty_hint(),{label_x,rows_y,label_w,row},fg);
+    // Choose complete hints by their shaped width, not a hard-coded window
+    // breakpoint: a user font or a wide preset can change what actually fits.
+    auto fitting=[&](std::initializer_list<std::string_view> hints) {
+        for (auto hint:hints) if (text.fits(hint,label_w)) return hint;
+        return *(hints.end()-1);
+    };
+    if (query.empty()) {
+        auto hint=fitting({"Search apps   ·   = calculate   ·   : emoji","Search  ·  = calc  ·  : emoji","Search"});
+        text.label(hint,{label_x,pady,label_w,input_h},s.placeholder);
+    } else {
+        // Input is append-only. Preserve the editable end of long expressions
+        // and searches; result titles continue to ellipsize at the other end.
+        text.label(query,{label_x,pady,label_w,input_h},s.input_text,Align::Start,PANGO_ELLIPSIZE_START);
+    }
+    if (!list.count()) {
+        auto hint=list.empty_hint();
+        if (list.mode()==SearchMode::apps) hint=fitting({hint,"No matching apps","No matches"});
+        text.label(hint,{label_x,rows_y,label_w,row},fg);
+    }
     for (auto i = offset; i < list.count() && i-offset < rows; ++i) {
         const int y = rows_y+steps*static_cast<int>(i-offset);
         if (i==selected) draw::box(cr,{padx,y,inner_w,row},s.item_radius,s.selected_bg);
@@ -77,8 +93,12 @@ Panel render_launcher(int width, int height, const Style& style, const Launcher&
         text.label(list.title(i),{label_x+shift,y,std::max(1,label_w-shift),row},i==selected ? s.selected_text : fg);
     }
     const bool copy=list.mode()!=SearchMode::apps;
-    const auto footer=failed ? (copy ? "Could not copy to Rift clipboard" : "Could not launch  ·  see Rift log") :
-        (copy ? "Enter  Copy to Rift clipboard     Esc  Close" : "↑↓  Select     Enter  Open     Esc  Close");
+    const auto footer=failed ? (copy ? fitting({"Could not copy to Rift clipboard","Copy failed"})
+                                     : fitting({"Could not launch  ·  see Rift log","Launch failed"})) :
+        !list.count() ? fitting({"Esc  Close","Esc"}) :
+        (copy ? fitting({"Enter  Copy to Rift clipboard     Esc  Close","Enter Copy  ·  Esc Close","↵ Copy  ·  Esc","↵ Copy"})
+              : fitting({"↑↓ Select    PgUp/PgDn Page    Enter Open    Esc Close",
+                         "↑↓ Select    Enter Open    Esc Close","Enter Open  ·  Esc Close","↵ Open  ·  Esc","↵ Open"}));
     text.label(footer,
                {label_x,footer_y,label_w,footer_h},failed ? s.error : fg);
     return canvas.finish();

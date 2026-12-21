@@ -312,6 +312,10 @@ struct Session {
         }
         case XKB_KEY_Up: launcher.step(-1); break;
         case XKB_KEY_Down: launcher.step(1); break;
+        case XKB_KEY_Page_Up: launcher.page(-1); break;
+        case XKB_KEY_Page_Down: launcher.page(1); break;
+        case XKB_KEY_Home: launcher.jump(false); break;
+        case XKB_KEY_End: launcher.jump(true); break;
         case XKB_KEY_BackSpace: launcher.backspace(); break;
         default: {
             const auto mod = wlr_keyboard_get_modifiers(kb);
