@@ -48,10 +48,17 @@ int main() {
         for (const int y : {0, expected_h-1}) for (const int x : {0, expected_w-1})
             assert((reinterpret_cast<const uint32_t*>(data+y*stride)[x] & 0x00ffffffu) == expected);
     };
-    check_size(4096,2156,2048,1078,CAIRO_FORMAT_RGB24);
-    check_size(1097,3001,749,2048,CAIRO_FORMAT_ARGB32);
-    check_size(4096,1,2048,1,CAIRO_FORMAT_RGB24);
-    check_size(2048,1,2048,1,CAIRO_FORMAT_ARGB32);
+    check_size(3840,2160,1920,1080,CAIRO_FORMAT_RGB24);
+    check_size(2160,3840,1080,1920,CAIRO_FORMAT_ARGB32);
+    check_size(4096,2156,1920,1011,CAIRO_FORMAT_RGB24);
+    check_size(2560,1080,1920,810,CAIRO_FORMAT_RGB24);
+    check_size(1097,3001,702,1920,CAIRO_FORMAT_ARGB32);
+    check_size(1536,1536,1080,1080,CAIRO_FORMAT_RGB24);
+    // The short-edge bound is enforced even when the longest edge fits.
+    check_size(1600,1200,1440,1080,CAIRO_FORMAT_RGB24);
+    check_size(1080,1920,1080,1920,CAIRO_FORMAT_ARGB32);
+    check_size(1280,720,1280,720,CAIRO_FORMAT_RGB24);
+    check_size(4096,1,1920,1,CAIRO_FORMAT_RGB24);
     auto reject=[&](const fs::path& p) { assert(!read_wallpaper(p,err) && !err.empty()); };
     reject(dir); reject("in.png"); reject(path.parent_path()/"missing.png");
     assert(chmod(path.c_str(),0666)==0); reject(path);

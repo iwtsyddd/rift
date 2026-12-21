@@ -8,7 +8,7 @@ return {
     background = "#171a21", foreground = ink,   -- also the launcher's base palette
     -- Local PNG relative to this style file (or an absolute path); centered cover.
     -- Omit path for a solid fill or omit the table to keep the default black.
-    -- "original" (default) keeps every source pixel; "economy" caps only the wallpaper at 2048 px.
+    -- "original" (default) keeps every source pixel; "economy" fits within Full HD (rotated for portrait).
     -- wallpaper = { path = "wallpapers/ridge.png", color = "#141a26", quality = "original" },
     panel = {
         font = "Sans Medium", font_size = 13,    -- Pango family/weight; absolute px 8..48

@@ -77,10 +77,11 @@ symlink). Limits: 16 MiB encoded, 4096 px per side, 8,847,360 pixels total
 | `wallpaper.quality` | Texture stored by Rift |
 | --- | --- |
 | `"original"` (default) | Full source resolution, exactly as before. Omit the key or use this value for the sharpest image. |
-| `"economy"` | If the long side exceeds 2048 px, downsample the wallpaper once with a high-quality filter, preserving its aspect ratio. Smaller images are unchanged. Fine details can look softer, especially on a 4K monitor. |
+| `"economy"` | Fit the wallpaper texture within 1920×1080 (1080×1920 for portrait). It downsamples once without stretching, cropping or upscaling the source. Square images are capped at 1080×1080. Fine details can look softer, especially on a 4K monitor. |
 
-For a 4096×2156 PNG, economy stores 2048×1078 pixels: roughly 8.4 MiB
-instead of 33.7 MiB raw at four bytes per pixel, before driver overhead.
+For a 3840×2160 PNG, economy stores 1920×1080 pixels: roughly 7.9 MiB
+instead of 31.6 MiB raw at four bytes per pixel, before driver overhead.
+This limit applies to the texture; the usual centered cover on output is unchanged.
 This is downsampling, not PNG recompression or a GPU block-compression
 format. It never writes to the original file. The panel, text, windows,
 screenshots and output resolution are not downsampled. Both modes initially

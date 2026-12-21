@@ -60,13 +60,18 @@ std::optional<WallpaperFile> read_wallpaper(const std::string& path, std::string
 // Economy is a texture-size policy, not a change to the PNG, output or GPU format.
 // The upload owns only the result. Resizing an output never re-runs this filter.
 static Image prepare_wallpaper(Image image, WallpaperQuality quality, std::string& error) {
-    constexpr int max_edge = 2048;
     const int w = cairo_image_surface_get_width(image.get()), h = cairo_image_surface_get_height(image.get());
-    const int edge = std::max(w, h);
-    if (quality == WallpaperQuality::Original || edge <= max_edge) return image;
-    // At most 4096 per side (checked before decoding); round the short edge to nearest.
-    const auto fit = [edge](int n) { return std::max(1, (n * max_edge + edge / 2) / edge); };
-    const int dw = fit(w), dh = fit(h);
+    const int max_w = w >= h ? 1920 : 1080;
+    const int max_h = w >= h ? 1080 : 1920;
+    if (quality == WallpaperQuality::Original || (w <= max_w && h <= max_h)) return image;
+    // Choose the limiting edge without cropping. Round the other dimension
+    // to the nearest pixel; the decoder caps both inputs at 4096.
+    const bool limit_width = w * max_h >= h * max_w;
+    const auto fit = [](int size, int limit, int edge) {
+        return std::max(1, (size * limit + edge / 2) / edge);
+    };
+    const int dw = limit_width ? max_w : fit(w, max_h, h);
+    const int dh = limit_width ? fit(h, max_w, w) : max_h;
     // Vulkan releases the CPU upload after import; Pixman can retain a Cairo
     // reference, independent of Image. Return large pixel pages at the last
     // Cairo reference rather than leaving them in the process allocator.
