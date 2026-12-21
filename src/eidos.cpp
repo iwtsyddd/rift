@@ -62,7 +62,8 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
 }
 
 }
-Panel render(int width, int height, const Style& style, const DeskState& state, const std::vector<Widget>& widgets, PanelTargets* targets) {
+Panel render(int width, int height, const Style& style, const DeskState& state,
+             const std::vector<Widget>& widgets, PanelTargets* targets, std::string_view keyboard_layout) {
     if (state.active >= workspace_count) throw std::invalid_argument("invalid active workspace");
     if (width <= 0 || width > max_width || height < 1 || height > max_height)
         throw std::invalid_argument("invalid panel dimensions");
@@ -103,9 +104,23 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
     int x = end - total;
     PanelTargets layout;
     layout.status_left=slots.empty()?width:std::max(0,x-6);
-    if (!slots.empty() && x>=6) {
+    // Put the passive layout label just left of the widgets. At narrow
+    // widths it yields to the existing widget and desk budgets. The widgets
+    // keep their previous quick-settings hit region and right alignment.
+    int status_start = x;
+    const int gap = slots.empty() ? 0 : 8;
+    const int layout_size = std::min({style.panel.font_size,12,height-4});
+    const int layout_width = std::max(size,2*layout_size);
+    if (!keyboard_layout.empty() && layout_size>=8 && total+gap+layout_width<=budget) {
+        draw::Text compact(cr,style.panel.font,layout_size);
+        if (compact.fits(keyboard_layout,layout_width)) {
+            status_start -= gap+layout_width;
+            compact.label(keyboard_layout,{status_start,0,layout_width,height},style.foreground,Align::Center);
+        }
+    }
+    if (status_start<end && status_start>=6) {
         const int rule = std::min(height-2,12);
-        if (rule>0) draw::box(cr,{x-5,(height-rule)/2,1,rule},0,draw::subdued(style.foreground,24));
+        if (rule>0) draw::box(cr,{status_start-5,(height-rule)/2,1,rule},0,draw::subdued(style.foreground,24));
     }
     for (const auto& slot : slots) {
         const auto& item = *slot.widget;
@@ -125,7 +140,7 @@ Panel render(int width, int height, const Style& style, const DeskState& state, 
         if (slot.text) label.label(item.text,{x+slot.width-slot.text,0,slot.text,height},rgba);
         x += slot.width + 8;
     }
-    if (!slots.empty()) end -= total+8;
+    if (status_start<end) end = status_start-8;
     desk_strip(cr,label,{pad,0,end-pad,height},style,state,layout);
     if(targets) *targets=layout;
     return canvas.finish();

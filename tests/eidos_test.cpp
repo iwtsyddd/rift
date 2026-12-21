@@ -114,11 +114,34 @@ int main(int argc, char** argv) {
     const auto unknown=render(700,28,style,{},{{"wifi","",Signal::Unknown}}).argb;
     if(on==off || on==unknown || off==unknown) return 1;
 
+    const std::vector<Widget> tray{{"wifi","",Signal::On},{"bluetooth","",Signal::On}};
+    const auto normal=render(700,28,style,state,tray,&hits);
+    const auto quick_left=hits.status_left;
+    const auto en=render(700,28,style,state,tray,&hits,"en");
+    const auto ru=render(700,28,style,state,tray,&hits,"ru");
+    const auto other_layout=render(700,28,style,state,tray,&hits,"#3");
+    if (hits.status_left!=quick_left || en.argb==ru.argb || en.argb==normal.argb ||
+        ru.argb==other_layout.argb || other_layout.argb==normal.argb) return 1;
+    // The divider moves left to frame the combined cluster; the two icons stay fixed.
+    for (int y=0;y<28;++y)
+        if (!std::equal(normal.argb.begin()+700*y+quick_left+6,normal.argb.begin()+700*(y+1),
+                        en.argb.begin()+700*y+quick_left+6)) return 1;
+    const auto only_layout=render(700,28,style,state,{},&hits,"en");
+    if (hits.status_left!=700 || only_layout.argb==render(700,28,style,state).argb) return 1;
+    for (const int width : {12,30,42,66,100}) {
+        const auto plain=render(width,28,style,state,tray,&hits);
+        const auto plain_hits=hits;
+        const auto compact=render(width,28,style,state,tray,&hits,"ru");
+        if (plain.argb!=compact.argb || hits.status_left!=plain_hits.status_left ||
+            hits.desks!=plain_hits.desks) return 1;
+    }
+
     if (argc == 1) return 0;
-    if (argc != 7) return 2;
+    if (argc != 7 && argc != 8) return 2;
     style.background = std::stoul(argv[5], nullptr, 16);
     style.foreground = std::stoul(argv[6], nullptr, 16);
-    p = render(std::stoi(argv[2]), std::stoi(argv[3]), style, {0,{std::stoul(argv[4])}});
+    p = render(std::stoi(argv[2]),std::stoi(argv[3]),style,{0,{std::stoul(argv[4])}},
+               argc==8?tray:std::vector<Widget>{},nullptr,argc==8?argv[7]:"");
     std::ofstream out(argv[1], std::ios::binary);
     out << "P6\n" << p.width << ' ' << p.height << "\n255\n";
     for (auto v : p.argb) {

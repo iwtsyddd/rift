@@ -76,7 +76,7 @@ try:
         code=q/(stem+'.c');gen.append(code)
         for mode,dest in [('client-header',q/header),('private-code',code)]:
             sp.run(['wayland-scanner',mode,protocols/xml,dest],check=True)
-    sp.run(['cc','-std=c11',here.parent/'pointer'/'probe.c',*gen,'-I',q,'-lwayland-client','-o',q/'probe'],check=True)
+    sp.run(['cc','-std=c11',here.parent/'pointer'/'probe.c',*gen,'-I',q,'-lwayland-client','-lxkbcommon','-o',q/'probe'],check=True)
     host=start('parent',[parent]+(['42x160'] if tiny else []),env)
     wait(lambda:(run/'qa-outer').is_socket(),'parent socket')
     desktop=dict(env,WAYLAND_DISPLAY=str(run/'qa-outer'))

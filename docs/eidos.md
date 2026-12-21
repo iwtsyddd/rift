@@ -103,6 +103,15 @@ inactive workspaces; they are off by default. Typography, alignment and inset
 still follow the other `panel` keys. Mod+R reloads these settings without
 moving focus.
 
+## Keyboard layout
+
+When the host keyboard has more than one XKB layout, Eidos shows the active
+one next to the status widgets: `en` for English, `ru` for Russian, or
+`#1`, `#2`, etc. for other groups in the host keymap. The label is
+read-only and independent of Rift's interface language. It disappears when
+the wrapper loses keyboard focus or has no valid layout, and on narrow
+panels it gives way to the existing desk strip and status widgets.
+
 ## Which apps and icons appear?
 
 The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it.

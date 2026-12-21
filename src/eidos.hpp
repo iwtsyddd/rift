@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rift::eidos {
@@ -79,5 +80,6 @@ struct PanelTargets {
     }
 };
 Panel render(int width, int height, const Style&, const DeskState& = {},
-             const std::vector<Widget>& widgets = {}, PanelTargets* targets = nullptr);
+             const std::vector<Widget>& widgets = {}, PanelTargets* targets = nullptr,
+             std::string_view keyboard_layout = {});
 }

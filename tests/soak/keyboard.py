@@ -1,11 +1,14 @@
 """Private host keyboard -> Rift -> two xdg-shell clients (no host input).
 
-Usage: python3 tests/soak/keyboard.py /path/to/fixture/dir /path/to/rift
+Usage: python3 tests/soak/keyboard.py /path/to/fixture/dir /path/to/rift [path/to/rift-eidos-test]
+The optional renderer binary adds exact live panel captures (requires grim/Pillow).
 The fixture directory contains rift-qa-parent from build-parent.sh.
 """
+import io
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess as sp
 import sys
 import tempfile
@@ -14,13 +17,21 @@ import time
 if not __debug__:
     raise RuntimeError('Run without -O: assertions enforce acceptance checks.')
 
-fixtures, binary = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
+fixtures, binary, *panel_test = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
+assert len(panel_test) <= 1
+if panel_test:
+    from PIL import Image, ImageChops
 q = Path(tempfile.mkdtemp(prefix='rift-keyboard-', dir='/tmp'))
 print(q, flush=True)
 runtime = q / 'runtime'
 runtime.mkdir(mode=0o700)
 home = q / 'home'
-(home / 'cfg' / 'rift').mkdir(parents=True)
+cfg = home / 'cfg' / 'rift'
+cfg.mkdir(parents=True)
+if panel_test:
+    (cfg / 'rift.conf').write_text('locale = ru\n')
+    (cfg / 'style.lua').write_text('return {open_duration_ms=0,layout_duration_ms=0}')
+    (cfg / 'widgets.lua').write_text("return {{icon='wifi'}, {icon='bluetooth'}}")
 env = dict(PATH='/usr/bin', LANG='C.UTF-8', HOME=str(home), XDG_RUNTIME_DIR=str(runtime),
            XDG_CONFIG_HOME=str(home / 'cfg'), XDG_CACHE_HOME=str(home / 'cache'),
            XDG_DATA_HOME=str(home / 'data'), XDG_STATE_HOME=str(home / 'state'),
@@ -75,6 +86,30 @@ try:
     wait(lambda: child.is_socket() and 'MAPPED' in log('host') and
          str(child.name) in log('rift'), 'Rift wrapper and child socket')
     assert child.parent == outer.parent == runtime and not child.samefile(outer)
+    if panel_test:
+        desktop = dict(env, WAYLAND_DISPLAY=str(outer))
+        tray = (1170, 0, 1280, 28)
+        reference = {}
+        for label in ('', 'en', 'ru', '#1', '#3'):
+            path = q / (f'reference-{label or "absent"}.ppm')
+            sp.run([panel_test[0], path, '1280', '28', '0', '171a21ff', 'e9edf2ff', label],
+                   env=env, check=True, timeout=3)
+            with Image.open(path) as image:
+                reference[label] = image.crop(tray)
+        assert len({im.tobytes() for im in reference.values()}) == len(reference)
+
+    def snap():
+        data = sp.check_output(['grim', '-o', 'HEADLESS-1', '-t', 'ppm', '-'], env=desktop, timeout=3)
+        return Image.open(io.BytesIO(data)).convert('RGB')
+
+    def panel(label, name=None):
+        def match():
+            image = snap()
+            return image if image.crop(tray).tobytes() == reference[label].tobytes() else None
+        image = wait(match, f'live panel shows {label or "no label"} ({name})')
+        if name:
+            image.crop((1160, 0, 1280, 34)).save(q / (name + '.png'))
+        return image
 
     def send(*events):
         assert host.poll() is None and rift.poll() is None
@@ -106,10 +141,13 @@ try:
     app('a', 'ffaa2211')
     app('b', 'ff19c963')
     checkpoint('b', 30, 'a', 0)
+    if panel_test: panel('en', '01-en')
     layout_switch()
     checkpoint('b', 30, 'Cyrillic_ef', 1)
+    if panel_test: panel('ru', '02-ru')
     layout_switch()
     checkpoint('b', 30, 'a', 0)
+    if panel_test: panel('en')
     print('PASS host Alt+Shift EN → RU → EN with decoded client keysyms + releases', flush=True)
 
     # Super+J is an existing Rift action and a modal must not leak its chord.
@@ -133,12 +171,14 @@ try:
     off = len(log('a'))
     host_cmd(1)
     wait(lambda: 'KLEAVE' in log('a')[off:], 'host leave must drop nested keyboard focus')
+    if panel_test: panel('', '03-unfocused')
     up(44)
     up(125)
     host_cmd(2)
     wait(lambda: 'KENTER root\n' in log('a')[off:], 'host re-enter with clean held-key list')
     checkpoint('a', 30, 'Cyrillic_ef', 1)
     assert 'KEY 125 1\n' not in log('a')[off:], log('a')[off:]
+    if panel_test: panel('ru')
     print('PASS host leave/re-entry drops held Super + ordinary key without resetting RU', flush=True)
 
     off = {n: len(log(n)) for n in ('a', 'b')}
@@ -175,12 +215,14 @@ try:
     down(125)
     host_cmd(3)
     wait(lambda: 'CAP 1\n' in log('a')[off:], 'keyboard detached')
+    if panel_test: panel('', '04-detached')
     up(125)
     host_cmd(4)
     wait(lambda: 'CAP 3\n' in log('a')[off:], 'keyboard restored')
     wait(lambda: 'KENTER root\n' in log('a')[off:], 'keyboard refocused on capability restore')
     checkpoint('a', 30, 'Cyrillic_ef', 1)
     assert not re.search(r'^KEY 125 ', log('a')[off:], re.M), log('a')[off:]
+    if panel_test: panel('ru', '05-reattached')
     print('PASS keyboard capability detach/reattach preserves layout and clears pending Super', flush=True)
 
     layout_switch()
@@ -192,6 +234,73 @@ try:
     assert not re.search(r'^KEY (125|57|32|14|1) ', log('a')[off:], re.M), log('a')[off:]
     checkpoint('a', 30, 'a', 0)
     print('PASS launcher dismissal restores focused client without stealing next normal release', flush=True)
+    if panel_test:
+        print('PASS exact EN/RU pixels in Russian UI across switch, focus and detach/reattach', flush=True)
+        host_cmd(1); panel('')
+        layout_switch()  # switch on the private host while Rift has no focus
+        host_cmd(2); panel('ru')
+        checkpoint('a', 30, 'Cyrillic_ef', 1)
+        chord(19)  # Mod+R reload
+        panel('ru')
+        chord(33)  # Mod+F fullscreen
+        wait(lambda: snap().getpixel((1279, 0)) != (23, 26, 33), 'panel hidden in fullscreen')
+        layout_switch()
+        checkpoint('a', 30, 'a', 0)
+        chord(33); panel('en')
+        print('PASS fresh snapshot after refocus, live reload, and group switch in fullscreen', flush=True)
+
+        host_cmd(5); panel('', '06-single')
+        checkpoint('a', 30, 'a', 0)
+        host_cmd(6); panel('en')
+        host_cmd(7); panel('#1', '07-other-first')
+        host_cmd(6); panel('en')
+        layout_switch(); panel('ru')
+        layout_switch(); panel('#3', '08-other-third')
+        host_cmd(9); panel('')
+        host_cmd(10); panel('#3')
+        host_cmd(8); panel('')
+        host_cmd(6)  # restore map, but an invalid snapshot must not reappear
+        time.sleep(.15); panel('')
+        host_cmd(10); panel('en')
+        print('PASS single/replaced/rejected keymaps, fallback slots, invalid and fresh snapshots', flush=True)
+
+        def buffers(): return sum(row.startswith('B ') for row in log('host').splitlines())
+        time.sleep(.2)
+        start_buffers = buffers()
+        key(42); host_cmd(10)  # ordinary Shift and a duplicate snapshot
+        time.sleep(.35)
+        panel('en')
+        assert buffers() == start_buffers, 'idle, Shift or duplicate group repainted the wrapper'
+        print('PASS no wrapper buffer commit for idle, Shift or duplicate group', flush=True)
+
+        difference = ImageChops.difference(reference['en'], reference['ru']).getbbox()
+        # Only the label changes between these captures.
+        x = tray[0] + difference[2] - 2
+        off = len(log('a'))
+        send(*struct.pack('<BHH', 0, x, 14), *struct.pack('<BHH', 0, 620 | (3 << 14), 350))
+        checkpoint('a', 30, 'a', 0)
+        assert 'KLEAVE' not in log('a')[off:], 'layout click opened a modal'
+        send(*struct.pack('<BHH', 0, 1260, 14))
+        wait(lambda: 'KLEAVE' in log('a')[off:], 'status icon still opens Quick settings')
+        key(1)
+        wait(lambda: 'KENTER root' in log('a')[off:], 'Escape restores child focus')
+        print('PASS the label is inert and the original status hit region still opens Quick settings', flush=True)
+
+        # A multi-layout host still must render the existing strip byte-for-byte
+        # on a 42px wrapper, without squeezing out the active desk.
+        send(*struct.pack('<BHH', 255, 42, 160))
+        wait(lambda: re.search(r'^B \d+ 42x160$', log('host'), re.M), '42px wrapper resized')
+        narrow = q / 'reference-narrow.ppm'
+        sp.run([panel_test[0], narrow, '42', '28', '0', '171a21ff', 'e9edf2ff', ''],
+               env=env, check=True, timeout=3)
+        with Image.open(narrow) as im:
+            narrow_pixels = im.convert('RGB').tobytes()
+        def narrow_panel(): return snap().crop((0, 0, 42, 28)).tobytes() == narrow_pixels
+        wait(narrow_panel, 'original strip while EN is active at 42px')
+        layout_switch()
+        checkpoint('a', 30, 'Cyrillic_ef', 1)
+        assert narrow_panel(), 'RU changed the original 42px strip'
+        print('PASS 42px multi-layout output keeps the original desk strip', flush=True)
 finally:
     for p in reversed(ps):
         if p.poll() is None:

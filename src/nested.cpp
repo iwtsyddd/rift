@@ -68,8 +68,9 @@ void Session::on_resize(void* p) {
 }
 
 void Session::on_output_gone(void*) {
+    graphics.output = nullptr;
     pointer.stop();
-    frame.reset(); resize.reset(); output_gone.reset(); graphics.output = nullptr;
+    frame.reset(); resize.reset(); output_gone.reset();
     wl_display_terminate(display);
 }
 

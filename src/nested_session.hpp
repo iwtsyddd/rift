@@ -138,7 +138,8 @@ struct Session {
     wl_keyboard* host_keyboard{};
     std::unique_ptr<wlr_keyboard> host_device;
     wlr_keyboard* kb{}; // installed only after receiving a valid XKB map
-    bool host_focused{}, host_entering{};
+    bool host_focused{}, host_entering{}, host_keymap_valid{};
+    std::optional<xkb_layout_index_t> host_group; // received, not a local default
     std::set<uint32_t> inherited_keys;
     rift::Pointer pointer;
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
@@ -168,6 +169,7 @@ struct Session {
     void close_image(Window& win);
     bool animate_ghosts(Window::Clock::time_point now);
     rift::eidos::DeskState painted_desks;
+    std::string keyboard_layout, painted_keyboard_layout;
     rift::eidos::PanelTargets panel_targets;
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
@@ -267,6 +269,7 @@ struct Session {
     void on_modifiers(void*);
     void set_host_keyboard(wl_seat*);
     void lose_host_keyboard_focus();
+    void refresh_host_layout();
     // A first configure can offer a tile, but cannot take space/focus from a
     // real client until the newcomer commits content and maps.
     std::vector<rift::Placement> placements(Window* preview, Modes view);

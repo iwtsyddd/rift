@@ -179,9 +179,28 @@ void Session::on_modifiers(void*) {
     if (!launcher.visible && !quick) wlr_seat_keyboard_notify_modifiers(seat, &m);
 }
 
+void Session::refresh_host_layout() {
+    std::string next;
+    if (host_group && xkb_keymap_num_layouts(kb->keymap) > 1) {
+        const auto* name = xkb_keymap_layout_get_name(kb->keymap, *host_group);
+        const std::string_view layout = name ? name : "";
+        // Use the advertised XKB name, not the group order, a key's
+        // alphabet, or Rift's interface language. Unknown names get a slot
+        // number rather than an invented language abbreviation.
+        if (layout == "English" || layout.starts_with("English (")) next = "en";
+        else if (layout == "Russian" || layout.starts_with("Russian (")) next = "ru";
+        else next = "#" + std::to_string(*host_group + 1);
+    }
+    if (next == keyboard_layout) return;
+    keyboard_layout = std::move(next);
+    if (graphics.output) update_panel(style);
+}
+
 void Session::lose_host_keyboard_focus() {
     if (!host_focused) return;
     host_focused = host_entering = false;
+    host_group.reset();
+    refresh_host_layout();
     inherited_keys.clear();
     consumed.clear();
     pending_mod.clear();
@@ -206,6 +225,7 @@ void Session::lose_host_keyboard_focus() {
 void Session::set_host_keyboard(wl_seat* parent) {
     if (!parent) {
         lose_host_keyboard_focus();
+        host_keymap_valid = false;
         if (host_keyboard) {
             if (wl_keyboard_get_version(host_keyboard) >= WL_KEYBOARD_RELEASE_SINCE_VERSION)
                 wl_keyboard_release(host_keyboard);
@@ -236,16 +256,24 @@ void Session::set_host_keyboard(wl_seat* parent) {
     static constexpr wl_keyboard_listener events{
         .keymap = [](void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
             auto& s = *static_cast<Session*>(data);
+            const auto invalid = [&] {
+                // Preserve the adapter's last usable map for existing clients,
+                // but never advertise a layout from a rejected host map.
+                s.host_keymap_valid = false;
+                s.host_group.reset();
+                s.refresh_host_layout();
+            };
             struct stat st{};
             constexpr uint32_t map_limit = 16 * 1024 * 1024;
             if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || size < 2 || size > map_limit ||
                 fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < size) {
                 close(fd);
+                invalid();
                 return;
             }
             const auto* map = static_cast<const char*>(mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0));
             close(fd);
-            if (map == MAP_FAILED) return;
+            if (map == MAP_FAILED) { invalid(); return; }
             auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
             auto* keymap = context && map[size - 1] == '\0' ? xkb_keymap_new_from_buffer(
                 context, map, size - 1, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
@@ -255,6 +283,7 @@ void Session::set_host_keyboard(wl_seat* parent) {
             if (context) xkb_context_unref(context);
             if (!installed) {
                 std::fputs("rift: unable to load the parent keyboard keymap\n", stderr);
+                invalid();
                 return;
             }
             if (!s.kb) {
@@ -265,6 +294,13 @@ void Session::set_host_keyboard(wl_seat* parent) {
                 wlr_seat_set_capabilities(s.seat, s.seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
                 s.focus();
             }
+            s.host_keymap_valid = true;
+            // A keymap event does not replace the protocol's active group.
+            // Re-evaluate the known index under the new map, unless it no
+            // longer exists. Never substitute XKB's normalized group zero.
+            if (s.host_group && *s.host_group >= xkb_keymap_num_layouts(s.kb->keymap))
+                s.host_group.reset();
+            s.refresh_host_layout();
         },
         .enter = [](void* data, wl_keyboard*, uint32_t, wl_surface* surface, wl_array* held) {
             auto& s = *static_cast<Session*>(data);
@@ -308,6 +344,12 @@ void Session::set_host_keyboard(wl_seat* parent) {
             if (s.host_entering) {
                 s.host_entering = false;
                 s.focus();
+            }
+            const auto next = s.host_keymap_valid && group < xkb_keymap_num_layouts(s.kb->keymap)
+                ? std::optional<xkb_layout_index_t>{group} : std::nullopt;
+            if (next != s.host_group) {
+                s.host_group = next;
+                s.refresh_host_layout();
             }
         },
         .repeat_info = [](void* data, wl_keyboard*, int32_t rate, int32_t delay) {

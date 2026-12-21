@@ -73,4 +73,8 @@ The harness drives a private `us,ru` XKB map through real host Alt+Shift and
 verifies the raw child Wayland events and decoded Cyrillic/Latin keysyms.
 It also covers ordinary and consumed Super chords, focus changes with held
 keys, inherited keys, capability removal/restoration, and launcher dismissal.
-It does not connect to a live desktop or a hardware input device.
+Append the path to the same build's `rift-eidos-test` to also verify the
+live Eidos label against pixel references with grim/Pillow. This covers
+focus, detach, reload, fullscreen, single and replaced keymaps, invalid
+snapshots, an inert label, and no buffer commits at idle or for unchanged
+layout. It does not connect to a live desktop or a hardware input device.

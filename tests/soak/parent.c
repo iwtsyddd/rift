@@ -122,6 +122,27 @@ static void top(struct wl_listener *l, void *x) {
   LIST(&t->base->surface->events.map, lm, map);
   LIST(&t->events.destroy, ld, gone);
 }
+static void layout(const char *names) {
+  struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  assert(ctx);
+  const struct xkb_rule_names rules = {.layout = names, .options = "grp:alt_shift_toggle"};
+  struct xkb_keymap *map = xkb_keymap_new_from_names(ctx, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+  assert(map && wlr_keyboard_set_keymap(&kb, map));
+  xkb_keymap_unref(map);
+  xkb_context_unref(ctx);
+}
+static void bad_keyboard_event(bool keymap) {
+  struct wlr_seat_client *client = seat->keyboard_state.focused_client;
+  assert(client);
+  const int fd = keymap ? open("/dev/null", O_RDONLY | O_CLOEXEC) : -1;
+  assert(!keymap || fd >= 0);
+  struct wl_resource *resource;
+  wl_resource_for_each(resource, &client->keyboards) {
+    if (keymap) wl_keyboard_send_keymap(resource, WL_KEYBOARD_KEYMAP_FORMAT_NO_KEYMAP, fd, 0);
+    else wl_keyboard_send_modifiers(resource, wlr_seat_client_next_serial(client), 0, 0, 0, UINT32_MAX);
+  }
+  if (keymap) close(fd);
+}
 static int input(int fd, uint32_t mask, void *x) {
   (void)x;
   if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
@@ -177,6 +198,12 @@ static int input(int fd, uint32_t mask, void *x) {
       case 4: wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
               wlr_seat_keyboard_notify_enter(seat, t->base->surface, kb.keycodes,
                                               kb.num_keycodes, &kb.modifiers); break;
+      case 5: layout("us"); break;
+      case 6: layout("us,ru,de"); break;
+      case 7: layout("de,ru,us"); break;
+      case 8: bad_keyboard_event(true); break;
+      case 9: bad_keyboard_event(false); break;
+      case 10: wlr_seat_keyboard_notify_modifiers(seat, &kb.modifiers); break;
       default: assert(!"unknown QA keyboard command");
       }
       continue;
