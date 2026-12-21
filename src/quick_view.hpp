@@ -15,5 +15,6 @@ struct QuickView {
     int page;
 };
 std::optional<QuickView> quick_view(Size, PanelReserve, const Style &, const std::vector<Card> &, bool ready,
-                                    std::string_view feedback, bool outputs, int page, int focus);
+                                    std::string_view feedback, bool outputs, int page, int focus,
+                                    const QuickStyle & = {});
 } // namespace rift::eidos

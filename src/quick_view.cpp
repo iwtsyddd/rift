@@ -4,23 +4,45 @@
 namespace rift::eidos {
 std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &style,
                                     const std::vector<Card> &cards, bool ready, std::string_view feedback,
-                                    bool outputs, int page, int focus) {
+                                    bool outputs, int page, int focus, const QuickStyle &quick) {
     auto &t = style.launcher;
     const int margin = std::min({t.margin, size.width / 16, size.height / 24}), pad = 10;
-    const int w = std::min(400, size.width - 2 * margin), avail = size.height - bar.height - 2 * margin;
+    const int w = std::min(quick.width, size.width - 2 * margin),
+              avail = size.height - bar.height - 2 * margin;
     if (w < 170 || avail < 110)
         return {};
     int rows = cards.size();
     const auto audio = std::ranges::find(cards, Kind::Audio, &Card::kind);
     if (outputs)
         rows = audio == cards.end() ? 0 : int(audio->outputs.size());
-    const int head = 45, bottom = 29, rh = 48;
-    const int cap = std::max(1, (avail - head - bottom) / rh);
-    const int pages = std::max(1, (rows + cap - 1) / cap);
+    const int head = 45, bottom = 29, room = avail - head - bottom;
+    constexpr int action_row = 28;
+    auto row_height = [&](int row) {
+        const bool stacked =
+            !outputs && cards[row].layout == CardLayout::Stacked && !cards[row].buttons.empty();
+        const int base = quick.row_height;
+        return std::min(room, base + (stacked && room >= base + action_row ? action_row : 0));
+    };
+    // Variable-height cards paginate together; a stacked row is never split
+    // across pages.
+    std::vector<int> starts{0};
+    int used = 0;
+    for (int i = 0; i < rows; ++i) {
+        const int step = row_height(i);
+        if (used + step > room) {
+            starts.push_back(i);
+            used = 0;
+        }
+        used += step;
+    }
+    const int pages = starts.size();
     page = std::clamp(page, 0, pages - 1);
-    const int visible = std::min(cap, std::max(1, rows - page * cap));
-    const int h = std::min(avail, head + bottom + visible * rh);
-    const int step = std::min(rh, (h - head - bottom) / visible);
+    const int first = starts[page], last = page + 1 < pages ? starts[page + 1] : rows;
+    int h = head + bottom;
+    for (int i = first; i < last; ++i)
+        h += row_height(i);
+    if (!rows)
+        h += std::min(room, quick.row_height);
     Rect area{size.width - margin - w,
               bar.edge == PanelEdge::Top ? bar.height + margin : size.height - bar.height - margin - h, w, h};
     draw::Canvas canvas(w, h);
@@ -29,7 +51,8 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     draw::frame(cr, {0, 0, w, h}, std::min(t.radius, 20), std::min(t.border_width, 3), bg, t.border);
     draw::Text small(cr, t.font, 11), title(cr, t.font, 16), normal(cr, t.font, 13);
     small.label("E I D O S", {pad + 2, 3, w - 48, 17}, t.placeholder);
-    title.label(outputs ? "Sound output" : "Quick settings", {pad + 1, 17, w - 52, 25}, ink);
+    title.label(outputs ? std::string_view("Sound output") : std::string_view(quick.title),
+                {pad + 1, 17, w - 52, 25}, ink);
     std::vector<Hit> hits;
     auto button = [&](Rect r, std::string_view text, Nav n, Args cmd = {}, Align align = Align::Center) {
         bool sel = focus == int(hits.size());
@@ -43,49 +66,68 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     constexpr std::array glyphs{"♪", "♫", "↔", "ᛒ", "☀", "▣", "◐"};
     if (!rows)
         normal.label(ready ? (outputs ? "No outputs" : "No controls available") : "Reading local status…",
-                     {pad, head, w - 2 * pad, step}, t.placeholder);
-    for (int i = 0; i < visible && page * cap + i < rows; ++i) {
-        int idx = page * cap + i, y = head + i * step;
+                     {pad, head, w - 2 * pad, h - head - bottom}, t.placeholder);
+    for (int idx = first, y = head; idx < last; ++idx) {
+        const int step = row_height(idx);
         if (outputs) {
             const auto &opt = audio->outputs[idx];
             button({pad, y + 3, w - 2 * pad, step - 6}, opt.label, Nav::Run, opt.command, Align::Start);
+            y += step;
             continue;
         }
         const auto &c = cards[idx];
-        int right = w - pad;
-        auto chip = [&](std::string_view text, Nav n, Args command, int width) {
-            // Reserve enough room for status labels even on a narrow nested output.
-            width = std::min(width, std::max(22, (w - 54) / 6));
-            right -= width;
-            button({right, y + std::max(0, (step - 26) / 2), width, std::min(step, 26)}, text, n,
-                   std::move(command));
-            right -= 3;
+        const bool stacked = step > quick.row_height;
+        const int status_height = step - (stacked ? action_row : 0);
+        auto chip_width = [&](const Control &control) {
+            const int ideal = control.custom_label               ? 100
+                              : control.id == ControlId::Outputs ? 37
+                              : control.label.size() > 4         ? 52
+                              : control.label.size() > 3         ? 47
+                                                                 : 28;
+            const int count = c.buttons.size();
+            // Keep space for status when inline and keep every control on screen at minimum width.
+            const int max_chip = stacked ? (w - 2 * pad - 3 * (count - 1)) / count
+                                         : std::max(22, (w - 54) / std::max(6, count + 2));
+            return std::min(ideal, max_chip);
         };
-        if (!c.outputs.empty())
-            chip("Out", Nav::Outputs, {}, 37);
-        for (auto j = c.buttons.rbegin(); j != c.buttons.rend(); ++j)
-            chip(j->label, Nav::Run, j->command, j->label.size() > 4 ? 52 : j->label.size() > 3 ? 47 : 28);
+        int right = w - pad;
+        for (const auto &control : c.buttons)
+            right -= chip_width(control) + 3;
+        int bx = stacked ? pad : right + 3;
+        const int by = y + (stacked ? status_height : (status_height - 26) / 2);
+        for (const auto &control : c.buttons) {
+            const int width = chip_width(control);
+            button({bx, by, width, 26}, control.label,
+                   control.id == ControlId::Outputs ? Nav::Outputs : Nav::Run, control.command);
+            bx += width + 3;
+        }
+        if (stacked)
+            right = w - pad;
         int x = pad + 1;
-        if (w >= 280) {
-            draw::box(cr, {x, y + (step - 26) / 2, 26, 26}, 7, t.input);
+        if (c.show_icon && w >= 280) {
+            draw::box(cr, {x, y + (status_height - 26) / 2, 26, 26}, 7, t.input);
             if (c.image) {
                 cairo_save(cr);
-                cairo_translate(cr, x + 4, y + (step - 18) / 2);
+                cairo_translate(cr, x + 4, y + (status_height - 18) / 2);
                 cairo_scale(cr, 18. / cairo_image_surface_get_width(c.image.get()),
                             18. / cairo_image_surface_get_height(c.image.get()));
                 cairo_set_source_surface(cr, c.image.get(), 0, 0);
                 cairo_paint(cr);
                 cairo_restore(cr);
             } else
-                normal.label(glyphs[unsigned(c.kind)], {x, y, 26, step},
+                normal.label(glyphs[unsigned(c.kind)], {x, y, 26, status_height},
                              c.state == Signal::On ? style.border_active : t.placeholder, Align::Center);
             x += 33;
         }
-        const int half = step / 2;
-        normal.label(c.title, {x, y + 1, right - x - 4, half}, ink);
-        small.label(c.value, {x, y + half - 1, right - x - 4, half}, t.placeholder);
-        if (i + 1 < visible)
+        const int half = status_height / 2;
+        if (c.show_value) {
+            normal.label(c.title, {x, y + 1, right - x - 4, half}, ink);
+            small.label(c.value, {x, y + half - 1, right - x - 4, half}, t.placeholder);
+        } else
+            normal.label(c.title, {x, y, right - x - 4, status_height}, ink);
+        if (idx + 1 < last)
             draw::box(cr, {pad, y + step - 1, w - 2 * pad, 1}, 0, (t.border & 0xffffff00u) | 0x48u);
+        y += step;
     }
     const int fy = h - bottom;
     if (outputs)

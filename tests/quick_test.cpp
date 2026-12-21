@@ -45,6 +45,78 @@ int main() {
         assert(!widget_config(invalid, {}, strip, error, &order));
     assert(widget_config("return {quick={}}", {}, strip, error, &order) && order.empty());
     assert(widget_config("return {'bluetooth'}", {}, strip, error, &order) && order.size() == 7);
+    QuickStyle quick;
+    assert(widget_config(R"(return {'wifi',quick={title='Desk',width=460,row_height=40,cards={
+                 {kind='music',title='Now playing',layout='stacked',show_icon=false,
+                  controls={{id='next',label='Skip'},'play_pause'}},
+                 {kind='audio',show_value=false,controls={{id='increase',label='Louder'},'mute'}},
+                 {kind='backlight',controls={}},
+               }}})",
+                         {}, strip, error, &order, &quick));
+    assert(strip.size() == 1 && order.size() == 3 && quick.title == "Desk" && quick.width == 460 &&
+           quick.row_height == 40);
+    auto arranged_music = m, arranged_audio = a;
+    present_card(arranged_music, order[0]);
+    present_card(arranged_audio, order[1]);
+    assert(arranged_music.title == "Now playing" && arranged_music.layout == CardLayout::Stacked &&
+           !arranged_music.show_icon && arranged_music.buttons.size() == 2);
+    assert(arranged_music.buttons[0].label == "Skip" &&
+           arranged_music.buttons[0].command == m.buttons[2].command &&
+           arranged_music.buttons[1].label == "Pause");
+    assert(!arranged_audio.show_value && arranged_audio.buttons.size() == 2 &&
+           arranged_audio.outputs.empty() && arranged_audio.buttons[0].command == a.buttons[1].command);
+    auto hidden_light = Card{
+        Kind::Backlight, "Brightness", "100%", Signal::On, {{ControlId::Decrease, "−", {"brightnessctl"}}}};
+    present_card(hidden_light, order[2]);
+    assert(hidden_light.buttons.empty());
+    assert(widget_config("return {quick={width=250}}", {}, strip, error, &order, &quick) &&
+           order.size() == 7 && quick.width == 250);
+    for (auto invalid : {
+             "return {quick={width=560.0}}",
+             "return {quick={width=561}}",
+             "return {quick={row_height=35}}",
+             "return {quick={title=''}}",
+             "return {quick={title='bad\\nline'}}",
+             "return {quick={width=220,'music'}}",
+             "return {quick={cards={'audio',[3]='battery'}}}",
+             "return {quick={{kind='music',layout='grid'}}}",
+             "return {quick={{kind='music',show_icon=1}}}",
+             "return {quick={{kind='music',controls={'outputs'}}}}",
+             "return {quick={{kind='network',controls={'increase'}}}}",
+             "return {quick={{kind='music',controls={'next','next'}}}}",
+             "return {quick={{kind='music',controls={[2]='next'}}}}",
+             "return {quick={{kind='music',controls={{id='next',command='anything'}}}}}",
+             "return {quick={{kind='music',controls={{id='next',label=function() end}}}}}",
+             "return {quick={{kind='audio',controls={os.execute('pactl')}}}}",
+         })
+        assert(!widget_config(invalid, {}, strip, error, &order, &quick) && order.size() == 7 &&
+               quick.width == 250);
+    present_card(a, {Kind::Audio});
+    present_card(m, {Kind::Music});
+    QuickStyle custom{"Desk", 460, 40};
+    for (auto edge : {rift::PanelEdge::Top, rift::PanelEdge::Bottom}) {
+        auto check_hits = [](const QuickView &view) {
+            for (const auto &hit : view.hits)
+                assert(hit.area.x >= 0 && hit.area.y >= 0 && hit.area.x + hit.area.width <= view.box.width &&
+                       hit.area.y + hit.area.height <= view.box.height);
+        };
+        auto full = quick_view({640, 480}, {edge, 28}, Style{}, {arranged_music, arranged_audio}, true, "",
+                               false, 0, -1, custom);
+        assert(full && full->box.width == 460 && full->box.height == 182 && full->hits.size() == 5);
+        assert(full->hits[1].area.x == 10 && full->hits[1].area.y == 85 &&
+               full->hits[1].command == m.buttons[2].command);
+        assert(full->hits[2].area.x > full->hits[1].area.x && full->hits[3].command == a.buttons[1].command);
+        check_hits(*full);
+        auto paged = quick_view({205, 190}, {edge, 28}, Style{}, {arranged_music, arranged_audio}, true, "",
+                                false, 0, -1, custom);
+        assert(paged && paged->box.width < 205 && paged->hits.back().nav == Nav::Next &&
+               paged->hits[1].area.x == 10);
+        check_hits(*paged);
+        auto tiny = quick_view({205, 154}, {edge, 28}, Style{}, {arranged_music, arranged_audio}, true, "",
+                               false, 1, -1, custom);
+        assert(tiny && tiny->page == 1 && tiny->hits.back().nav == Nav::Prev);
+        check_hits(*tiny);
+    }
     for (auto edge : {rift::PanelEdge::Top, rift::PanelEdge::Bottom}) {
         auto v = quick_view({640, 480}, {edge, 28}, Style{}, {a, m}, true, "", false, 0, 1);
         assert(v && v->hits.size() == 8 && v->box.width <= 400 && v->box.height < 240);

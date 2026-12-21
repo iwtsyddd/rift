@@ -8,7 +8,7 @@ off/disconnected; a dim icon with a dot means absent or unknown. Neither
 uses the system bus, scans nearby devices, nor displays SSIDs, addresses,
 peer names or notification content.
 
-Click the status end of the bar for [quick settings](quick-settings.md). The optional quick field in the same Lua table configures the popover; it does not add more strip widgets.
+Click the status end of the bar for [quick settings](quick-settings.md). The optional `quick` field in the same Lua table configures the popover’s layout and native controls; it does not add more strip widgets.
 
 ## Make your own row in Lua
 Copy the optional example [widgets.lua](../config/widgets.lua) to

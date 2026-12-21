@@ -183,10 +183,11 @@ struct Session {
     std::vector<rift::eidos::Card> cards;
     std::vector<rift::eidos::Hit> hits;
     rift::Rect quick_box{};
+    rift::eidos::QuickStyle quick_style;
     bool paint_quick(){
         int w{},h{}; rift_output_size(&graphics,&w,&h);
         try {
-            auto view=rift::eidos::quick_view({w,h},reserve,style,cards,card_ready,feedback,outputs,quick_page,selected_hit);
+            auto view=rift::eidos::quick_view({w,h},reserve,style,cards,card_ready,feedback,outputs,quick_page,selected_hit,quick_style);
             if(!view || !rift_output_overlay(&graphics,view->pixels.argb.data(),view->box.width,view->box.height,view->box.x,view->box.y))return false;
             hits=std::move(view->hits);quick_box=view->box;quick_page=view->page;
             return true;
@@ -202,6 +203,7 @@ struct Session {
         if(quick || launcher.visible || !widget_events || !graphics.panel || seat->pointer_state.button_count ||
            wlr_seat_pointer_has_grab(seat) || wlr_seat_keyboard_has_grab(seat))return;
         outputs=false;quick_page=0;selected_hit=-1;card_ready=false;feedback.clear();cards.clear();
+        widget_service.snapshot(cards,card_ready,feedback,&quick_style);
         if(!paint_quick())return;
         quick=true;widget_service.show(true);
         launcher_opened=Window::Clock::now();animate_launcher(*launcher_opened);
@@ -260,9 +262,14 @@ struct Session {
         self.update_panel(self.style);
         if(self.quick){
             std::vector<rift::eidos::Card> now;bool ready;std::string note;
-            self.widget_service.snapshot(now,ready,note);
-            if(self.cards!=now || self.card_ready!=ready || self.feedback!=note){
+            rift::eidos::QuickStyle presentation;
+            self.widget_service.snapshot(now,ready,note,&presentation);
+            if(self.cards!=now || self.card_ready!=ready || self.feedback!=note || self.quick_style!=presentation){
+                if (self.outputs && std::ranges::none_of(now,[](const auto& c){return !c.outputs.empty();})) {
+                    self.outputs=false; self.quick_page=0;
+                }
                 self.cards=std::move(now);self.card_ready=ready;self.feedback=std::move(note);self.selected_hit=-1;
+                self.quick_style=std::move(presentation);
                 if(!self.paint_quick())self.close_quick();
             }
         }

@@ -25,7 +25,8 @@ std::vector<std::string> lines(const std::string &text) {
 }
 bool id(const std::string &s) {
     return !s.empty() && s.size() <= 192 && s[0] != '-' &&
-           s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") == s.npos;
+           s.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVW"
+                               "XYZ0123456789_-.") == s.npos;
 }
 std::string label(std::string s, std::string fallback) {
     if (s.size() > 192) {
@@ -73,13 +74,15 @@ Card audio(const Query &q) {
             continue;
         Args command{"pactl", "set-sink-volume", sink};
         for (int channel : channels) {
-            // Preserve the channel balance. Increasing from silence raises all channels.
+            // Preserve the channel balance. Increasing from silence raises all
+            // channels.
             int scaled = peak ? (channel * target + peak / 2) / peak : target;
             command.push_back(std::to_string(scaled) + "%");
         }
-        c.buttons.push_back({caption, std::move(command)});
+        c.buttons.push_back({n < 0 ? ControlId::Decrease : ControlId::Increase, caption, std::move(command)});
     }
-    c.buttons.push_back({muted ? "Unmute" : "Mute", {"pactl", "set-sink-mute", sink, muted ? "0" : "1"}});
+    c.buttons.push_back(
+        {ControlId::Mute, muted ? "Unmute" : "Mute", {"pactl", "set-sink-mute", sink, muted ? "0" : "1"}});
     if (auto sinks = q({"pactl", "list", "short", "sinks"}))
         for (auto &line : lines(*sinks)) {
             auto t = line.find('\t');
@@ -88,7 +91,9 @@ Card audio(const Query &q) {
             auto name = line.substr(t + 1, line.find('\t', t + 1) - t - 1);
             if (!id(name) || c.outputs.size() >= 16)
                 continue;
-            c.outputs.push_back({(name == sink ? "✓ " : "") + name, {"pactl", "set-default-sink", name}});
+            c.outputs.push_back({ControlId::ChooseOutput,
+                                 (name == sink ? "✓ " : "") + name,
+                                 {"pactl", "set-default-sink", name}});
         }
     return c;
 }
@@ -116,11 +121,16 @@ Card music(const Query &q) {
     c.state = state == "Playing" ? Signal::On : Signal::Off;
     auto title = query({"metadata", "xesam:title"});
     c.value = title ? label(trim(*title), *player) : *player;
-    for (auto [name, verb] :
-         {std::pair{"‹", "previous"}, {state == "Playing" ? "Pause" : "Play", "play-pause"}, {"›", "next"}}) {
+    struct Transport {
+        ControlId id;
+        const char *label, *verb;
+    };
+    for (auto [id, name, verb] : {Transport{ControlId::Previous, "‹", "previous"},
+                                  {ControlId::PlayPause, state == "Playing" ? "Pause" : "Play", "play-pause"},
+                                  {ControlId::Next, "›", "next"}}) {
         auto cmd = prefix;
         cmd.push_back(verb);
-        c.buttons.push_back({name, cmd});
+        c.buttons.push_back({id, name, std::move(cmd)});
     }
     return c;
 }
@@ -262,16 +272,19 @@ std::optional<Card> quick_read(Kind k, const Sample &s, const std::string &sys, 
                     int target = std::clamp(n + delta, 1, 100);
                     if (target == n || (delta < 0 && n <= 1))
                         continue;
-                    // At least one hardware step; do not turn off the only visible display.
+                    // At least one hardware step; do not turn off the only visible
+                    // display.
                     auto raw = std::clamp((int64_t(target) * max + 50) / 100, int64_t(1), int64_t(max));
                     c.buttons.push_back(
-                        {caption,
+                        {delta < 0 ? ControlId::Decrease : ControlId::Increase,
+                         caption,
                          {"brightnessctl", "-q", "-c", "backlight", "-d", name, "set", std::to_string(raw)}});
                 }
             return c;
         }
     if (k == Kind::Dnd) {
-        // NameHasOwner talks only to the existing bus; do not start a daemon to look at its modes.
+        // NameHasOwner talks only to the existing bus; do not start a daemon to
+        // look at its modes.
         auto owner = q({"gdbus", "call", "--session", "--dest", "org.freedesktop.DBus", "--object-path",
                         "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner",
                         "org.freedesktop.Notifications"});
@@ -283,10 +296,39 @@ std::optional<Card> quick_read(Kind k, const Sample &s, const std::string &sys, 
         auto v = lines(*modes);
         bool on = std::ranges::find(v, "do-not-disturb") != v.end();
         Card c{k, "Do not disturb", on ? "On · mako" : "Off · mako", on ? Signal::On : Signal::Off};
-        c.buttons.push_back(
-            {on ? "Disable" : "Enable", {"makoctl", "mode", on ? "-r" : "-a", "do-not-disturb"}});
+        c.buttons.push_back({ControlId::ToggleDnd,
+                             on ? "Disable" : "Enable",
+                             {"makoctl", "mode", on ? "-r" : "-a", "do-not-disturb"}});
         return c;
     }
     return {};
+}
+void present_card(Card &card, const CardSpec &spec) {
+    if (!spec.title.empty())
+        card.title = spec.title;
+    card.show_value = spec.show_value;
+    card.show_icon = spec.show_icon;
+    card.layout = spec.layout;
+    if (!card.outputs.empty())
+        card.buttons.push_back({ControlId::Outputs, "Out", {}});
+    if (!spec.controls)
+        return;
+
+    std::vector<Control> visible;
+    for (const auto &control : *spec.controls) {
+        auto it = std::ranges::find(card.buttons, control.id, &Control::id);
+        if (it == card.buttons.end())
+            continue; // An unsupported or currently unavailable action is not a
+                      // button.
+        if (!control.label.empty()) {
+            it->label = control.label;
+            it->custom_label = true;
+        }
+        visible.push_back(std::move(*it));
+    }
+    card.buttons = std::move(visible);
+    // Hidden controls must not remain actionable through a stale picker/snapshot.
+    if (std::ranges::find(card.buttons, ControlId::Outputs, &Control::id) == card.buttons.end())
+        card.outputs.clear();
 }
 } // namespace rift::eidos

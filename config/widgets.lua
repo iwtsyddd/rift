@@ -2,6 +2,8 @@
 local minute = status.minute < 10 and '0' .. status.minute or status.minute
 return {
   'wifi', 'bluetooth',
+  -- Omit quick for the built-in layout. Try replacing the line below with the table in
+  -- docs/quick-settings.md to rearrange Eidos without editing C++.
   quick = {'audio','music','network','bluetooth','backlight','battery','dnd'},
   { icon = '◷', text = status.hour .. ':' .. minute },
   -- { image='battery-good', icon='▣', text='battery' }, -- local hicolor PNG with glyph fallback

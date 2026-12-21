@@ -1,5 +1,5 @@
 """Nested GUI acceptance with a private bus, virtual sink graph and a mock MPRIS player.
-Usage: python3 quick.py /absolute/qa-parent /absolute/rift [baseline].
+Usage: python3 quick.py /absolute/qa-parent /absolute/rift [baseline|lua].
 No system bus, host runtime or audio device. Writes evidence to one private /tmp folder.
 """
 import json
@@ -16,7 +16,9 @@ assert __debug__
 P=pathlib.Path
 here=P(__file__).resolve().parent
 parent, binary=map(lambda a:P(a).resolve(),sys.argv[1:3])
+assert sys.argv[3:] in ([], ['baseline'], ['lua'])
 baseline=sys.argv[3:]==['baseline']
+lua_layout=sys.argv[3:]==['lua']
 q=P(tempfile.mkdtemp(prefix='eidos-quick-smoke-')); print(q,flush=True)
 run=q/'run';run.mkdir(mode=0o700);cfg=q/'cfg'/'rift';cfg.mkdir(parents=True)
 env=dict(PATH='/usr/bin',LANG='C.UTF-8',HOME=str(q),XDG_RUNTIME_DIR=str(run),
@@ -26,8 +28,19 @@ env=dict(PATH='/usr/bin',LANG='C.UTF-8',HOME=str(q),XDG_RUNTIME_DIR=str(run),
          DBUS_SYSTEM_BUS_ADDRESS='unix:path='+str(run/'absent-system'),
          DBUS_SESSION_BUS_ADDRESS='unix:path='+str(run/'qa-bus'))
 if 'LD_LIBRARY_PATH' in os.environ: env['LD_LIBRARY_PATH']=os.environ['LD_LIBRARY_PATH']
-# Matching strip for both versions; the old release cannot parse the new optional "quick" field.
-(cfg/'widgets.lua').write_text("return {'wifi','bluetooth',{text='12:30'}"+("" if baseline else ",quick={'audio','music'}")+"}")
+widgets=cfg/'widgets.lua'
+strip="'wifi','bluetooth',{text='12:30'}"
+malformed="return {"+strip+",quick={width=900}}"
+lua_custom="""return {""" + strip + """,quick={
+    title='Studio deck', width=460, row_height=44, cards={
+      {kind='music', title='Night radio', layout='stacked', show_icon=false,
+       controls={{id='next',label='Skip'},'play_pause'}},
+      {kind='audio', title='Monitor', show_value=false,
+       controls={'mute','outputs',{id='increase',label='Louder'}}},
+    }
+}}"""
+# Baseline can also be the old release. Lua mode begins with a malformed layout.
+widgets.write_text(malformed if lua_layout else "return {"+strip+("" if baseline else ",quick={'audio','music'}")+"}")
 (cfg/'style.lua').write_text("return {launcher={radius=12,item_radius=6,duration_ms=100},border_active='#8bc7c3'}")
 procs=[]
 def start(name,argv,environment=env):
@@ -70,7 +83,49 @@ try:
     desktop=dict(env,WAYLAND_DISPLAY=str(run/'qa-outer'))
     r=start('rift',[binary],desktop);wait(lambda:'MAPPED' in (q/'parent.log').read_text(),'private Rift map')
     time.sleep(.65);idle=snap('closed');result['closed_pss_kib']=mem()
-    if not baseline:
+    if lua_layout:
+        def changed(before,after,region):
+            return bool(ImageChops.difference(before.crop(region),after.crop(region)).getbbox())
+        widened=(810,36,870,270) # outside the built-in panel; inside the Lua-width panel
+        normal=(872,36,1272,250)
+        click(1260,14);time.sleep(.85)
+        native=snap('invalid-start-native')
+        assert changed(idle,native,normal) and not changed(idle,native,widened)
+        widgets.write_text(lua_custom)
+        keys(125|128,19|128,19,125);time.sleep(.85)
+        opened=snap('lua-layout')
+        assert changed(idle,opened,widened), 'Lua width / stacked layout did not reach nested Rift'
+        result['open_pss_kib']=mem()
+
+        click(870,138) # the reordered, renamed first control on the stacked music row
+        wait(lambda:(run/'actions').is_file() and (run/'actions').read_text()=='Next\n','Lua Skip control')
+        time.sleep(.25);click(951,138)
+        wait(lambda:(run/'actions').read_text()=='Next\nPlayPause\n','Lua Play/Pause control')
+        time.sleep(.25);click(1160,138) # old inline previous position is now empty
+        time.sleep(.15);assert (run/'actions').read_text()=='Next\nPlayPause\n'
+        click(1212,175);wait(lambda:'55%' in status('get-sink-volume','studio'),'Lua Louder control')
+        time.sleep(.25);click(1128,175);wait(lambda:status('get-sink-mute','studio')=='Mute: yes','Lua Mute control')
+        time.sleep(.25);click(1173,175);time.sleep(.15);snap('lua-output-chooser')
+        click(1020,150);time.sleep(.35)
+        assert 'phones' in call('pw-metadata','-n','default','0','default.configured.audio.sink')
+        result['private_audio_and_mpris']=True
+
+        widgets.write_text("return {"+strip+",quick={cards={{kind='audio',controls={'next'}}}}}")
+        keys(125|128,19|128,19,125);time.sleep(.85)
+        fallback=snap('malformed-reload-native')
+        assert changed(idle,fallback,normal) and not changed(idle,fallback,widened)
+        widgets.write_text(lua_custom)
+        keys(125|128,19|128,19,125);time.sleep(.85)
+        assert changed(idle,snap('repaired-reload-lua'),widened)
+        widgets.unlink()
+        keys(125|128,19|128,19,125);time.sleep(.85)
+        missing=snap('missing-config-native')
+        assert changed(idle,missing,normal) and not changed(idle,missing,widened)
+        click(400,350);time.sleep(.2)
+        assert not changed(idle,snap('dismissed'),normal)
+        result['invalid_start_reload_repair_and_missing']=True
+        result['after_close_pss_kib']=mem()
+    if not baseline and not lua_layout:
         click(1260,14);time.sleep(.9)
         opened=snap('quick-settings')
         region=(870,36,1272,250)

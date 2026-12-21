@@ -84,7 +84,7 @@ void quick_worker(const fs::path& dir) {
         if(a==Args{"playerctl","--player","test","play-pause"}){++writes;playing=!playing;return "";}
         return {};
     });
-    CHECK(svc.start(config,dir/"sys",false));
+    CHECK(svc.start(config,dir/"quick-sys",false));
     receive(svc);CHECK(queries==0 && !svc.activate({"untrusted"}));
     svc.show(true);receive(svc);
     std::vector<Card> c;std::string note;bool ready;svc.snapshot(c,ready,note);
@@ -100,6 +100,33 @@ void quick_worker(const fs::path& dir) {
     CHECK(c[0].image && c[0].image!=previous);
 #endif
     auto action=c[0].buttons[1].command;
+    put(config,"return {'wifi',quick={width=250,cards={{kind='music',title='MPRIS',controls={'next'}}}}}");
+    svc.reload(); receive(svc);
+    QuickStyle presentation;
+    svc.snapshot(c,ready,note,&presentation);
+    CHECK(ready && presentation.width==250 && c.size()==1 && c[0].title=="MPRIS");
+    CHECK(c[0].buttons.size()==1 && c[0].buttons[0].id==ControlId::Next && !svc.activate(action));
+    put(config,"return {'bluetooth',quick={width=0}}");svc.reload();
+    auto old_strip=receive(svc);svc.snapshot(c,ready,note,&presentation);
+    CHECK(ready && presentation==QuickStyle{} && c.size()==4 && c[0].kind==Kind::Audio);
+    CHECK(old_strip.size()==1 && old_strip[0].icon=="wifi" && writes==1);
+
+    const auto radio=dir/"quick-sys/net/radio/operstate";
+    fs::create_directories(radio.parent_path()/"wireless");
+    put(radio,"down");
+    put(config,"if status.wifi=='on' then return {quick={'bad'}} end "
+               "return {{text='last good strip'},quick={'music'}}");
+    svc.reload(); CHECK(receive(svc)[0].text=="last good strip");
+    put(radio,"up"); svc.show(true);
+    CHECK(receive(svc)[0].text=="last good strip");
+    svc.snapshot(c,ready,note,&presentation);
+    CHECK(ready && presentation==QuickStyle{} && c.size()==4);
+    put(radio,"down"); svc.show(true); receive(svc);
+    svc.snapshot(c,ready,note,&presentation);
+    CHECK(ready && c.size()==1 && c[0].kind==Kind::Music);
+
+    fs::remove(config); svc.reload();
+    CHECK(receive(svc).size()==2);
     svc.show(false);CHECK(!svc.activate(action));
     auto before=queries.load();svc.reload();std::this_thread::sleep_for(milliseconds(80));
     CHECK(before==queries && writes==1);

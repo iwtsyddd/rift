@@ -16,6 +16,7 @@ class WidgetService {
     bool open_{}, busy_{};
     std::optional<Args> pending_;
     std::vector<Card> cards_;
+    QuickStyle quick_style_;
     std::string feedback_;
     bool ready_{};
     int notify_{-1};
@@ -28,7 +29,7 @@ public:
     void reload();
     void show(bool);
     bool activate(const Args&);
-    void snapshot(std::vector<Card>&, bool& ready, std::string& feedback);
+    void snapshot(std::vector<Card>&, bool& ready, std::string& feedback, QuickStyle* = nullptr);
 
     int fd() const { return notify_; }
     std::vector<Widget> consume();

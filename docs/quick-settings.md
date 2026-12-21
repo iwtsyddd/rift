@@ -20,21 +20,40 @@ Rift is nested. Sound, players, backlight and notification modes normally belong
 
 Optional helpers are fixed executables in `/usr/bin`; missing ones degrade locally. Commands execute directly without a shell on the **existing widget worker**. Status-strip sampling remains unchanged. Quick adapters are read on opening, after actions and about every five seconds **while open**, never per frame. Closing discards card data and cancels further reads. An already executing user action may finish. A command has a 400 ms wall-clock budget and 16 KiB stdout limit; slow/broken services can appear unavailable. Only actions in the latest displayed worker snapshot can run. Unknown results don't synthesize success. No track, SSID, peer name, command output or device identifier is logged by the card.
 
-### Lua order, visibility, icons and appearance
+### Compose the panel in Lua
 
-Use the existing [widgets.lua](../config/widgets.lua); its numeric entries remain bar widgets, and its optional `quick` field is the ordered card list. Omit a kind to hide it; `quick={}` requests an empty card. Older files without `quick` receive the seven defaults in the order shown above. Reload with Mod+R. The examples below can be used without any compositor restart.
+In [widgets.lua](../config/widgets.lua), numeric entries still belong to the status bar; the optional `quick` field belongs to Eidos. Omitting `quick` uses the compact built-in layout and all seven rows above. The original `quick = {'audio', 'music'}` form remains valid, including per-card `on`, `off` and `unknown` icons. An empty list (`quick = {}` or `cards = {}`) hides all rows. Reload with **Mod+R**. If the file is missing, Rift uses the built-ins for both surfaces. If it is invalid, Rift keeps the last working bar configuration (or the default at startup) and uses the built-in quick settings until the file is fixed.
 
 ```lua
 -- ~/.config/rift/widgets.lua
 return {
   'wifi', 'bluetooth',
   quick = {
-    'audio',
-    {kind='music', on='playing.svg', off='paused.svg', unknown='idle.svg'},
-    'network', 'bluetooth', 'backlight', 'battery', 'dnd',
+    title = 'Studio deck', width = 460, row_height = 44,
+    cards = {
+      {kind='music', title='Night radio', layout='stacked', show_icon=false,
+       controls={{id='next', label='Skip'}, 'play_pause'}, on='playing.svg'},
+      {kind='audio', title='Monitor', show_value=false,
+       controls={'mute', 'outputs', {id='increase', label='Louder'}}},
+      'network',
+    },
   },
 }
 ```
+
+- **Panel:** `title`, `width` (220–560 px) and `row_height` (36–64 px) are optional. Width is limited by the output. Omit `cards` in the named table to keep the default rows.
+- **Cards:** order the list as you want and omit any unwanted card. Each listed kind is unique. A table can rename its `title`, hide its status text with `show_value=false`, hide its icon with `show_icon=false`, or group controls under the status using `layout='stacked'` instead of the default `'inline'`. Very short outputs fold a stacked row back inline rather than clipping the controls.
+- **Controls:** a list selects and orders buttons left to right. Strings keep the original (sometimes dynamic) captions; `{id='...', label='...'}` renames one. Omit `controls` to keep all native controls in their default order or use `controls={}` for a read-only card. Only currently available controls appear. Mouse hit targets and keyboard navigation follow the rendered order.
+
+| Kind | Control IDs |
+|---|---|
+| `audio` | `decrease`, `increase`, `mute`, `outputs` |
+| `music` | `previous`, `play_pause`, `next` |
+| `backlight` | `decrease`, `increase` |
+| `dnd` | `toggle` |
+| `network`, `bluetooth`, `battery` | None; read-only |
+
+Lua supplies presentation data, not commands or callbacks. Unknown fields/IDs and duplicate IDs are rejected; only native adapters can create typed controls for an actual device or player. The existing worker still validates the current snapshot before invoking them. This uses the same restricted Lua interpreter as the status widgets; no Python or new runtime is required for quick settings.
 
 Per-state image names use the existing bounded trusted **local** launcher icon loader (PNG plus SVG when built with librsvg + libxml2). A simple location is `~/.local/share/pixmaps/playing.svg`; no paths, remote URLs, inline XML or commands in the config. Missing/invalid art falls back to a glyph. The worker caches the selected icon. Style the card through the existing `style.lua` launcher properties: font, background, foreground, border, input/selected colours, outer/item radius, margin, fade duration and easing. For example:
 
@@ -57,6 +76,7 @@ Run CTest normally. The optional private input smoke uses the same headless pare
 parent_build=$(mktemp -d)
 tests/soak/build-parent.sh "$parent_build"
 python3 tests/soak/quick.py "$parent_build/rift-qa-parent" ./build/rift
+python3 tests/soak/quick.py "$parent_build/rift-qa-parent" ./build/rift lua
 ```
 
-The runner prints the scratch path with full-frame screenshots and a JSON report. It verifies bar click, volume/mute on the virtual default, configured output choice, all three playback methods, pointer dismissal, keyboard opening/closing and paint. This is not hardware integration or native-session validation.
+The runner prints the scratch path with full-frame screenshots and a JSON report. It verifies bar click, volume/mute on the virtual default, configured output choice, all three playback methods, pointer dismissal, keyboard opening/closing and paint. The `lua` run additionally verifies a wider stacked and reordered layout, reordered/hidden controls, malformed startup and reload, a repaired config, and a missing-file fallback. This is not hardware integration or native-session validation.

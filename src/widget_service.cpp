@@ -56,8 +56,9 @@ bool WidgetService::activate(const Args& cmd) {
     if(!valid)return false;
     pending_=cmd; busy_=true; changed_.notify_one(); return true;
 }
-void WidgetService::snapshot(std::vector<Card>& cards,bool& ready,std::string& feedback) {
+void WidgetService::snapshot(std::vector<Card>& cards,bool& ready,std::string& feedback, QuickStyle* quick) {
     std::lock_guard lock(mutex_); cards=cards_;ready=ready_;feedback=feedback_;
+    if(quick) *quick=quick_style_;
 }
 std::vector<Widget> WidgetService::consume() {
     uint64_t count;
@@ -82,6 +83,7 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
     std::optional<std::vector<files::Root>> roots;
     unsigned seen{};
     std::string source(default_widgets);
+    bool native_quick = false;
     files::Root config_root{std::filesystem::path(config).parent_path(),{},geteuid()};
     auto adapter_dir = config_root.data / "widgets";
     while (true) {
@@ -97,6 +99,7 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
         if(action) feedback=query_(*action)?"":"Action unavailable";
         auto sample = read_status(sys);
         std::vector<CardSpec> card_specs;
+        QuickStyle quick_style;
         std::vector<WidgetSpec> specs;
         std::string error;
         bool decoded = false;
@@ -106,13 +109,23 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
             auto candidate = (status.type() == std::filesystem::file_type::not_found &&
                               ec == std::errc::no_such_file_or_directory)
                 ? std::optional<std::string>(default_widgets) : read_config(config,error);
-            if (candidate && widget_config(*candidate,sample,specs,error,&card_specs)) {
+            if (candidate && widget_config(*candidate,sample,specs,error,&card_specs,&quick_style)) {
                 source = std::move(*candidate);
-                cache.clear(); images.clear(); decoded=true;
-            } else std::fputs("rift: invalid widget configuration; keeping previous widgets\n",stderr);
+                cache.clear(); images.clear(); decoded=true; native_quick=false;
+            } else {
+                native_quick=true;
+                std::fputs("rift: invalid widget configuration; keeping previous strip and using default quick settings\n",stderr);
+            }
             seen = rev;
         }
-        if (decoded || widget_config(source,sample,specs,error,&card_specs)) {
+        if (!decoded) decoded=widget_config(source,sample,specs,error,&card_specs,&quick_style);
+        if (!decoded || native_quick) {
+            // A status-dependent script can become invalid between reloads. Keep the last strip
+            // and recover the script on the next valid sample, but fall back to native quick settings now.
+            card_specs=default_cards();
+            quick_style={};
+        }
+        {
             std::vector<Widget> next;
             std::map<std::string,Cached> keep;
             std::map<std::string,AppIcon> keep_images;
@@ -152,8 +165,9 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
                 for(const auto& spec:card_specs) {
                     if(!live())break;
                     if(auto c=quick_read(spec.kind,sample,sys,query)) {
+                        present_card(*c,spec);
                         const auto& icon=spec.icons[c->state==Signal::On?0:c->state==Signal::Off?1:2];
-                        if(!icon.empty()) {
+                        if(c->show_icon && !icon.empty()) {
                             const std::string key="quick/"+icon;
                             auto [it,fresh]=images.try_emplace(key);
                             if(fresh){if(!roots)roots=files::data_roots();it->second=load_app_icon(icon,*roots);}
@@ -163,14 +177,21 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
                     }
                 }
             }
-            images.swap(keep_images);
-            cache.swap(keep); // Conditional Lua widgets cannot grow the cache without bound.
+            if (decoded) {
+                images.swap(keep_images);
+                cache.swap(keep); // Conditional Lua widgets cannot grow the cache without bound.
+            }
             std::lock_guard lock(mutex_);
-            bool fresh=open && view==view_revision_;
-            bool changed=fresh && (!ready_ || cards_!=cards || feedback!=feedback_ || action.has_value());
-            if(fresh) {cards_=std::move(cards); ready_=true; feedback_=std::move(feedback);if(action)busy_=false;}
-            if (!stop_ && rev == revision_ && (changed || next != latest_)) {
-                latest_ = std::move(next);
+            const bool fresh = open && view==view_revision_;
+            const bool changed = fresh && (!ready_ || cards_!=cards || quick_style_!=quick_style ||
+                                            feedback!=feedback_ || action.has_value());
+            if (!stop_ && rev == revision_) quick_style_=std::move(quick_style);
+            if (fresh) {
+                cards_=std::move(cards); ready_=true; feedback_=std::move(feedback);
+                if (action) busy_=false;
+            }
+            if (!stop_ && rev == revision_ && (changed || (decoded && next != latest_))) {
+                if (decoded) latest_ = std::move(next);
                 const uint64_t one = 1;
                 while (write(notify_,&one,sizeof one)<0 && errno==EINTR) {}
             }
