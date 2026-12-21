@@ -5,3 +5,7 @@
 
 # Local CMake/Ninja output
 /build/
+
+# Private wlroots staging builds and launcher bundles
+/.deps/wlroots-stage.*/
+/.deps/try-trim.*/
