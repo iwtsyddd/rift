@@ -33,7 +33,7 @@ std::optional<Chord> parse_chord(std::string_view s) {
         s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != s.npos) return {};
     auto key = xkb_keysym_to_lower(xkb_keysym_from_name(std::string(s).c_str(),XKB_KEYSYM_CASE_INSENSITIVE));
     const bool special = (key >= XKB_KEY_F1 && key <= XKB_KEY_F35) || key == XKB_KEY_Return ||
-        key == XKB_KEY_KP_Enter || key == XKB_KEY_Escape || key == XKB_KEY_Tab ||
+        key == XKB_KEY_Print || key == XKB_KEY_KP_Enter || key == XKB_KEY_Escape || key == XKB_KEY_Tab ||
         key == XKB_KEY_BackSpace || (key >= XKB_KEY_Home && key <= XKB_KEY_End) || key == XKB_KEY_Delete ||
         (key >= 0x1008ff00 && key <= 0x1008ffff); // named XF86 multimedia keys
     if (!special && xkb_keysym_to_utf32(key) < 0x20) return {};
@@ -54,6 +54,7 @@ bool parse_command(std::string_view s, Argv& out) {
 std::string chord_name(Chord chord) {
     char key[128]{};
     xkb_keysym_get_name(chord.key,key,sizeof key);
+    if (chord.extra == no_mod) return key;
     std::string name = "Mod+";
     if (chord.extra & ctrl) name += "Ctrl+";
     if (chord.extra & shift) name += "Shift+";
@@ -79,6 +80,7 @@ Argv Bindings::terminal_argv() const {
 }
 Bindings::Bindings() {
     for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back({commands[i].key, i >= base_commands.size()+workspace_count ? shift : 0u});
+    keys[static_cast<size_t>(Action::screenshot)][0].extra = no_mod;
     keys[static_cast<size_t>(Action::terminal)].push_back({XKB_KEY_t});
 }
 std::optional<Bindings::Target> Bindings::lookup(Chord chord) const {
@@ -156,7 +158,9 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
         for (;;) {
             if (keys.size() >= 8) return invalid("at most eight shortcuts per command");
             auto comma = rest.find(',');
-            auto chord = parse_chord(trim(rest.substr(0,comma)));
+            auto token = trim(rest.substr(0,comma));
+            auto chord = name == "screenshot" && token == "Print" ?
+                std::optional<Chord>{{XKB_KEY_Print, no_mod}} : parse_chord(token);
             if (!chord) return invalid("expected Mod+[Ctrl+][Shift+]XKB_key");
             keys.push_back(*chord);
             if (comma == rest.npos) break;

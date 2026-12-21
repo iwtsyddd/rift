@@ -12,6 +12,7 @@ struct wlr_surface;
 struct wl_surface;
 struct wlr_output_layout;
 struct rift_output {
+    struct rift_screenshot *shot;
     struct rift_ghost *ghosts;
     struct rift_scroll_stats *scroll_stats;
     struct wlr_backend *backend, *input;

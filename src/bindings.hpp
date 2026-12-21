@@ -10,7 +10,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 namespace rift {
-enum class Action { next, previous, terminal, close, reload, launcher, fullscreen, toggle_maximize, quick_settings, toggle_floating, count };
+enum class Action { next, previous, terminal, close, reload, launcher, fullscreen, toggle_maximize, quick_settings, toggle_floating, screenshot, count };
 struct WorkspaceCommand {
     std::size_t index;
     bool send;
@@ -28,7 +28,8 @@ inline constexpr std::array base_commands{
     Command{"fullscreen", XKB_KEY_f, "Toggle fullscreen including the panel area"},
     Command{"toggle_maximize", XKB_KEY_m, "Toggle maximized work area with the panel visible"},
     Command{"quick_settings", XKB_KEY_s, "Open Eidos quick settings"},
-    Command{"toggle_floating", XKB_KEY_v, "Toggle floating for the focused window"}
+    Command{"toggle_floating", XKB_KEY_v, "Toggle floating for the focused window"},
+    Command{"screenshot", XKB_KEY_Print, "Copy a PNG of the whole Rift output to the clipboard"}
 };
 static_assert(base_commands.size() == static_cast<unsigned>(Action::count));
 // Numeric commands use the same discovery/config registry as ordinary actions.
@@ -45,9 +46,9 @@ inline constexpr auto commands = [] {
     }
     return all;
 }();
-// Chords always include the configured base modifier. Additional modifiers
+// Except for the screenshot’s bare Print key, chords include the configured base modifier. Additional modifiers
 // match exactly; Caps Lock and Num Lock are ignored.
-enum ExtraMod : unsigned { shift = 1, ctrl = 2 };
+enum ExtraMod : unsigned { shift = 1, ctrl = 2, no_mod = 4 };
 struct Chord {
     xkb_keysym_t key;
     unsigned extra{};

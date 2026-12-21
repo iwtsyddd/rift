@@ -29,6 +29,10 @@ static struct wl_subcompositor *subcom;
 static struct zwp_relative_pointer_manager_v1 *rm;
 static unsigned latest, previous, button_serial;
 static int constraints;
+#ifdef RIFT_QA_CLIPBOARD
+#include <fcntl.h>
+#include "../screenshot/probe.h"
+#endif
 static void rel(void *d, struct zwp_relative_pointer_v1 *p, uint32_t hi, uint32_t lo, wl_fixed_t x,
                 wl_fixed_t y, wl_fixed_t ux, wl_fixed_t uy) {
     printf("REL %.1f %.1f %.1f %.1f\n", wl_fixed_to_double(x), wl_fixed_to_double(y), wl_fixed_to_double(ux),
@@ -111,6 +115,9 @@ static void kenter(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_su
 }
 static void kleave(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s) { puts("KLEAVE"); }
 static void key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
+#ifdef RIFT_QA_CLIPBOARD
+    clip_serial=serial;
+#endif
     printf("KEY %u %u\n", code, state);
     if (key_state && state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         char sym[64];
@@ -156,6 +163,14 @@ static void global(void *unused, struct wl_registry *r, uint32_t name, const cha
         wp_presentation_add_listener(present_clock,&clock_listener,NULL);
     }
 #endif
+#ifdef RIFT_QA_CLIPBOARD
+    if (!strcmp(iface,"wl_data_device_manager"))
+        manager=wl_registry_bind(r,name,&wl_data_device_manager_interface,1);
+    if (!strcmp(iface,"wl_output")) {
+        struct wl_output *out=wl_registry_bind(r,name,&wl_output_interface,1);
+        wl_output_add_listener(out,&modes,NULL);
+    }
+#endif
     if (!strcmp(iface, "zwp_pointer_constraints_v1"))
         constraints = 1;
     if (!strcmp(iface, "wl_seat")) {
@@ -186,6 +201,15 @@ static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {
     assert(p != MAP_FAILED);
     for (int i = 0; i < width * height; i++)
         p[i] = argb;
+#ifdef RIFT_QA_CLIPBOARD
+    if (s==root) {
+        uint32_t noise=421;
+        for(int y=0;y<height;y++)for(int x=0;x<width;x++) {
+            noise=noise*1664525u+1013904223u;
+            p[y*width+x]= x>width*3/4 ? noise>>8 : y>height/2 ? 0x004278de : argb;
+        }
+    }
+#endif
     munmap(p, len);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, len);
     struct wl_buffer *b =
@@ -266,6 +290,10 @@ int main(int argc, char **argv) {
     struct wl_registry *r = wl_display_get_registry(d);
     wl_registry_add_listener(r, &reg, NULL);
     assert(wl_display_roundtrip(d) >= 0 && com && shm && wm);
+#ifdef RIFT_QA_CLIPBOARD
+    assert(manager && seat); device=wl_data_device_manager_get_data_device(manager,seat);
+    wl_data_device_add_listener(device,&offers,NULL);
+#endif
     puts(constraints ? "HAS_CONSTRAINTS" : "NO_CONSTRAINTS");
     root = wl_compositor_create_surface(com);
     xs = xdg_wm_base_get_xdg_surface(wm, root);
@@ -305,6 +333,9 @@ int main(int argc, char **argv) {
             if (!strncmp(cmd,"callback-only",13)) {
                 wl_callback_add_listener(wl_surface_frame(root),&cb_listener,NULL);wl_surface_commit(root);
             }
+#endif
+#ifdef RIFT_QA_CLIPBOARD
+            clip_command(cmd);
 #endif
             if (!strncmp(cmd, "pause", 5)) {
                 paused = 1;

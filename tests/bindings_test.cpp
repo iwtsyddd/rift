@@ -28,6 +28,13 @@ int main() {
     if (!b.starts_floating("Socksicle.desktop") || !b.starts_floating("org.example.Player") ||
         b.starts_floating("socksicle.desktop") || b.starts_floating("Socksicle") ||
         b.starts_floating("Socksicle.desktop.beta")) return 1;
+    Bindings capture;
+    if (capture.lookup({XKB_KEY_Print,no_mod})!=Bindings::Target(Action::screenshot) ||
+        capture.lookup({XKB_KEY_Print}) || capture.lookup({XKB_KEY_a,no_mod}) ||
+        !parse_bindings("screenshot=Mod+F8",capture,err) || capture.lookup({XKB_KEY_Print,no_mod}) ||
+        capture.lookup({XKB_KEY_F8})!=Bindings::Target(Action::screenshot) ||
+        !parse_bindings("screenshot=none",capture,err) || capture.lookup({XKB_KEY_Print,no_mod}) ||
+        parse_bindings("screenshot=a",capture,err) || !parse_bindings("screenshot=Print",capture,err)) return 1;
     const auto old = b.keys;
     const auto old_floats = b.float_app_ids;
     for (auto bad : {"launcher=Mod+j","launcher=Ctrl+Space","launcher=Mod+Shift_L","launcher=Mod+garbage",

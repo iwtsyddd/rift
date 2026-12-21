@@ -1,4 +1,5 @@
 #include "nested_session.hpp"
+#include "screenshot.h"
 #include <wayland-client.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -84,6 +85,7 @@ void Session::load_bindings(bool startup) {
 }
 
 void Session::perform(Action cmd) {
+    if (cmd == Action::screenshot) { rift_shot_request(&graphics, display, seat); return; }
     if (drag) return;
     switch (cmd) {
     case Action::next: case Action::previous:
@@ -110,7 +112,7 @@ void Session::perform(Action cmd) {
             pointer.refresh();
         }
         break;
-    case Action::count: break;
+    case Action::screenshot: case Action::count: break;
     case Action::terminal: spawn_command(bindings.terminal_argv()); break;
     case Action::close:
         if (active() && active()->mapped) {
@@ -123,6 +125,8 @@ void Session::perform(Action cmd) {
 
 std::optional<rift::Bindings::Target> Session::binding(uint32_t code, xkb_keysym_t sym) const {
     const auto mods = wlr_keyboard_get_modifiers(kb);
+    if (!(mods & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)))
+        return bindings.lookup({sym, rift::no_mod});
     if (!(mods & binding_mod) || (mods & ~(binding_mod | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
                                             WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))) return {};
     const unsigned extra = ((mods & WLR_MODIFIER_SHIFT) ? rift::shift : 0u) |
@@ -214,7 +218,8 @@ void Session::on_key(void* p) {
         else {
             consumed.insert(code);
             auto match = binding(code,sym);
-            if (match && *match == rift::Bindings::Target(Action::reload)) perform(Action::reload);
+            if (match && *match == rift::Bindings::Target(Action::screenshot)) perform(Action::screenshot);
+            else if (match && *match == rift::Bindings::Target(Action::reload)) perform(Action::reload);
             else if(quick) {if(match && *match==rift::Bindings::Target(Action::quick_settings))close_quick();else quick_key(sym);}
             else launcher_key(sym,code);
         }
@@ -235,7 +240,7 @@ void Session::on_key(void* p) {
     } else if (!grabbed && e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         if (auto cmd = binding(code,sym)) {
             consumed.insert(code); // before focus sends an enter containing held keys
-            modifier_used = true;
+            if (wlr_keyboard_get_modifiers(kb) & binding_mod) modifier_used = true;
             if (auto* action = std::get_if<Action>(&*cmd)) perform(*action);
             else if (auto* workspace = std::get_if<rift::WorkspaceCommand>(&*cmd)) workspace_key(*workspace);
             else spawn_command(*std::get<const rift::Argv*>(*cmd));
@@ -284,6 +289,7 @@ void Session::refresh_host_layout() {
 }
 
 void Session::lose_host_keyboard_focus() {
+    rift_shot_cancel_pending(&graphics);
     if (!host_focused) return;
     host_focused = host_entering = false;
     host_group.reset();

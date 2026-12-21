@@ -1,4 +1,5 @@
 #include "output.h"
+#include "screenshot.h"
 #include "scroll_stats.h"
 #include "native_backend.h"
 #include "ghost.h"
@@ -743,6 +744,7 @@ static bool paint_output(struct rift_output *g) {
         feedback_commit_result(&p.feedback,ok);
         pixman_region32_fini(&damage);
     }
+    if (g->shot) rift_shot_frame(g, ok ? &state : NULL);
     wlr_output_state_finish(&state);
     if (start && ok) rift_scroll_stats_end(g->scroll_stats,start);
     return ok;
@@ -800,6 +802,7 @@ bool rift_output_frame(struct rift_output *g) {
     return true;
 }
 void rift_output_finish(struct rift_output *g) {
+    rift_shot_finish(g);
     rift_scroll_stats_destroy(g->scroll_stats); g->scroll_stats=NULL;
     rift_wallpaper_destroy(g->wallpaper);
     if (g->effect) wlr_texture_destroy(g->effect);

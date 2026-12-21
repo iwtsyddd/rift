@@ -14,8 +14,8 @@ to use another one.
 - Lua 5.4 or 5.5, PangoCairo, GIO (module `gio-unix-2.0`), Pixman and xkbcommon.
 
 Optional: EGL and GLES2 enable [GLSL overlays](glsl-effects.md); librsvg 2.52+
-and libxml2 enable SVG launcher icons. Neither is required to build the
-compositor.
+and libxml2 enable SVG launcher icons. The `gbm` development module enables
+Vulkan screenshot readback. Pixman screenshots need no extra module.
 
 If your distro does not provide the required wlroots series, see the
 [private-prefix build example](nested-smoke.md#1-build-on-the-desktop).

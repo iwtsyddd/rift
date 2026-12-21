@@ -150,3 +150,14 @@ explicit assignments to the same chord still fail the entire reload.
 The opt-in `--seat` suite above exercises the workspace shortcuts against the
 nested executable, including pixel visibility, keyboard routing, held buttons,
 a real XDG popup grab, hidden remap/destruction and launcher modality.
+
+## Screenshot to clipboard
+
+Press **Print Screen** to copy the whole Rift output (including the panel,
+overlays and pointer) as `image/png`. Paste it into an image-capable application
+in the same session. In nested mode this does not capture the host desktop or
+replace its clipboard; the host must pass the key to Rift. No image is saved.
+
+In `keys.conf` use `screenshot = Print` (default), a chord such as
+`screenshot = Mod+F8`, or `screenshot = none`. One capture is processed at a
+time (up to 16 megapixels). An unavailable capture or a newer selection leaves the clipboard alone.
