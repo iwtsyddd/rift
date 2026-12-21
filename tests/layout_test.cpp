@@ -242,6 +242,24 @@ void growing_bisects_one_cell_and_does_not_depend_on_focus() {
     }
 }
 
+void drag_clamps_split_to_descendants_and_keeps_default_partition() {
+    const std::array windows{WindowSpec{1,130,100},WindowSpec{2,160,50},WindowSpec{3,42,110},WindowSpec{4,70,90}};
+    const Size size{800,600};
+    std::vector<rift::Split> seams;
+    auto base=calculate_layout(size,{},windows);
+    check(base==calculate_layout(size,{},windows,std::nullopt,{},&seams) && seams.size()==3);
+    const rift::SplitRatios ratios{{2,{true,.99}}, {3,{false,.99}}, {4,{false,0.}}};
+    auto moved=calculate_layout(size,{},windows,std::nullopt,ratios,&seams);
+    check(seams[0].across && seams[0].cut==640 && !seams[1].across && seams[1].cut==490);
+    check(!seams[2].across && seams[2].cut==50);
+    for(size_t n=0;n<windows.size();++n) {
+        check(moved[n].rect && moved[n].rect->width>=windows[n].min_width &&
+              moved[n].rect->height>=windows[n].min_height);
+    }
+    const auto single=calculate_layout(size,{},std::span{windows}.first(1),std::nullopt,ratios,&seams);
+    check(seams.empty() && single.size()==1);
+}
+
 void every_available_pixel_has_exactly_one_owner() {
     const std::array windows{
         WindowSpec{0}, WindowSpec{1}, WindowSpec{2}, WindowSpec{3}, WindowSpec{4}, WindowSpec{5},
@@ -294,6 +312,7 @@ int main() {
         appearance_respects_cells_and_minimums,
         maximum_coordinates_do_not_overflow,
         growing_bisects_one_cell_and_does_not_depend_on_focus,
+        drag_clamps_split_to_descendants_and_keeps_default_partition,
         every_available_pixel_has_exactly_one_owner,
     };
     for (const auto test : cases) {

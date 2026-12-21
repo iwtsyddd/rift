@@ -10,6 +10,9 @@ if not __debug__:
     raise RuntimeError("run without -O: assertions enforce the checks")
 
 fixture = Path(sys.argv[1]).resolve()
+render_node = sys.argv[3] if len(sys.argv)==4 and sys.argv[2]=="--render-node" else None
+if len(sys.argv)!=2 and not render_node: raise SystemExit("fixture [--render-node /dev/dri/renderDNNN]")
+renderer = "vulkan" if render_node else "pixman"
 qa = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
     run = Path(tmp)
@@ -19,6 +22,9 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
                LIBSEAT_BACKEND="seatd", SEATD_SOCK=str(run/"no-seat"),
                DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-system-bus"),
                DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-session-bus"))
+    if render_node:
+        env.update(RIFT_QA_RENDER_NODE=render_node,RIFT_RENDERER=renderer,
+                   VK_DRIVER_FILES=":".join(map(str,Path("/usr/share/vulkan/icd.d").glob("*.json"))))
     if "LD_LIBRARY_PATH" in os.environ:
         env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
     cfg = run/"cfg/rift"
@@ -70,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         cli=fixture.with_name("rift")
         for display in [socket.name,str(socket)]:
             stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=display),capture_output=True,text=True,timeout=4)
-            assert stat.returncode==0 and f"Rift PID {p.pid} | renderer pixman | PSS " in stat.stdout,stat
+            assert stat.returncode==0 and f"Rift PID {p.pid} | renderer {renderer} | PSS " in stat.stdout,stat
             assert int(stat.stdout.split("(")[1].split()[0])>0
         alias=run/"rift-1"; alias.symlink_to(socket)
         stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=alias.name),capture_output=True,text=True,timeout=4)
