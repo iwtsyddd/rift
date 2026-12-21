@@ -1,0 +1,69 @@
+# Eidos shell
+
+## Styling the shell
+
+Start with [the annotated style sheet](../themes/style.lua) or
+[Ember](../themes/ember.lua), a warm bottom strip with a rounded launcher that
+fades in near the top. To preview either without changing your config, run
+`RIFT_STYLE="$PWD/themes/ember.lua" /path/to/rift` from the checkout.
+
+Copy your choice to `~/.config/rift/style.lua` (or `$XDG_CONFIG_HOME/rift/style.lua`).
+Edit it and press **Mod+R** inside Rift, including while searching. No client
+restart is needed. A bad style keeps the last good one. Priority: explicit
+`RIFT_STYLE`, explicit `RIFT_THEME`, then `style.lua`; when that file is absent,
+Rift still reads the original `theme.lua`. Existing flat themes remain valid.
+
+The style sheet is a restricted Lua table, not a second language. Named
+locals act like palette or spacing tokens. The `panel` and `launcher` tables
+group typography, spacing, placement, corners and colors by component. Use
+`placeholder`, `input_text`, `selected_bg`, `selected_text` and `error` to style
+launcher states. `background` and `foreground` in the launcher inherit the
+root colors when omitted. Set `launcher.duration_ms` and `launcher.ease` for
+a texture fade without animating the input region. The launcher stays
+keyboard-modal even in its transparent corners. For reduced motion set all
+three duration fields to zero. Values, ranges and defaults are in the example.
+
+The same table controls tile appearance:
+
+| Theme key | Default | Meaning |
+| --- | --- | --- |
+| `border_width` | `2` | Inside rounded outline in logical pixels (0–8; 0 hides it) |
+| `border_active` | `"#87abd6"` | Focused tile outline |
+| `border_inactive` | `"#393f4a"` | Other tile outlines |
+| `open_mode` | `"fade-scale"` | `"fade"` for only the original fade; `"scale"` for center zoom without fade |
+| `open_duration_ms` | `140` | Opening transition in milliseconds (0–1000; 0 disables it) |
+| `layout_duration_ms` | `180` | Reflow on map/unmap in milliseconds (0–1000; 0 disables it) |
+
+Both outline colors also accept `#RRGGBBAA`. Mod+R repaints existing outlines.
+Opening options are captured at map time; focus, output resize and reload
+do not replay the effect. Tiles animate between layout positions when other
+tiles map or unmap. Clients are configured for the final size only; pointer
+coordinates follow the currently drawn tile. When tiles cross in a
+transition, their normal stacking order determines what you see and click.
+Load **only local themes you trust**. The loader accepts an
+owner-controlled regular file (not a symlink); it opens no Lua libraries and
+limits file size to 16 KiB, Lua memory to 512 KiB and VM work to 50k
+instructions. These in-process limits are not isolation for untrusted code.
+See [window motion](window-motion.md) for all four animation events.
+
+## Which apps and icons appear?
+
+The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it. ↑/↓ scroll through **all matches**, not just the visible rows. Names, generic names, executable names, desktop IDs and keywords are searchable. It checks `$XDG_DATA_HOME/applications`, application directories in `$XDG_DATA_DIRS`, and the default user and system [Flatpak exports](https://docs.flatpak.org/en/latest/conventions.html). A higher-priority desktop ID masks lower copies. Hidden, NoDisplay, missing TryExec and desktop-specific exclusions are respected for Rift. Binaries without a desktop file aren't indexed.
+
+Entries must belong to root or the current user and not be group/other writable. System catalog directories must be root-owned; user catalog directories are also allowed in trusted user data locations. Links must resolve inside the catalog or its Flatpak deployment. A changed entry must be reopened before launch. The catalog scan stops at 4096 apps / 32768 directory entries, depth 8, 128 KiB per desktop file.
+
+GIO expands the installed entry's `Exec` directly; search text never becomes a shell command. D-Bus entries need a usable `Exec` fallback. Terminal entries need Wayland foot or kitty in `/usr/bin`; these two fallback modes skip entries requiring the original `%k` filename. Rift supplies its own Wayland display and does not provide XWayland. Being listed does not guarantee a window: X11-only apps can't map one and some single-instance apps may forward to a running instance.
+
+Icons are **off by default**. Set `launcher = { show_icons = true }` in `style.lua` and press Mod+R. Only visible application rows look up icons. Eidos checks trusted local hicolor directories (including HiDPI and scalable icons) and pixmaps, then a short list of Breeze and Adwaita fallbacks. PNGs are limited to 512 KiB and 1024×1024. With librsvg 2.52+ and libxml2 available at build time, Eidos can also render a passive SVG subset: at most 96 KiB, 512 active elements and 24 levels. It rejects external resources, DTDs, filters and embedded images. All thumbnails render at 32×32; up to 128 are cached. Missing or unsupported artwork gets a small grid in the theme's text color. No downloads or image previews.
+
+## Tile appearance
+
+Tiles leave 4 logical pixels around the work area and 10 between neighbors.
+Their 16 px rounded clip applies to toplevel content and its subsurfaces, not
+popups. Clicks in the cut corners or gaps do not hit the tile. On a tight
+output, margins shrink before client minimums; focus changes keep the same
+geometry unless the minimum-size fallback is active.
+
+Rift negotiates server-side decorations but draws no titlebar, tabs or
+buttons. UI painted as application content is left intact. The nested
+Pixman backend uses integer-pixel contours at scale 1, not antialiased blur.
