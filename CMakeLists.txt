@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(rift LANGUAGES C CXX)
 
 # Display version; keep the leading zero rather than treating it as SemVer.
-set(RIFT_VERSION "0.09.8")
+set(RIFT_VERSION "0.09.9")
 
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
