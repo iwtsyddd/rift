@@ -507,6 +507,10 @@ static void paint_windows(struct rift_output *g, struct paint *p) {
         wl_list_for_each(part, &win->root->children, link) {
             if (!part->enabled) continue;
             p->content = part == &win->content->node;
+            // All tile content/effects/borders are clipped to this tile.
+            // Popups are separate parts and can extend outside it.
+            if (p->content && pixman_region32_contains_rectangle(p->damage,
+                    pixman_region32_extents(&win->shape)) == PIXMAN_REGION_OUT) continue;
             wlr_scene_node_for_each_buffer(part, paint_surface, p);
             if (p->content) {
                 paint_effect(g, p);
