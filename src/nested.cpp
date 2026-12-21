@@ -10,7 +10,6 @@
 #include "bindings.hpp"
 #include "output.h"
 #include "ghost.h"
-#include "config_file.hpp"
 #include <memory>
 #include <filesystem>
 extern "C" {

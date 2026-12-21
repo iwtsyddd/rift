@@ -4,8 +4,8 @@ Rift is a tiling Wayland compositor that runs **inside** your existing Linux
 Wayland desktop. Windows tile in opening order. Eidos, its built-in shell,
 handles app search and a small status panel. No desktop settings need to change.
 
-The 09.5 milestone adds Lua window motion, optional GLSL overlays, symbol and
-arithmetic tools in the launcher, and custom panel widgets.
+The 09.5 milestone adds Lua window motion, optional GLSL overlays, an emoji picker
+and calculator in the launcher, and custom panel widgets.
 
 ## Run it
 
@@ -15,7 +15,7 @@ the 0.20 series**, Wayland client/server (client 1.24+), Wayland protocols and
 scanner, Lua 5.4 or 5.5, PangoCairo, GIO (gio-unix), Pixman and xkbcommon.
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build
 env -u WAYLAND_SOCKET ./build/rift
 ```
