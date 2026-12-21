@@ -84,8 +84,16 @@ struct wlr_texture *rift_wallpaper_upload(struct rift_output *, const unsigned c
 void rift_wallpaper_destroy(struct wlr_texture *);
 void rift_output_wallpaper(struct rift_output *, struct wlr_texture *, uint32_t color);
 void rift_output_wallpaper_hidden(struct rift_output *, bool hidden);
-// Only replaces the old effect after a successful bake and upload.
-bool rift_output_effect(struct rift_output *, const char *glsl, const char **error);
+// Renderer resources are prepared without touching the currently installed effect.
+struct rift_prepared_effect {
+    struct wlr_texture *texture;
+    char *source;
+    bool animated;
+};
+bool rift_output_prepare_effect(struct rift_output *, const char *glsl,
+    const uint32_t *pixels, struct rift_prepared_effect *);
+void rift_output_discard_effect(struct rift_prepared_effect *);
+void rift_output_install_effect(struct rift_output *, struct rift_prepared_effect *);
 bool rift_output_frame(struct rift_output *);
 void rift_output_finish(struct rift_output *);
 #ifdef __cplusplus

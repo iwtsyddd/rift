@@ -85,10 +85,20 @@ int main(int argc,char** argv) {
     l.jump(true); l.append("x"); l.page(1); l.jump(true);
     CHECK(l.count()==0 && l.selected==0 && l.viewport(1)==0);
     l.backspace(); CHECK(l.count()==12 && l.selected==0 && l.viewport(4)==0);
-    l.reset(); l.append(":"); CHECK(l.mode()==rift::eidos::SearchMode::emoji && l.viewport(5)==0);
+    l.reset(); l.append(":");
+#ifdef RIFT_ENABLE_EMOJI
+    CHECK(l.mode()==rift::eidos::SearchMode::emoji && l.viewport(5)==0);
     l.jump(true); CHECK(l.selected>5 && l.viewport(5)==l.selected-4);
+#else
+    CHECK(l.mode()==rift::eidos::SearchMode::apps && l.query==":" && l.copy_value().empty());
+#endif
     l.backspace(); CHECK(l.mode()==rift::eidos::SearchMode::apps && l.selected==0 && l.viewport(5)==0);
-    l.append("=2+2"); l.page(1); CHECK(l.copy_value()=="4" && l.viewport(1)==0);
+    l.append("=2+2"); l.page(1);
+#ifdef RIFT_ENABLE_CALCULATOR
+    CHECK(l.copy_value()=="4" && l.viewport(1)==0);
+#else
+    CHECK(l.mode()==rift::eidos::SearchMode::apps && l.query=="=2+2" && l.copy_value().empty());
+#endif
     l.reset();l.append("ФИ"); CHECK(l.count()==2 && l.title(0)=="Alpha" && l.title(1)=="Beta");
     l.backspace();CHECK(l.query=="Ф");l.step(-1);CHECK(l.selected==1);
     entry(user/"beta.desktop","Name=Replaced\n");

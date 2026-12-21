@@ -54,7 +54,7 @@ and add the matching milestone and validation notes here in the same commit.
 | 0.09.6 | 11 Release tests and live workspace, focus and long-list launcher checks. A 30-minute isolated Pixman soak covered 91 workspace cycles, 10 Vim editing sessions and six terminal reopens. Quick-settings smoke used virtual audio and synthetic MPRIS; the floating-window fixture covered geometry, focus, remapping and a popup. |
 | 0.09.7 | Isolated nested Pixman checks covered workspace strip clicks, focus and occupied state. Dark and light corner captures were checked at 100% and at 125% host scaling, not native fractional rendering. |
 | 0.09.8 | Balanced splits replace the fixed right-hand stack, stale client buffers are clipped instead of stretched, and the default close fades in 140 ms. Four real kitty clients, delayed redraws and close cleanup were verified in isolated Pixman and RADV Vulkan on RX 6800 XT. |
-| 0.09.9 | Eidos uses compact monochrome status icons. [Local PNG wallpapers](eidos.md#wallpaper) support centered cover and theme reload. Isolated 1080p tests on Pixman and RADV Vulkan verified resizing, transparency, fallback after an invalid reload and no extra redraws at idle. |
+| 0.09.9 | Eidos uses compact monochrome status icons. [Local PNG wallpapers](eidos.md#wallpaper) support centered cover and theme reload. Isolated 1080p tests on Pixman and RADV Vulkan verified resizing, transparency, fallback after an invalid reload and no extra redraws at idle. GLSL hot reload compiles asynchronously; the launcher calculator, emoji picker and Python widgets are optional at build time. |
 
 ### Historical memory measurements
 

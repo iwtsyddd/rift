@@ -61,7 +61,22 @@ Panel render_launcher(int width, int height, const Style& style, Launcher& list,
         return *(hints.end()-1);
     };
     if (query.empty()) {
-        auto hint=fitting({"Search apps   ·   = calculate   ·   : emoji","Search  ·  = calc  ·  : emoji","Search"});
+        auto hint=fitting({
+            "Search apps"
+#ifdef RIFT_ENABLE_CALCULATOR
+            "   ·   = calculate"
+#endif
+#ifdef RIFT_ENABLE_EMOJI
+            "   ·   : emoji"
+#endif
+            , "Search"
+#ifdef RIFT_ENABLE_CALCULATOR
+            "  ·  = calc"
+#endif
+#ifdef RIFT_ENABLE_EMOJI
+            "  ·  : emoji"
+#endif
+            , "Search"});
         text.label(hint,{label_x,pady,label_w,input_h},s.placeholder);
     } else {
         // Input is append-only. Preserve the editable end of long expressions

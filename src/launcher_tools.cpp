@@ -1,11 +1,16 @@
 #include "launcher_tools.hpp"
+#ifdef RIFT_ENABLE_CALCULATOR
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#endif
+#ifdef RIFT_ENABLE_EMOJI
 #include <glib.h>
 #include <memory>
+#endif
 
 namespace rift::eidos {
+#if defined(RIFT_ENABLE_CALCULATOR) || defined(RIFT_ENABLE_EMOJI)
 namespace {
 constexpr std::string_view whitespace = " \t\r\n";
 std::string_view trim(std::string_view s) {
@@ -13,6 +18,7 @@ std::string_view trim(std::string_view s) {
     return begin==s.npos ? std::string_view{} : s.substr(begin,s.find_last_not_of(whitespace)-begin+1);
 }
 
+#ifdef RIFT_ENABLE_CALCULATOR
 // A bounded grammar: sum -> product -> signed number or parenthesized sum.
 // from_chars/to_chars are locale-independent; no scripting runtime is involved.
 class Calculator {
@@ -78,6 +84,8 @@ public:
         return {buf,end};
     }
 };
+#endif
+#ifdef RIFT_ENABLE_EMOJI
 struct Emoji { const char *glyph,*name,*keywords; };
 // Deliberately small, built-in, searchable offline. Aliases need not be unique.
 constexpr Emoji emojis[]{
@@ -112,9 +120,14 @@ constexpr Emoji emojis[]{
     {"💙","Blue heart","love сердце"},{"🫡","Salute","respect честь"},
     {"🧑‍💻","Coder","developer code программист код"},{"🏳️‍🌈","Rainbow flag","pride флаг радуга"}
 };
+#endif
 }
-ToolResults search_tools(std::string_view raw) {
+#endif
+ToolResults search_tools([[maybe_unused]] std::string_view raw) {
+#if defined(RIFT_ENABLE_CALCULATOR) || defined(RIFT_ENABLE_EMOJI)
     auto q=trim(raw);
+#endif
+#ifdef RIFT_ENABLE_EMOJI
     if (q.starts_with(':')) {
         q=trim(q.substr(1));
         ToolResults out{SearchMode::emoji,"No matching emoji",{}};
@@ -130,6 +143,8 @@ ToolResults search_tools(std::string_view raw) {
         }
         return out;
     }
+#endif
+#ifdef RIFT_ENABLE_CALCULATOR
     // A numeric app name (e.g. "2048") is still a regular app search.
     bool explicit_mode=q.starts_with('=');
     if (!explicit_mode && (q.find_first_of("+*/-()")==q.npos ||
@@ -144,5 +159,8 @@ ToolResults search_tools(std::string_view raw) {
         else out.notice=calc.error;
     }
     return out;
+#else
+    return {};
+#endif
 }
 }

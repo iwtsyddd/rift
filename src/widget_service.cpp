@@ -77,15 +77,19 @@ WidgetService::~WidgetService() {
 }
 void WidgetService::run(std::string config, std::string sys, bool trusted) {
     using namespace std::chrono;
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
     struct Cached { steady_clock::time_point due{}; std::optional<std::string> text; };
     std::map<std::string,Cached> cache;
+    const files::Root config_root{std::filesystem::path(config).parent_path(),{},geteuid()};
+    const auto adapter_dir = config_root.data / "widgets";
+#else
+    (void)trusted;
+#endif
     std::map<std::string,AppIcon> images;
     std::optional<std::vector<files::Root>> roots;
     unsigned seen{};
     std::string source(default_widgets);
     bool native_quick = false;
-    files::Root config_root{std::filesystem::path(config).parent_path(),{},geteuid()};
-    auto adapter_dir = config_root.data / "widgets";
     while (true) {
         unsigned rev,view;
         bool open;
@@ -111,7 +115,10 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
                 ? std::optional<std::string>(default_widgets) : read_config(config,error);
             if (candidate && widget_config(*candidate,sample,specs,error,&card_specs,&quick_style)) {
                 source = std::move(*candidate);
-                cache.clear(); images.clear(); decoded=true; native_quick=false;
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
+                cache.clear();
+#endif
+                images.clear(); decoded=true; native_quick=false;
             } else {
                 native_quick=true;
                 std::fputs("rift: invalid widget configuration; keeping previous strip and using default quick settings\n",stderr);
@@ -127,7 +134,9 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
         }
         {
             std::vector<Widget> next;
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
             std::map<std::string,Cached> keep;
+#endif
             std::map<std::string,AppIcon> keep_images;
             for (auto& spec : specs) {
                 if (!spec.image_name.empty()) {
@@ -141,6 +150,7 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
                     if (!spec.item.image && spec.item.text.empty() && spec.item.icon.empty()) spec.item.icon = "?";
                 }
                 if (!spec.python.empty()) {
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
                     auto& c = cache[spec.python];
                     if (trusted && steady_clock::now() >= c.due) {
                         const auto path = adapter_dir/spec.python;
@@ -151,7 +161,9 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
                     }
                     keep[spec.python] = c;
                     if (c.text) spec.item.text = *c.text;
-                    else {
+                    else
+#endif
+                    {
                         spec.item.state = Signal::Unknown;
                         if (spec.item.text.empty()) spec.item.text = "?";
                     }
@@ -179,7 +191,9 @@ void WidgetService::run(std::string config, std::string sys, bool trusted) {
             }
             if (decoded) {
                 images.swap(keep_images);
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
                 cache.swap(keep); // Conditional Lua widgets cannot grow the cache without bound.
+#endif
             }
             std::lock_guard lock(mutex_);
             const bool fresh = open && view==view_revision_;

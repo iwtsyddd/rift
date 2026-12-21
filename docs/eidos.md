@@ -76,8 +76,9 @@ symlink). Limits: 16 MiB encoded, 4096 px per side, 8,847,360 pixels total
 uploads the image at startup or on Mod+R, including when you replace the file
 without renaming it. Resize recrops the same texture without decoding again.
 A bad or missing image rejects the whole style change and keeps the previous
-theme. At startup, a rejected style leaves the black default. No URL,
-slideshow or background watcher.
+theme. If the style also changes a GLSL effect, the panel and wallpaper wait
+for that shader to compile successfully. At startup, a rejected style leaves
+the black default. No URL, slideshow or background watcher.
 
 ## Workspace strip
 

@@ -22,6 +22,21 @@ If your distro does not provide the required wlroots series, see the
 It uses an already extracted, compatible package without replacing system
 libraries.
 
+## Optional Eidos features
+
+The calculator, emoji picker, and Python widget adapter support are built by
+default. Disable any of them independently at CMake configure time:
+
+```sh
+cmake -S . -B build -DRIFT_ENABLE_CALCULATOR=OFF -DRIFT_ENABLE_EMOJI=OFF -DRIFT_ENABLE_PYTHON_WIDGETS=OFF
+```
+
+With a launcher tool disabled, its prefix is treated as normal app search and
+its shortcut hint is hidden. Existing widget configs still load with Python
+support disabled: Python entries display their fallback text instead of
+executing. When Python support is built, adapters still require an explicit
+[opt-in at launch](widgets.md#trusted-python-adapter-optional).
+
 ## Renderers
 
 Pixman is the default software renderer. To try the wlroots Vulkan renderer:

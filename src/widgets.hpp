@@ -30,6 +30,8 @@ inline constexpr std::string_view default_widgets = "return {'wifi', 'bluetooth'
 Sample read_status(const std::string& sys_class = "/sys/class");
 bool widget_text(std::string_view, std::size_t limit);
 bool widget_config(std::string_view, const Sample&, std::vector<WidgetSpec>&, std::string& error);
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
 // This interface accepts local trusted code, NOT untrusted third-party plugins.
 std::optional<std::string> python_sample(const std::string& source);
+#endif
 }
