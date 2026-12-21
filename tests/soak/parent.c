@@ -319,7 +319,12 @@ int main(int argc, char **argv) {
   struct wlr_output_state state;
   wlr_output_state_init(&state);
   wlr_output_state_set_enabled(&state, true);
-  wlr_output_state_set_custom_mode(&state, W, H, 60000);
+  unsigned refresh=60000;
+  if (getenv("RIFT_QA_REFRESH_MHZ")) {
+    char extra; assert(sscanf(getenv("RIFT_QA_REFRESH_MHZ"),"%u%c",&refresh,&extra)==1
+      && refresh>=60000 && refresh<=260000);
+  }
+  wlr_output_state_set_custom_mode(&state, W, H, (int)refresh);
   assert(wlr_output_commit_state(o, &state));
   wlr_output_state_finish(&state);
   struct wlr_output_layout_output *lo = wlr_output_layout_add(layout, o, 0, 0);

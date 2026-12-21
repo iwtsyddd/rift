@@ -1,4 +1,5 @@
 #include "nested_session.hpp"
+#include "scroll_stats.h"
 #include <linux/input-event-codes.h>
 
 namespace rift::nested {
@@ -416,6 +417,11 @@ void Window::request_mode(bool fullscreen) {
     wlr_xdg_surface_schedule_configure(top->base);
 }
 void Window::on_commit(void*) {
+    if (mapped && tile && session.here(*this) && rift_trace_enabled(session.graphics.scroll_stats)) {
+        auto* sf=top->base->surface;
+        rift_trace(session.graphics.scroll_stats,RIFT_T_CONTENT,0,
+            pixman_region32_not_empty(&sf->buffer_damage),!wl_list_empty(&sf->current.frame_callback_list),0);
+    }
     const bool min_changed = spec.min_width != top->current.min_width ||
                              spec.min_height != top->current.min_height;
     spec = {id, top->current.min_width, top->current.min_height};

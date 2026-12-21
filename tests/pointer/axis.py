@@ -67,6 +67,11 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
         RIFT_QA_AXIS="1",RIFT_SCROLL_STATS="1",LIBSEAT_BACKEND="seatd",SEATD_SOCK=str(run/"no-seat"),
         DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-bus"),DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-bus"))
     if "LD_LIBRARY_PATH" in os.environ: env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
+    if os.environ.get("RIFT_QA_TRACE_DIR"):
+        trace_dir=Path(os.environ["RIFT_QA_TRACE_DIR"]).resolve()
+        trace_dir.mkdir(exist_ok=True)
+        env["RIFT_FRAME_TRACE"]="1"
+    else: trace_dir=None
     def case(name, nested, gpu=False):
         ps=[]; logs=[]
         def start(role,cmd,e):
@@ -154,6 +159,7 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
             time.sleep(.1)
             measured,mlog=(child,clog) if nested else (outer,olog)
             measured.terminate();assert measured.wait(timeout=3)==0
+            if trace_dir: (trace_dir/(name+".log")).write_bytes(mlog.read_bytes())
             stats=[row for row in mlog.read_text().splitlines() if row.startswith("rift: scroll ")]
             assert any(row.startswith("rift: scroll axis_frames="+str((121 if args.workload else 2)*8)+" ") for row in stats),stats
             import re

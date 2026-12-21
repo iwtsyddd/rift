@@ -1,5 +1,6 @@
 #include "nested_session.hpp"
 #include "nested.hpp"
+#include "scroll_stats.h"
 #include <spawn.h>
 #include <sys/wait.h>
 
@@ -53,13 +54,17 @@ void Session::fail(const char* message) {
 
 void Session::on_frame(void*) {
     if (!rift_native_active(&graphics)) return;
+    if (graphics.scroll_stats) rift_trace(graphics.scroll_stats,RIFT_T_FRAME,0,0,0,0);
     const auto now = Window::Clock::now();
     bool again = animate_launcher(now);
     again |= animate_ghosts(now);
     for (auto& win : windows) again |= win.animate(now);
     if (!rift_output_frame(&graphics)) { fail("cannot present output frame"); return; }
     pointer.refresh();
-    if (again) rift_schedule_frame(&graphics);
+    if (again) {
+        if(graphics.scroll_stats) rift_trace(graphics.scroll_stats,RIFT_T_ANIMATION,0,0,0,0);
+        rift_schedule_frame(&graphics);
+    }
 }
 
 void Session::on_resize(void* p) {

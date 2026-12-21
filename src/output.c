@@ -130,7 +130,7 @@ bool rift_output_start(struct rift_output *g, struct wl_display *d) {
     g->destroy = &g->output->events.destroy;
     wlr_output_schedule_frame(g->output);
     if (!g->viewport) return false;
-    g->scroll_stats=rift_scroll_stats_create(g->output);
+    g->scroll_stats=rift_scroll_stats_create(g->output,wl_display_get_event_loop(d));
 #if WLR_HAS_VULKAN_RENDERER
     if (wlr_renderer_is_vk(g->renderer)) fputs("rift: Vulkan renderer active\n", stderr);
 #endif
@@ -260,7 +260,10 @@ void rift_window_opacity(struct rift_window_scene *win, float opacity) {
     if (win->root->node.enabled && win->output->output)
         damage_window(win);
 }
-void rift_schedule_frame(struct rift_output *g) { wlr_output_schedule_frame(g->output); }
+void rift_schedule_frame(struct rift_output *g) {
+    if (g->scroll_stats) rift_trace(g->scroll_stats,RIFT_T_REQUEST,g->output->commit_seq,0,0,0);
+    wlr_output_schedule_frame(g->output);
+}
 void rift_damage_all(struct rift_output *g) {
     if (!g->viewport || !g->output) return;
     wlr_damage_ring_add_whole(&g->viewport->damage_ring);
@@ -697,7 +700,13 @@ static bool paint_output(struct rift_output *g) {
     const uint64_t start=g->scroll_stats ? rift_scroll_stats_begin(g->scroll_stats) : 0;
     struct wlr_output_state state;
     wlr_output_state_init(&state);
-    struct wlr_render_pass *pass = wlr_output_begin_render_pass(g->output, &state, NULL);
+    const uint32_t seq=g->output->commit_seq+1;
+    struct wlr_buffer_pass_options opts={0};
+    if (g->scroll_stats) {
+        rift_trace(g->scroll_stats,RIFT_T_PAINT,seq,pixman_region32_not_empty(&ring->current),g->output->needs_frame,0);
+        opts.timer=rift_trace_timer(g->scroll_stats,g->renderer,seq);
+    }
+    struct wlr_render_pass *pass = wlr_output_begin_render_pass(g->output, &state, opts.timer ? &opts : NULL);
     bool ok = false;
     if (pass) {
         pixman_region32_t damage;
@@ -724,7 +733,13 @@ static bool paint_output(struct rift_output *g) {
         wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
         ok = wlr_render_pass_submit(pass);
         feedback_finish(&p.feedback,g->output,ok);
-        if (ok) ok = wlr_output_commit_state(g->output, &state);
+        if (ok) {
+            if (g->scroll_stats) {
+                rift_trace(g->scroll_stats,RIFT_T_SUBMIT,seq,0,0,0);
+                rift_trace_fence(g->scroll_stats,state.buffer,seq);
+            }
+            ok = wlr_output_commit_state(g->output, &state);
+        }
         pixman_region32_fini(&damage);
     }
     wlr_output_state_finish(&state);
@@ -763,10 +778,23 @@ void rift_output_install_effect(struct rift_output *g, struct rift_prepared_effe
         rift_schedule_frame(g);
     }
 }
+struct callback_scan { struct wlr_scene_output *out; unsigned count; };
+static void count_callbacks(struct wlr_scene_buffer *buf, int x, int y, void *data) {
+    (void)x;(void)y;
+    struct callback_scan *s=data;
+    struct wlr_scene_surface *ss=wlr_scene_surface_try_from_buffer(buf);
+    if (ss && buf->primary_output==s->out)
+        s->count += wl_list_length(&ss->surface->current.frame_callback_list);
+}
 bool rift_output_frame(struct rift_output *g) {
     if (!paint_output(g)) return false;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
+    if (rift_trace_enabled(g->scroll_stats)) {
+        struct callback_scan s={.out=g->viewport};
+        wlr_scene_output_for_each_buffer(g->viewport,count_callbacks,&s);
+        rift_trace(g->scroll_stats,RIFT_T_CALLBACKS,g->output->commit_seq,s.count,0,0);
+    }
     wlr_scene_output_send_frame_done(g->viewport, &now);
     return true;
 }
