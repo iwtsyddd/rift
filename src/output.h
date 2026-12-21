@@ -18,7 +18,7 @@ struct rift_output {
     struct wlr_backend *backend, *input;
     struct wlr_session *session;
     struct wl_signal *activation, *input_added, *input_destroy;
-    bool native;
+    bool native, present_rejected;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
     struct wlr_scene *scene;

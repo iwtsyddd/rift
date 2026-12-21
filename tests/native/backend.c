@@ -4,6 +4,7 @@
 #include "output.h"
 #include "../pointer/axis-samples.h"
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -12,7 +13,15 @@
 #include <wlr/interfaces/wlr_pointer.h>
 
 static struct wl_signal activation;
-static bool active = true;
+static bool active = true, reject_commit;
+bool __real_wlr_output_commit_state(struct wlr_output*,const struct wlr_output_state*);
+bool __wrap_wlr_output_commit_state(struct wlr_output* out,const struct wlr_output_state* state) {
+    if (reject_commit && (state->committed & WLR_OUTPUT_STATE_BUFFER)) {
+        reject_commit=false; errno=EACCES; return false;
+    }
+    return __real_wlr_output_commit_state(out,state);
+}
+bool rift_native_owns_vt(void) { return active; }
 static struct wlr_keyboard keys[2];
 static struct wlr_pointer mice[2];
 static bool keyboard[2], mouse[2];
@@ -66,6 +75,8 @@ static int command(int fd, uint32_t mask, void *data) {
     } else if (!strncmp(line,"scroll",6) && mouse[0]) {
         struct wlr_pointer_axis_event e={.time_msec=105,.pointer=mice,.delta=15,.delta_discrete=120};
         wl_signal_emit_mutable(&mice[0].events.axis,&e); wl_signal_emit_mutable(&mice[0].events.frame,mice);
+    } else if (!strncmp(line,"reject-present",14)) {
+        reject_commit=true; rift_damage_all(g);
     } else if (sscanf(line,"active %u",&v)==1) {
         active=v; wl_signal_emit_mutable(&activation,NULL);
     } else if (sscanf(line,"add %u %u",&k,&i)==2 && i<2) attach(g,k,i);

@@ -54,6 +54,8 @@ void Session::sync_native_focus() {
 
 void Session::on_native_activation(void*) {
     const bool active_seat = rift_native_active(&graphics);
+    if (present_timer) wl_event_source_timer_update(present_timer,0);
+    await_seat=!active_seat; present_retry=false;
     pointer.native_active(active_seat);
     if (!active_seat) { lose_host_keyboard_focus(); return; }
     if (kb) {

@@ -73,3 +73,10 @@ physical keyboard and pointer input, switching VT away and back, suspend
 and resume, clean return and failure recovery. Additional GPUs/outputs and
 session locking are outside this first implementation. Do not select Rift as
 the default login session on the strength of the headless tests.
+
+On a VT switch the kernel may reject a KMS atomic commit before libseat has
+delivered its inactive notification. Rift keeps the session and clients alive,
+waits for seat activation, and fully damages the next frame. There is one
+deferred retry if the same text VT still owns the foreground; persistent
+failures remain errors. No output polling or seat-permission changes are
+needed. Unplugging the sole connector is distinct from pausing the seat.

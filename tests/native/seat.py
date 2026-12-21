@@ -93,6 +93,8 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         commands("add 1 0"); event("CAP 3",off); event("KENTER root",off)
         tap(16); event("KEY 16 1",off)
         print("PASS last keyboard removal and hotplug restore focus/capability")
+        commands("reject-present")
+        wait(lambda: "native presentation rejected" in log("server"))
         off=len(log("a")); commands("active 0"); event("KLEAVE",off)
         commands("key 0 17 1","key 0 17 0","button 0 272 1","button 0 272 0","move 9 9","active 1")
         event("KENTER root",off)

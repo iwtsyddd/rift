@@ -73,6 +73,12 @@ bool rift_native_set_mode(struct wlr_output *out, struct wlr_output_state *state
     return true;
 }
 bool rift_native_start_input(struct rift_output *g) { return wlr_backend_start(g->input); }
+bool rift_native_owns_vt(void) {
+    unsigned dev=0;
+    struct vt_stat vt={0};
+    return ioctl(STDIN_FILENO,TIOCGDEV,&dev)==0 && major(dev)==4 &&
+        ioctl(STDIN_FILENO,VT_GETSTATE,&vt)==0 && vt.v_active && vt.v_active==minor(dev);
+}
 bool rift_native_active(const struct rift_output *g) { return !g->session || g->session->active; }
 bool rift_native_switch_vt(const struct rift_output *g, unsigned vt) {
     return g->session && g->session->active && wlr_session_change_vt(g->session, vt);
@@ -89,6 +95,7 @@ bool rift_native_preflight(void) {
 bool rift_native_backends(struct rift_output *g, struct wl_event_loop *loop) { (void)g; (void)loop; return false; }
 bool rift_native_set_mode(struct wlr_output *out, struct wlr_output_state *state) { (void)out; (void)state; return false; }
 bool rift_native_start_input(struct rift_output *g) { (void)g; return false; }
+bool rift_native_owns_vt(void) { return false; }
 bool rift_native_active(const struct rift_output *g) { (void)g; return true; }
 bool rift_native_switch_vt(const struct rift_output *g, unsigned vt) { (void)g; (void)vt; return false; }
 void rift_native_finish(struct rift_output *g) { (void)g; }

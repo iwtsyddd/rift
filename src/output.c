@@ -262,6 +262,7 @@ void rift_window_opacity(struct rift_window_scene *win, float opacity) {
         damage_window(win);
 }
 void rift_schedule_frame(struct rift_output *g) {
+    if (!g->output || !rift_native_active(g)) return;
     if (g->scroll_stats) rift_trace(g->scroll_stats,RIFT_T_REQUEST,g->output->commit_seq,0,0,0);
     wlr_output_schedule_frame(g->output);
 }
@@ -740,6 +741,7 @@ static bool paint_output(struct rift_output *g) {
                 rift_trace_fence(g->scroll_stats,state.buffer,seq);
             }
             ok = wlr_output_commit_state(g->output, &state);
+            g->present_rejected=!ok;
         }
         feedback_commit_result(&p.feedback,ok);
         pixman_region32_fini(&damage);
@@ -790,6 +792,7 @@ static void count_callbacks(struct wlr_scene_buffer *buf, int x, int y, void *da
         s->count += wl_list_length(&ss->surface->current.frame_callback_list);
 }
 bool rift_output_frame(struct rift_output *g) {
+    g->present_rejected=false;
     if (!paint_output(g)) return false;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);

@@ -216,6 +216,9 @@ struct Session {
     Hook new_top, new_popup, new_decoration, request_selection;
     void set_selection(void* data);
     Hook frame, resize, output_gone, backend_gone;
+    wl_event_source* present_timer{};
+    bool await_seat{}, present_retry{};
+    static int recover_present(void*);
     std::string socket_name;
     wl_event_source* child_signal{};
     std::vector<pid_t> children;

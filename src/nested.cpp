@@ -52,14 +52,32 @@ void Session::fail(const char* message) {
     wl_display_terminate(display);
 }
 
+int Session::recover_present(void* data) {
+    auto& s=*static_cast<Session*>(data);
+    // DRM master may have been revoked one event before the seat signal.
+    // Wait for activation in that case, never try to acquire master ourselves.
+    if (!s.graphics.output || !rift_native_active(&s.graphics) || !rift_native_owns_vt()) return 0;
+    s.await_seat=false;
+    rift_damage_all(&s.graphics);
+    return 0;
+}
+
 void Session::on_frame(void*) {
-    if (!rift_native_active(&graphics)) return;
+    if (await_seat || !rift_native_active(&graphics)) return;
     if (graphics.scroll_stats) rift_trace(graphics.scroll_stats,RIFT_T_FRAME,0,0,0,0);
     const auto now = Window::Clock::now();
     bool again = animate_launcher(now);
     again |= animate_ghosts(now);
     for (auto& win : windows) again |= win.animate(now);
-    if (!rift_output_frame(&graphics)) { fail("cannot present output frame"); return; }
+    if (!rift_output_frame(&graphics)) {
+        if (graphics.native && graphics.present_rejected && !present_retry && present_timer) {
+            await_seat=present_retry=true;
+            std::fputs("rift: native presentation rejected; waiting for the seat before retry\n",stderr);
+            if (wl_event_source_timer_update(present_timer,150)==0) return;
+        }
+        fail("cannot present output frame"); return;
+    }
+    present_retry=false;
     pointer.refresh();
     if (again) {
         if(graphics.scroll_stats) rift_trace(graphics.scroll_stats,RIFT_T_ANIMATION,0,0,0,0);
@@ -147,6 +165,8 @@ bool Session::run(bool native, std::string_view socket) {
                        },
                        [this](wl_seat* parent_seat){ set_host_keyboard(parent_seat); })) return false;
     if (native) {
+        present_timer=wl_event_loop_add_timer(wl_display_get_event_loop(display),recover_present,this);
+        if (!present_timer) return false;
         if (!native_keys.init(settings.xkb_layout.c_str(), settings.xkb_options.c_str(),
                               [this](auto* kb) { use_native_keyboard(kb); },
                               [this] { sync_native_focus(); })) {
@@ -175,6 +195,7 @@ bool Session::run(bool native, std::string_view socket) {
 
 Session::~Session() {
     shutting_down = true;
+    if (present_timer) wl_event_source_remove(present_timer);
     device_added.reset(); seat_activation.reset(); input_gone.reset();
     native_keys.stop();
     cancel_theme_reload();

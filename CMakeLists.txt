@@ -192,6 +192,7 @@ endif()
 
 if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(rift-native-fixture src/main.cpp tests/native/backend.c)
+    target_link_options(rift-native-fixture PRIVATE "LINKER:--wrap=wlr_output_commit_state")
     target_include_directories(rift-native-fixture PRIVATE src)
     target_link_libraries(rift-native-fixture PRIVATE rift-session)
     add_test(NAME native-cli-guard COMMAND "${CMAKE_COMMAND}" -DRIFT=$<TARGET_FILE:rift>
