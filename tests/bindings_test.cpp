@@ -4,19 +4,39 @@ using namespace rift;
 int main() {
     Bindings b;
     std::string err;
-    if (b.find(XKB_KEY_space) != Action::launcher || b.find(XKB_KEY_r) != Action::reload || b.find(XKB_KEY_m) != Action::toggle_maximize || b.alt) return 1;
+    auto is = [&](xkb_keysym_t sym, Action action, unsigned extra=0) {
+        return b.lookup({sym,extra}) == Bindings::Target(action);
+    };
+    if (!is(XKB_KEY_space,Action::launcher) || !is(XKB_KEY_r,Action::reload) ||
+        !is(XKB_KEY_t,Action::terminal) || !is(XKB_KEY_Return,Action::terminal) ||
+        b.alt || !b.focus_follows_mouse) return 1;
     if (!parse_bindings("# sample\n modifier = alt\nlauncher = Mod+F8\r\nnext=Mod+k\nprevious=Mod+j",b,err) ||
-        !b.alt || b.find(XKB_KEY_F8)!=Action::launcher || b.find(XKB_KEY_k)!=Action::next || b.find(XKB_KEY_space)) return 1;
-    if (!parse_bindings("modifier=alt\ntoggle_maximize= Mod+F9, Mod+F10\nclose=none",b,err) ||
-        b.find(XKB_KEY_F9) != Action::toggle_maximize || b.find(XKB_KEY_F10) != Action::toggle_maximize ||
-        b.find(XKB_KEY_m) || b.find(XKB_KEY_q)) return 1;
+        !b.alt || !is(XKB_KEY_F8,Action::launcher) || !is(XKB_KEY_k,Action::next) || b.lookup({XKB_KEY_space})) return 1;
+    // The new alias must give way to an older config; original Return stays.
+    if (!parse_bindings("next=Mod+t",b,err) || !is(XKB_KEY_t,Action::next) || !is(XKB_KEY_Return,Action::terminal)) return 1;
+    if (!parse_bindings("modifier=alt\ntoggle_maximize= Mod+F9, Mod+F10\nclose=none\n"
+        "focus_follows_mouse=false\nterminal_command=foot --title 'term x'\n"
+        "exec Mod+Shift+Ctrl+b = echo '$HOME' > 'space here' \"\"\n",b,err) ||
+        !is(XKB_KEY_F9,Action::toggle_maximize) || !is(XKB_KEY_F10,Action::toggle_maximize) ||
+        b.lookup({XKB_KEY_m}) || b.lookup({XKB_KEY_q}) || b.focus_follows_mouse ||
+        b.terminal_command!=Argv{"foot","--title","term x"} || b.custom.size()!=1 ||
+        b.custom[0].argv!=Argv{"echo","$HOME",">","space here",""} ||
+        b.lookup({XKB_KEY_B,ctrl|shift}) != Bindings::Target(&b.custom[0].argv) || b.lookup({XKB_KEY_b,shift})) return 1;
     const auto old = b.keys;
     for (auto bad : {"launcher=Mod+j","launcher=Ctrl+Space","launcher=Mod+Shift_L","launcher=Mod+garbage",
                     "close=Mod+q,Mod+Q","close=Mod+q,","close=,Mod+q","close=none,Mod+Q",
                     "next=Mod+j, Mod+F10\ntoggle_maximize=Mod+F10","close=Mod+F1,Mod+F2,Mod+F3,Mod+F4,Mod+F5,Mod+F6,Mod+F7,Mod+F8,Mod+F9",
                     "shell=Mod+m","launcher=Mod+F8;whoami","launcher=Mod+F8\nlauncher=Mod+F9",
-                    "modifier=super\nmodifier=alt","modifier=shift","launcher=","reload=Mod+r+Shift"})
-        if (parse_bindings(bad,b,err) || b.keys!=old || !b.alt || err.empty()) { std::cerr << bad; return 1; }
-    if (!parse_bindings("fullscreen=Mod+F11",b,err) || b.find(XKB_KEY_F11)!=Action::fullscreen || b.find(XKB_KEY_f)) return 1;
-    if (!parse_bindings("",b,err) || b.find(XKB_KEY_f)!=Action::fullscreen || b.alt || b.find(XKB_KEY_space)!=Action::launcher) return 1;
+                    "modifier=super\nmodifier=alt","modifier=shift","launcher=","reload=Mod+r+Shift",
+                    "launcher=Mod+Ctrl+Ctrl+x","exec Mod+r = ls", "exec Ctrl+b=echo", "exec Mod+x=\"\"",
+                    "exec Mod+x=cmd 'unclosed","terminal_command= ","terminal_command=a\nterminal_command=b",
+                    "focus_follows_mouse=1","exec Mod+Shift+Ctrl+b=a\nexec Mod+Ctrl+Shift+b=b",
+                    "exec Mod+t=a\nterminal=Mod+t"})
+        if (parse_bindings(bad,b,err) || b.keys!=old || !b.alt || b.focus_follows_mouse ||
+            b.custom.size()!=1 || err.empty()) { std::cerr << bad; return 1; }
+    if (parse_bindings(std::string("terminal_command=a\0b",20),b,err)) return 1;
+    if (!parse_bindings("fullscreen=Mod+Shift+F11",b,err) || !is(XKB_KEY_F11,Action::fullscreen,shift) ||
+        b.lookup({XKB_KEY_F11}) || b.lookup({XKB_KEY_f})) return 1;
+    if (!parse_bindings("",b,err) || !is(XKB_KEY_f,Action::fullscreen) || !b.focus_follows_mouse || b.alt ||
+        !b.custom.empty() || !is(XKB_KEY_space,Action::launcher)) return 1;
 }

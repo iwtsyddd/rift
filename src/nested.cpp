@@ -297,16 +297,18 @@ struct Session {
         focus();
         pointer.refresh();
     }
-    void spawn_terminal() {
-        const char* configured = std::getenv("RIFT_TERMINAL");
-        const char* exe = configured && *configured ? configured : "kitty";
-        char* argv[] = {const_cast<char*>(exe), nullptr};
+    void spawn_command(const rift::Argv& command) {
+        const char* exe = command.front().c_str();
+        std::vector<char*> argv;
+        for (const auto& a : command) argv.push_back(const_cast<char*>(a.c_str()));
+        argv.push_back(nullptr);
         std::string display_var = "WAYLAND_DISPLAY=" + socket_name;
         std::vector<char*> env;
         for (auto v = environ; *v; ++v) {
             std::string_view item(*v);
             if (!item.starts_with("WAYLAND_DISPLAY=") && !item.starts_with("WAYLAND_SOCKET=") &&
-                !item.starts_with("DISPLAY=")) env.push_back(*v);
+                !item.starts_with("DISPLAY=") && !item.starts_with("XDG_ACTIVATION_TOKEN=") &&
+                !item.starts_with("DESKTOP_STARTUP_ID=")) env.push_back(*v);
         }
         env.push_back(display_var.data());
         env.push_back(nullptr);
@@ -319,7 +321,7 @@ struct Session {
             err = posix_spawnattr_setsigmask(&attr, &empty);
             if (!err) err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
             pid_t pid{};
-            if (!err) err = posix_spawnp(&pid, exe, nullptr, &attr, argv, env.data());
+            if (!err) err = posix_spawnp(&pid, exe, nullptr, &attr, argv.data(), env.data());
             if (!err) children.push_back(pid);
             posix_spawnattr_destroy(&attr);
         }
@@ -352,7 +354,7 @@ struct Session {
         arrange(); // Only alters geometry when the minimum-size fallback requires it.
         focus();
     }
-    void clicked(wlr_surface* hit) {
+    void select_surface(wlr_surface* hit) {
         while (hit) {
             auto* root = wlr_surface_get_root_surface(hit);
             auto* xdg = root ? wlr_xdg_surface_try_from_wlr_surface(root) : nullptr;
@@ -383,14 +385,24 @@ struct Session {
             }
             break;
         case Action::count: break;
-        case Action::terminal: spawn_terminal(); break;
+        case Action::terminal: spawn_command(bindings.terminal_argv()); break;
         case Action::close: if (active && active->mapped) wlr_xdg_toplevel_send_close(active->top); break;
         }
     }
-    std::optional<Action> binding(xkb_keysym_t sym) const {
-        if ((wlr_keyboard_get_modifiers(kb) & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)) != binding_mod)
-            return {};
-        return bindings.find(sym);
+    std::optional<rift::Bindings::Target> binding(uint32_t code, xkb_keysym_t sym) const {
+        const auto mods = wlr_keyboard_get_modifiers(kb);
+        if (!(mods & binding_mod) || (mods & ~(binding_mod | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
+                                                WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))) return {};
+        const unsigned extra = ((mods & WLR_MODIFIER_SHIFT) ? rift::shift : 0u) |
+                               ((mods & WLR_MODIFIER_CTRL) ? rift::ctrl : 0u);
+        if (extra & rift::shift) {
+            // Shift+1 is configured as "Shift+1", not "Shift+exclam".
+            // Resolve level 0 of the current group, not a hardcoded US layout.
+            const auto group = xkb_state_key_get_layout(kb->xkb_state, code+8);
+            const xkb_keysym_t* syms{};
+            if (xkb_keymap_key_get_syms_by_level(kb->keymap,code+8,group,0,&syms)==1) sym=syms[0];
+        }
+        return bindings.lookup({sym,extra});
     }
     wlr_keyboard_modifiers visible_mods() const {
         auto m = kb->modifiers;
@@ -444,7 +456,8 @@ struct Session {
             if (released) pending_mod.erase(code);
             else {
                 consumed.insert(code);
-                if (binding(sym) == Action::reload) perform(Action::reload);
+                auto match = binding(code,sym);
+                if (match && *match == rift::Bindings::Target(Action::reload)) perform(Action::reload);
                 else launcher_key(sym,code);
             }
             return;
@@ -462,14 +475,20 @@ struct Session {
             pending_mod.emplace(code, e->time_msec);
             return;
         } else if (!grabbed && e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-            if (auto cmd = binding(sym)) {
+            if (auto cmd = binding(code,sym)) {
                 consumed.insert(code); // before focus sends an enter containing held keys
                 modifier_used = true;
-                perform(*cmd);
+                if (auto* action = std::get_if<Action>(&*cmd)) perform(*action);
+                else spawn_command(*std::get<const rift::Argv*>(*cmd));
                 return;
             }
         }
-        if (!released && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
+        // Shift/Ctrl are ordinary client keys, but they can also extend a WM
+        // chord. Do not publish the pending base Mod until a non-modifier or
+        // a mouse button actually needs it.
+        const bool extra_mod = sym == XKB_KEY_Shift_L || sym == XKB_KEY_Shift_R ||
+                               sym == XKB_KEY_Control_L || sym == XKB_KEY_Control_R;
+        if (!released && !extra_mod && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
             publish_modifier();
         wlr_seat_keyboard_notify_key(seat, e->time_msec, code, e->state);
     }
@@ -641,7 +660,10 @@ struct Session {
         resize.connect<&Session::on_resize>(graphics.request_state, this);
         output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
         if (!pointer.start(display, seat, &graphics, [this]{ publish_for_mouse(); },
-                           [this](wlr_surface* s){ clicked(s); })) return false;
+                           [this](wlr_surface* s){ if (!launcher.visible) select_surface(s); },
+                           [this](wlr_surface* s){
+                               if (bindings.focus_follows_mouse && focus_available()) select_surface(s);
+                           })) return false;
         std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
         std::fflush(stdout);
         wl_display_run(display);

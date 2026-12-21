@@ -5,7 +5,10 @@ Hold a button to drag: motion and button releases stay with the original surface
 until the last pressed button is up. This works across tiles, subsurfaces and
 popups. Leaving the outer window or losing the target clears the gesture. A
 later physical button-up cannot become a stray release in a different client.
-Pointer hover does not change keyboard focus or rearrange windows.
+By default real pointer motion over client content also focuses its owning
+window for typing, without moving the tiles. The launcher and grabs block
+hover activation. Set `focus_follows_mouse = false` to keep click-only focus;
+see [keyboard and focus](seat.md).
 
 The nested Wayland backend owns the output and cursor rendering. Rift also
 listens to a wl_pointer on that **same** parent connection and event queue:

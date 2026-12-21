@@ -37,7 +37,7 @@ struct Pointer::State {
     rift_cursor_image* image{};
     Hook set_cursor, set_shape, focus_changed, target_unmap, target_gone;
     std::function<void()> before_press;
-    std::function<void(wlr_surface*)> on_click;
+    std::function<void(wlr_surface*)> on_click, on_hover;
     wlr_surface* target{};
     bool inside{};
     double x{}, y{};
@@ -128,13 +128,17 @@ struct Pointer::State {
         auto& p = seat->pointer_state;
         if (p.focused_surface == s && (movement || p.sx != sx || p.sy != sy))
             wlr_seat_pointer_notify_motion(seat, t, sx, sy);
+        // Only physical parent motion/entry may activate a window. Scene
+        // refreshes (including every output frame) must not undo keyboard focus.
+        if (movement && !target && p.focused_surface == s) on_hover(s);
     }
-    void move(double lx, double ly, uint32_t t) {
+    void move(double lx, double ly, uint32_t t, bool enter) {
+        const bool changed = enter || lx != x || ly != y;
         x = lx; y = ly;
         if (!inside) return;
         // Image position is clipped to the output, not the grab coordinates.
         rift_cursor_move(image, x, y);
-        route(t, true);
+        route(t, changed);
     }
     void button(uint32_t t, uint32_t b, uint32_t value) {
         if (!inside) return;
@@ -174,12 +178,12 @@ struct Pointer::State {
             auto& p = *static_cast<State*>(d);
             if (s != p.wrapper) { p.leave(); return; }
             p.inside = true;
-            p.move(wl_fixed_to_double(x), wl_fixed_to_double(y), now_ms());
+            p.move(wl_fixed_to_double(x), wl_fixed_to_double(y), now_ms(), true);
         },
         .leave = [](void* d, wl_pointer*, uint32_t, wl_surface*) { static_cast<State*>(d)->leave(); },
         .motion = [](void* d, wl_pointer*, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
             auto& p = *static_cast<State*>(d);
-            p.move(wl_fixed_to_double(x), wl_fixed_to_double(y), t);
+            p.move(wl_fixed_to_double(x), wl_fixed_to_double(y), t, false);
             if (wl_pointer_get_version(p.host_pointer) < 5) p.frame();
         },
         .button = [](void* d, wl_pointer*, uint32_t, uint32_t t, uint32_t b, uint32_t s) {
@@ -296,10 +300,12 @@ struct Pointer::State {
 Pointer::Pointer() = default;
 Pointer::~Pointer() = default;
 bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
-                    std::function<void()> before_press, std::function<void(wlr_surface*)> on_click) {
+                    std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
+                    std::function<void(wlr_surface*)> on_hover) {
     auto& p = *(state = std::make_unique<State>());
     p.before_press = std::move(before_press);
     p.on_click = std::move(on_click);
+    p.on_hover = std::move(on_hover);
     p.display = d; p.seat = seat; p.g = output; p.wrapper = rift_parent_surface(output);
     auto* shapes = wlr_cursor_shape_manager_v1_create(d, 1);
     p.image = rift_cursor_create(output);

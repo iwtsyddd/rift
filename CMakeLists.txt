@@ -52,7 +52,7 @@ if(BUILD_TESTING)
     add_executable(rift-bindings-test tests/bindings_test.cpp src/bindings.cpp src/config_file.cpp)
     target_include_directories(rift-bindings-test PRIVATE src)
     target_compile_features(rift-bindings-test PRIVATE cxx_std_20)
-    target_link_libraries(rift-bindings-test PRIVATE PkgConfig::XKB)
+    target_link_libraries(rift-bindings-test PRIVATE PkgConfig::XKB PkgConfig::GIO)
     add_test(NAME bindings COMMAND rift-bindings-test)
     add_test(NAME list-bindings COMMAND "${CMAKE_COMMAND}" -DRIFT=$<TARGET_FILE:rift>
         -DDIR=${CMAKE_CURRENT_BINARY_DIR}/test-bindings-config -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/list_bindings.cmake")

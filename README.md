@@ -1,7 +1,7 @@
 # Rift
 
 Rift is a C++20 Wayland compositor with a nested wlroots backend. Native clients
-tile in opening order. Click to focus or use Super+J/K to cycle, Super+Enter to
+tile in opening order. Hover to focus or use Super+J/K to cycle, Super+Enter or Super+T to
 open a terminal, and Super+Q to ask the focused window to close. When the host
 uses Super, start Rift with `RIFT_MOD=alt`. No host settings need to change.
 
@@ -72,8 +72,12 @@ when launched with `RIFT_MOD=alt`. If your host takes the shortcut, assign
 another key (for example `launcher = Mod+F8`).
 
 Copy [keys.conf](config/keys.conf) to `$XDG_CONFIG_HOME/rift/keys.conf`
-(or `~/.config/rift/keys.conf`). Bindings use `Mod+<XKB key name>` and
-the named built-in actions only; unlisted actions keep their defaults.
+(or `~/.config/rift/keys.conf`). Built-ins use `Mod+<XKB key name>`; add `Ctrl+`
+or `Shift+` for an exact modified chord. Unlisted actions keep their defaults.
+Set `focus_follows_mouse = false` for click-only focus, or
+`terminal_command = foot --title "Rift terminal"` to choose a terminal.
+Bind your own commands with e.g. `exec Mod+Shift+b = firefox --private-window`.
+Commands use literal executable arguments, not a shell.
 Run `rift --list-bindings` to print the bindings a new Rift process will load
 (no Wayland session needed). Each action accepts up to eight comma-separated
 alternatives, e.g. `next = Mod+j, Mod+Right`, or `none` to disable it.

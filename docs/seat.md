@@ -1,7 +1,10 @@
 # Nested seat and keyboard commands
 
-Click a visible client to give its owning window keyboard focus. A subsurface
-or popup counts as a click on its toplevel. Hover only moves pointer focus.
+Moving the mouse over visible client content gives its owning window keyboard
+focus without a click. A subsurface or popup belongs to its toplevel. Crossing
+a gap or the panel leaves the last window active. A stationary mouse never
+undoes keyboard cycling, launcher dismissal, or new-window focus. Set
+`focus_follows_mouse = false` in `keys.conf` and reload to use click-to-focus.
 An additional press during a drag never focuses the tile underneath it. In
 an explicit XDG popup grab the wlroots seat routes keys and pointer events to
 the grabbing client before any WM shortcut; an outside click dismisses the
@@ -10,7 +13,7 @@ grabbed popup without activating the window behind it.
 | Keys | Action |
 | --- | --- |
 | Super+J / Super+K | Next / previous mapped window in opening order; wraps. |
-| Super+Enter | Start a new kitty on this Rift instance's Wayland socket. |
+| Super+Enter / Super+T | Start the configured terminal (kitty by default) on this Rift instance's Wayland socket. |
 | Super+R | Reload local Eidos theme and shortcut settings, retaining the last good settings on error. |
 | Super+Space | Open the modal application search. |
 | Super+M | Maximize the focused window below/above the visible panel. Press again to tile it. |
@@ -39,15 +42,50 @@ client restores tiling and hands focus to its next mapped neighbor.
 
 Set `RIFT_MOD=alt` **on the Rift process** for Alt instead of Super if the host
 intercepts Super. This does not change the host's shortcuts. Letters follow
-the current XKB layout; extra Shift/Ctrl modifiers do not trigger commands.
+the current XKB layout. Chords match exactly: for example `Mod+Ctrl+j` does
+not match `Mod+j`. Caps Lock and Num Lock are ignored for modifier matching.
 A shortcut is handled once per press, not repeated. The selected modifier is
 held back until an unbound key, mouse press or standalone tap needs it.
-Explicit popup grabs retain their ordinary keyboard stream.
+Explicit popup grabs retain their ordinary keyboard stream. The launcher
+accepts only modal input and the configured reload chord; hover, terminal
+shortcuts and custom commands cannot steal its focus.
 
-`RIFT_TERMINAL` can name a different installed native Wayland terminal executable
-(e.g. `foot`). One executable, no shell command or argument parsing; don't use a
-client for a server already running on the host. Rift sets `WAYLAND_DISPLAY`
-only for the new process and drops inherited `WAYLAND_SOCKET` and `DISPLAY`.
+## Custom keys and commands
+
+Use an owner-controlled `~/.config/rift/keys.conf` (or
+`$XDG_CONFIG_HOME/rift/keys.conf`). For example:
+
+```ini
+focus_follows_mouse = true
+terminal = Mod+Return, Mod+t, Mod+Shift+Return
+terminal_command = foot --title "Rift terminal"
+exec Mod+Ctrl+b = firefox --private-window
+exec Mod+Shift+1 = kitty --title "Scratch pad"
+```
+
+All shortcuts include the configured base Mod; optional Ctrl and Shift can
+appear in either order. For shifted symbols use the unshifted key name in
+the current layout, e.g. `Mod+Shift+1`. The built-in action lines still accept
+up to eight comma-separated alternatives or `none`. Every explicit chord
+must be unique. For compatibility an older config explicitly binding Mod+t
+to a different action keeps that mapping instead of the new terminal alias.
+
+`exec` and `terminal_command` take a program followed by literal arguments.
+Use quotes or backslash to group spaces. No shell is invoked implicitly:
+no pipes, variable expansion, globbing, or command substitution. One
+config supports up to 128 custom shortcuts and 64 words per command.
+Use programs you trust. Commands start only when their shortcuts are pressed;
+editing, listing or reloading a config does not execute them. An invalid
+file leaves the previous bindings, commands and focus setting intact.
+
+The startup environment variable `RIFT_TERMINAL` overrides `terminal_command`
+with a single executable name (no argument parsing), as in previous versions.
+Use an installed native Wayland terminal such as `foot`, not a client of an
+already running host server. Rift passes the private `WAYLAND_DISPLAY` only
+to the new process and drops inherited `WAYLAND_SOCKET`, `DISPLAY` and
+startup activation tokens. Existing single-instance apps may reuse a window.
+Run `rift --list-bindings` to print the effective config for a new process.
+
 To exit the compositor, close its outer window. There are no WM titlebars or
 window buttons. Game-style pointer lock and confinement are not implemented.
 

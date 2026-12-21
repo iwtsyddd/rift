@@ -88,7 +88,19 @@ def check_seat(ctx):
 
     check_key('F')
     (dx, dy), (ex, ey) = rects[0][:2], rects[1][:2]
-    move(dx + 90, dy + 80); check_key('F')  # hover alone
+    move(dx + 90, dy + 80); check_key('D')  # no button press
+    off=len(logs('D'))
+    for i in range(3): move(dx + 91+i, dy + 81+i)
+    check_key('D')
+    assert not re.search(r'^(KENTER|KLEAVE|TOP) ',logs('D')[off:],re.M), logs('D')[off:]
+    # Runtime opt-out restores click-to-focus, including keyboard navigation
+    # while the cursor is parked elsewhere. No movement is synthesized on reload.
+    keys = ctx['keysfile']
+    keys.write_text('focus_follows_mouse = false\n')
+    chord(19); move(ex+30, ey+30); check_key('D')
+    click(1); click(0); check_key('E')
+    keys.write_text('focus_follows_mouse = true\n')
+    chord(19); move(dx+40,dy+40); check_key('D')
     feed(d, 'sub'); marker('D', 'COMMIT menu')
     move(dx + 64, dy + 60); marker('D', 'ENTER sub')
     click(1); check_key('D'); move(ex + 20, ey + 18)
@@ -114,6 +126,30 @@ def check_seat(ctx):
         events = logs(n)[start:]
         assert not re.search(r'^(BTN|KEY) ',events,re.M), events
     check_key('E'); move(ex+20,ey+17)
+    # Live literal argv + exact modifier matching, not an implicit shell.
+    from shlex import quote
+    from pathlib import Path
+    trace = ctx['tmp']/'argv.json'
+    canary = ctx['tmp']/'no-shell'
+    writer = ctx['tmp']/'record argv.py'
+    writer.write_text("import json,os,sys\nfrom pathlib import Path\n"
+        "Path(sys.argv[1]).write_text(json.dumps([os.environ['WAYLAND_DISPLAY'],*sys.argv[2:]]))\n")
+    args = ['/usr/bin/python3',str(writer),str(trace),'space here','', '$HOME', ';', 'touch',str(canary)]
+    keys.write_text('exec Mod+Shift+1 = '+' '.join(map(quote,args))+'\n')
+    chord(19); chord(2)  # Mod+1 is intentionally not the same shortcut.
+    assert not trace.exists()
+    off = len(logs('E'))
+    send(mod,1); mods(mask); send(42,1); mods(mask|1); key(2)
+    send(42,0); mods(mask); send(mod,0); mods(0)
+    import json
+    wait(trace.exists)
+    assert json.loads(trace.read_text()) == [ctx['child'].name,*args[3:]] and not canary.exists()
+    assert not re.search(rf'^KEY ({mod}|2) ',logs('E')[off:],re.M)
+    # A modal launcher must not dispatch custom commands.
+    trace.unlink(); chord(57)
+    send(mod,1); mods(mask); send(42,1); mods(mask|1); key(2)
+    send(42,0); mods(mask); send(mod,0); mods(0); key(1)
+    assert not trace.exists()
     # A non-binding chord must *not* be swallowed by the WM.
     chord(44)
     assert f'KEY {mod} 1' in logs('E') and f'KEY {mod} 0' in logs('E')
@@ -263,7 +299,11 @@ def check_seat(ctx):
     chord(36); type_line(46); lines('term-b', ['b','t','y','u','i','c'])
     chord(37); type_line(32); lines('term-a', ['o','a','d'])
     assert term_rects('kitty-static') == tr
-    chord(28)
+    # Configure the actual terminal argv, including a quoted path; exercise
+    # the additional default shortcut, not a direct test-side spawn.
+    keys.write_text("terminal_command = kitty --config NONE -o linux_display_server=wayland "
+        "-o confirm_os_window_close=0 /usr/bin/python3 " + quote(str(ctx['recorder'])) + " spawned\n")
+    chord(19); chord(20)  # Mod+t
     child = ctx['child']
     wait(lambda: read('spawned.record').splitlines()[:1] == ['socket='+child.name])
     type_line(31); lines('spawned', ['s'])

@@ -14,7 +14,8 @@ public:
     Pointer();
     ~Pointer();
     bool start(wl_display*, wlr_seat*, rift_output*,
-               std::function<void()> before_press, std::function<void(wlr_surface*)> on_click);
+               std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
+               std::function<void(wlr_surface*)> on_hover);
     void stop();
     void refresh();
 };

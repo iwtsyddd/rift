@@ -2,9 +2,11 @@
 #include "config_file.hpp"
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <utility>
+#include <glib.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
 namespace rift {
@@ -14,20 +16,80 @@ std::string_view trim(std::string_view s) {
     if (first == s.npos) return {};
     return s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
 }
+std::optional<Chord> parse_chord(std::string_view s) {
+    if (!s.starts_with("Mod+")) return {};
+    s.remove_prefix(4);
+    unsigned extra{};
+    for (;;) {
+        const auto plus = s.find('+');
+        if (plus == s.npos) break;
+        auto name = s.substr(0,plus);
+        unsigned flag = name == "Ctrl" ? ctrl : name == "Shift" ? shift : 0u;
+        if (!flag || (extra & flag)) return {};
+        extra |= flag;
+        s.remove_prefix(plus+1);
+    }
+    if (s.empty() || s.size()>64 ||
+        s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != s.npos) return {};
+    auto key = xkb_keysym_to_lower(xkb_keysym_from_name(std::string(s).c_str(),XKB_KEYSYM_CASE_INSENSITIVE));
+    const bool special = (key >= XKB_KEY_F1 && key <= XKB_KEY_F35) || key == XKB_KEY_Return ||
+        key == XKB_KEY_KP_Enter || key == XKB_KEY_Escape || key == XKB_KEY_Tab ||
+        key == XKB_KEY_BackSpace || (key >= XKB_KEY_Home && key <= XKB_KEY_End) || key == XKB_KEY_Delete ||
+        (key >= 0x1008ff00 && key <= 0x1008ffff); // named XF86 multimedia keys
+    if (!special && xkb_keysym_to_utf32(key) < 0x20) return {};
+    return Chord{key, extra};
+}
+bool parse_command(std::string_view s, Argv& out) {
+    // This GLib routine only tokenizes and unquotes. It never expands
+    // variables, wildcards or substitutions and doesn't run a shell.
+    gchar** args{};
+    int argc{};
+    if (!g_shell_parse_argv(std::string(s).c_str(), &argc, &args, nullptr)) return false;
+    bool ok = argc>0 && argc<=64 && *args[0];
+    if (ok) out.assign(args, args+argc);
+    g_strfreev(args);
+    return ok;
+}
+}
+std::string chord_name(Chord chord) {
+    char key[128]{};
+    xkb_keysym_get_name(chord.key,key,sizeof key);
+    std::string name = "Mod+";
+    if (chord.extra & ctrl) name += "Ctrl+";
+    if (chord.extra & shift) name += "Shift+";
+    return name + key;
+}
+std::string quote_command(const Argv& argv) {
+    std::string out;
+    for (const auto& a : argv) {
+        if (!out.empty()) out += ' ';
+        auto* quoted = g_shell_quote(a.c_str());
+        out += quoted;
+        g_free(quoted);
+    }
+    return out;
+}
+Argv Bindings::terminal_argv() const {
+    // Preserve the legacy executable-only override; never split it.
+    if (auto* env = std::getenv("RIFT_TERMINAL"); env && *env) return {env};
+    return terminal_command;
 }
 Bindings::Bindings() {
-    for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back(commands[i].key);
+    for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back({commands[i].key});
+    keys[static_cast<size_t>(Action::terminal)].push_back({XKB_KEY_t});
 }
-std::optional<Action> Bindings::find(xkb_keysym_t sym) const {
-    sym = xkb_keysym_to_lower(sym);
+std::optional<Bindings::Target> Bindings::lookup(Chord chord) const {
+    chord.key = xkb_keysym_to_lower(chord.key);
     for (size_t i = 0; i < keys.size(); ++i)
-        if (std::ranges::find(keys[i], sym) != keys[i].end()) return static_cast<Action>(i);
+        if (std::ranges::find(keys[i], chord) != keys[i].end()) return static_cast<Action>(i);
+    for (const auto& exec : custom) if (exec.chord == chord) return &exec.argv;
     return {};
 }
 bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
     Bindings candidate;
     std::array<bool, commands.size()> seen{};
-    bool modifier_seen = false;
+    bool modifier_seen = false, focus_seen = false, terminal_seen = false;
+    if (text.find('\0') != text.npos) { error="NUL in config"; return false; }
     for (unsigned line = 1; !text.empty(); ++line) {
         const auto n = text.find('\n');
         const auto entry = trim(text.substr(0,n));
@@ -47,6 +109,26 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
             candidate.alt = value == "alt";
             continue;
         }
+        if (name == "focus_follows_mouse") {
+            if (focus_seen || (value != "true" && value != "false")) return invalid("expected one focus_follows_mouse = true or false");
+            focus_seen = true;
+            candidate.focus_follows_mouse = value == "true";
+            continue;
+        }
+        if (name == "terminal_command") {
+            if (terminal_seen || !parse_command(value, candidate.terminal_command))
+                return invalid("expected one terminal_command with an executable and at most 63 arguments");
+            terminal_seen = true;
+            continue;
+        }
+        if (name.starts_with("exec ") || name.starts_with("exec\t")) {
+            auto chord = parse_chord(trim(name.substr(4)));
+            Argv argv;
+            if (!chord || !parse_command(value,argv) || candidate.custom.size() >= 128)
+                return invalid("expected exec Mod+key = executable [args] (max 128 commands, 63 arguments)");
+            candidate.custom.push_back({*chord,std::move(argv)});
+            continue;
+        }
         auto it = std::ranges::find(commands, name, &Command::name);
         if (it == commands.end()) return invalid("unknown command");
         auto index = static_cast<std::size_t>(it - commands.begin());
@@ -59,29 +141,27 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
         for (;;) {
             if (keys.size() >= 8) return invalid("at most eight shortcuts per command");
             auto comma = rest.find(',');
-            auto chord = trim(rest.substr(0, comma));
-            if (!chord.starts_with("Mod+") || chord.size() < 5 || chord.size() > 68 ||
-                chord.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_",4) != chord.npos)
-                return invalid("expected Mod+ followed by a single XKB key name");
-            const auto key = xkb_keysym_to_lower(xkb_keysym_from_name(std::string(chord.substr(4)).c_str(), XKB_KEYSYM_CASE_INSENSITIVE));
-            // Printable keys and common special keys; never accept modifiers as the second key.
-            const bool special = (key >= XKB_KEY_F1 && key <= XKB_KEY_F35) || key == XKB_KEY_Return ||
-                key == XKB_KEY_KP_Enter || key == XKB_KEY_Escape || key == XKB_KEY_Tab ||
-                key == XKB_KEY_BackSpace || (key >= XKB_KEY_Home && key <= XKB_KEY_End) || key == XKB_KEY_Delete;
-            if (!special && xkb_keysym_to_utf32(key) < 0x20) return invalid("unknown or unsupported key");
-            if (std::ranges::find(keys, key) != keys.end()) return invalid("duplicate shortcut for command");
-            keys.push_back(key);
+            auto chord = parse_chord(trim(rest.substr(0,comma)));
+            if (!chord) return invalid("expected Mod+[Ctrl+][Shift+]XKB_key");
+            keys.push_back(*chord);
             if (comma == rest.npos) break;
             rest.remove_prefix(comma + 1);
         }
     }
-    std::set<xkb_keysym_t> assigned;
+    std::set<Chord> assigned;
+    auto unique = [&](Chord c) {
+        if (assigned.insert(c).second) return true;
+        error = "two commands use the same shortcut";
+        return false;
+    };
+    for (const auto& custom : candidate.custom) if (!unique(custom.chord)) return false;
+    const auto terminal = static_cast<size_t>(Action::terminal);
+    // The new Mod+t default must not invalidate an older user's explicit
+    // assignment to that key. Explicit conflicting bindings always fail.
+    if (!seen[terminal]) candidate.keys[terminal].pop_back();
     for (const auto& keys : candidate.keys)
-        for (auto key : keys)
-            if (!assigned.insert(key).second) {
-                error = "two commands use the same shortcut";
-                return false;
-            }
+        for (auto chord : keys) if (!unique(chord)) return false;
+    if (!seen[terminal] && !assigned.contains({XKB_KEY_t})) candidate.keys[terminal].push_back({XKB_KEY_t});
     out = std::move(candidate);
     error.clear();
     return true;

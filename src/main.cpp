@@ -42,17 +42,19 @@ int main(int argc, char** argv) {
             else { std::fputs("rift: RIFT_MOD must be super or alt\n", stderr); return 1; }
         }
         std::printf("modifier = %s\n", bindings.alt ? "alt" : "super");
+        std::printf("focus_follows_mouse = %s\nterminal_command = %s\n",
+            bindings.focus_follows_mouse ? "true" : "false",rift::quote_command(bindings.terminal_argv()).c_str());
         for (size_t i = 0; i < rift::commands.size(); ++i) {
             const auto& c = rift::commands[i];
             std::printf("\n# %s\n%s = ", c.help.data(), c.name.data());
             if (bindings.keys[i].empty()) std::fputs("none", stdout);
             for (size_t j = 0; j < bindings.keys[i].size(); ++j) {
-                char name[128];
-                xkb_keysym_get_name(bindings.keys[i][j], name, sizeof name);
-                std::printf("%sMod+%s", j ? ", " : "", name);
+                std::printf("%s%s", j ? ", " : "", rift::chord_name(bindings.keys[i][j]).c_str());
             }
             std::putchar('\n');
         }
+        for (const auto& exec : bindings.custom)
+            std::printf("exec %s = %s\n", rift::chord_name(exec.chord).c_str(), rift::quote_command(exec.argv).c_str());
         std::puts("\n# Inside search: type, BackSpace, Up/Down, Return/KP_Enter, Escape. "
                   "These are modal editing controls, not global shortcuts.");
         return 0;
