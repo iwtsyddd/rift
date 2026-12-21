@@ -25,8 +25,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_shell.h>
 
-static bool init_renderer(struct rift_output *g, struct wl_display *d) {
-    const char *name = getenv("RIFT_RENDERER");
+static bool init_renderer(struct rift_output *g, struct wl_display *d, const char *name) {
     if (!name || !*name || strcmp(name, "pixman") == 0) {
         g->renderer = wlr_pixman_renderer_create();
         if (!g->renderer || !wlr_renderer_init_wl_shm(g->renderer, d)) return false;
@@ -57,12 +56,12 @@ static bool init_renderer(struct rift_output *g, struct wl_display *d) {
     return g->allocator != NULL;
 }
 
-bool rift_output_init(struct rift_output *g, struct wl_display *d) {
+bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *renderer) {
     // Explicit Wayland parent. There is deliberately no auto/DRM backend.
     g->backend = wlr_wl_backend_create(wl_display_get_event_loop(d), NULL);
     if (!g->backend) return false;
     g->backend_destroy = &g->backend->events.destroy;
-    if (!init_renderer(g, d)) return false;
+    if (!init_renderer(g, d, renderer)) return false;
     // The scene's rectangular opaque-region optimization cannot know our
     // rounded coverage. Do not lose damage from a popup behind a cut corner.
     // 0.20.2 reads this option at creation; do not export it to child apps.

@@ -1,5 +1,6 @@
 #include "launcher.hpp"
 #include "eidos_draw.hpp"
+#include "runtime_config.hpp"
 #include <initializer_list>
 
 namespace rift::eidos {
@@ -21,7 +22,7 @@ std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&
     const auto y = s.anchor == Align::Start ? my : s.anchor == Align::End ? free-my : free/2;
     return Rect{(output.width-w)/2,top+y,w,h};
 }
-Panel render_launcher(int width, int height, const Style& style, Launcher& list, bool failed) {
+Panel render_launcher(int width, int height, const Style& style, Launcher& list, bool failed, const UiLocale& locale) {
     if (width < min_w || height < min_h || width > max_width || height > max_width)
         throw std::invalid_argument("invalid launcher dimensions");
     const auto& s = style.launcher;
@@ -61,22 +62,20 @@ Panel render_launcher(int width, int height, const Style& style, Launcher& list,
         return *(hints.end()-1);
     };
     if (query.empty()) {
-        auto hint=fitting({
-            "Search apps"
+        std::string full(locale.get(UiText::SearchApps)), short_hint(locale.get(UiText::Search));
+#if defined(RIFT_ENABLE_CALCULATOR) || defined(RIFT_ENABLE_EMOJI)
+        const auto append = [&](UiText long_id, UiText short_id) {
+            full += "   ·   "; full += locale.get(long_id);
+            short_hint += "  ·  "; short_hint += locale.get(short_id);
+        };
+#endif
 #ifdef RIFT_ENABLE_CALCULATOR
-            "   ·   = calculate"
+        append(UiText::Calculate, UiText::Calc);
 #endif
 #ifdef RIFT_ENABLE_EMOJI
-            "   ·   : emoji"
+        append(UiText::Emoji, UiText::Emoji);
 #endif
-            , "Search"
-#ifdef RIFT_ENABLE_CALCULATOR
-            "  ·  = calc"
-#endif
-#ifdef RIFT_ENABLE_EMOJI
-            "  ·  : emoji"
-#endif
-            , "Search"});
+        auto hint = fitting({full, short_hint, locale.get(UiText::Search)});
         text.label(hint,{label_x,pady,label_w,input_h},s.placeholder);
     } else {
         // Input is append-only. Preserve the editable end of long expressions
@@ -85,7 +84,8 @@ Panel render_launcher(int width, int height, const Style& style, Launcher& list,
     }
     if (!list.count()) {
         auto hint=list.empty_hint();
-        if (list.mode()==SearchMode::apps) hint=fitting({hint,"No matching apps","No matches"});
+        if (list.mode()==SearchMode::apps) hint=fitting({locale.get(UiText::NoApplications),
+            locale.get(UiText::NoApps), locale.get(UiText::NoMatches)});
         text.label(hint,{label_x,rows_y,label_w,row},fg);
     }
     for (auto i = offset; i < list.count() && i-offset < rows; ++i) {
@@ -108,12 +108,13 @@ Panel render_launcher(int width, int height, const Style& style, Launcher& list,
         text.label(list.title(i),{label_x+shift,y,std::max(1,label_w-shift),row},i==selected ? s.selected_text : fg);
     }
     const bool copy=list.mode()!=SearchMode::apps;
-    const auto footer=failed ? (copy ? fitting({"Could not copy to Rift clipboard","Copy failed"})
-                                     : fitting({"Could not launch  ·  see Rift log","Launch failed"})) :
-        !list.count() ? fitting({"Esc  Close","Esc"}) :
-        (copy ? fitting({"Enter  Copy to Rift clipboard     Esc  Close","Enter Copy  ·  Esc Close","↵ Copy  ·  Esc","↵ Copy"})
-              : fitting({"↑↓ Select    PgUp/PgDn Page    Enter Open    Esc Close",
-                         "↑↓ Select    Enter Open    Esc Close","Enter Open  ·  Esc Close","↵ Open  ·  Esc","↵ Open"}));
+    auto tr = [&](UiText id) { return locale.get(id); };
+    const auto footer=failed ? (copy ? fitting({tr(UiText::CopyFailed), tr(UiText::CopyFailedShort)})
+                                     : fitting({tr(UiText::LaunchFailed), tr(UiText::LaunchFailedShort)})) :
+        !list.count() ? fitting({tr(UiText::Close), "Esc"}) :
+        (copy ? fitting({tr(UiText::CopyHelp), tr(UiText::CopyHelpSmall), tr(UiText::CopyHelpTiny), tr(UiText::CopyEnter)})
+              : fitting({tr(UiText::OpenHelp), tr(UiText::OpenHelpSmall), tr(UiText::OpenHelpTiny),
+                         tr(UiText::OpenHelpMinimal), tr(UiText::OpenEnter)}));
     text.label(footer,
                {label_x,footer_y,label_w,footer_h},failed ? s.error : fg);
     return canvas.finish();

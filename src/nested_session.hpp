@@ -8,6 +8,7 @@
 #include "widget_service.hpp"
 #include "quick_view.hpp"
 #include "config_file.hpp"
+#include "runtime_config.hpp"
 #include "launcher.hpp"
 #include "seat_clipboard.hpp"
 #include "bindings.hpp"
@@ -130,6 +131,7 @@ struct Session {
     explicit Session(wl_display* d) : display(d) {}
     wl_display* display;
     rift_output graphics{};
+    rift::RuntimeConfig settings;
     wlr_seat* seat{};
     // The host's keyboard on the same seat as Pointer, and its child-seat adapter.
     wl_keyboard* host_keyboard{};

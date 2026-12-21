@@ -31,7 +31,7 @@ struct rift_output {
     float overlay_opacity;
     struct wl_signal *frame, *request_state, *destroy, *backend_destroy;
 };
-bool rift_output_init(struct rift_output *, struct wl_display *);
+bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer);
 bool rift_output_start(struct rift_output *, struct wl_display *);
 bool rift_output_resize(struct rift_output *, void *event);
 void rift_output_size(struct rift_output *, int *w, int *h);

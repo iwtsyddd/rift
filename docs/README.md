@@ -3,6 +3,7 @@
 ## Run Rift
 
 - [Build and run](build.md): dependencies, renderer selection and current limits.
+- [Runtime configuration and UI language](config.md): renderer options and local dictionaries.
 - [Keyboard and focus](seat.md): defaults, command bindings, terminal and workspaces.
 - [Pointer](pointer.md) and [floating windows](floating.md): mouse behavior, window geometry and float rules.
 

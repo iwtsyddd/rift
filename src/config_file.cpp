@@ -9,11 +9,15 @@
 
 namespace rift {
 namespace { constexpr std::size_t byte_limit = 16 * 1024; }
-std::optional<std::string> read_config(const std::string& path, std::string& error) {
+std::optional<std::string> read_config(const std::string& path, std::string& error, bool* missing) {
+    if (missing) *missing = false;
     if (path.empty() || path.front()!='/') { error="config path must be absolute"; return {}; }
     // O_NONBLOCK prevents waiting on a FIFO before we can reject non-regular files.
     int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-    if (fd < 0) { error = std::strerror(errno); return {}; }
+    if (fd < 0) {
+        if (missing) *missing = errno == ENOENT;
+        error = std::strerror(errno); return {};
+    }
     struct stat st{};
     if (fstat(fd,&st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
         (st.st_mode & (S_IWGRP|S_IWOTH)) || st.st_size > static_cast<off_t>(byte_limit)) {

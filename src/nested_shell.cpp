@@ -6,7 +6,7 @@ namespace rift::nested {
 bool Session::paint_quick() {
     int w{},h{}; rift_output_size(&graphics,&w,&h);
     try {
-        auto view=rift::eidos::quick_view({w,h},reserve,style,cards,card_ready,feedback,outputs,quick_page,selected_hit,quick_style);
+        auto view=rift::eidos::quick_view({w,h},reserve,style,cards,card_ready,feedback,outputs,quick_page,selected_hit,quick_style,settings.ui);
         if(!view || !rift_output_overlay(&graphics,view->pixels.argb.data(),view->box.width,view->box.height,view->box.x,view->box.y))return false;
         hits=std::move(view->hits);quick_box=view->box;quick_page=view->page;
         return true;
@@ -42,7 +42,7 @@ void Session::quick_action(rift::eidos::Hit hit) {
     case Nav::Next:++quick_page;break;
     case Nav::Run:
         if(!widget_service.activate(hit.command))return;
-        feedback="Updating…";
+        feedback=settings.ui.get(rift::UiText::Updating);
         if(outputs){outputs=false;quick_page=0;}
         break;
     }
@@ -141,7 +141,7 @@ bool Session::paint_launcher() {
     const auto box = rift::eidos::launcher_box({w,h},reserve,style);
     if (!box) return false;
     try {
-        auto pixels = rift::eidos::render_launcher(box->width,box->height,style,launcher,launch_failed);
+        auto pixels = rift::eidos::render_launcher(box->width,box->height,style,launcher,launch_failed,settings.ui);
         return rift_output_overlay(&graphics,pixels.argb.data(),box->width,box->height,box->x,box->y);
     } catch (const std::exception& e) {
         std::fprintf(stderr,"rift: Eidos launcher: %s\n",e.what());

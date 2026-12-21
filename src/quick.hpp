@@ -34,7 +34,7 @@ struct CardSpec {
     bool show_value = true, show_icon = true;
 };
 struct QuickStyle {
-    std::string title = "Quick settings";
+    std::string title; // empty uses the UI locale’s default title
     int width = 400, row_height = 48;
     bool operator==(const QuickStyle &) const = default;
 };

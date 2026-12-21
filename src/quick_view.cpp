@@ -4,7 +4,7 @@
 namespace rift::eidos {
 std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &style,
                                     const std::vector<Card> &cards, bool ready, std::string_view feedback,
-                                    bool outputs, int page, int focus, const QuickStyle &quick) {
+                                    bool outputs, int page, int focus, const QuickStyle &quick, const UiLocale &locale) {
     auto &t = style.launcher;
     const int margin = std::min({t.margin, size.width / 16, size.height / 24}), pad = 10;
     const int w = std::min(quick.width, size.width - 2 * margin),
@@ -50,7 +50,9 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     const auto ink = t.foreground.value_or(style.foreground), bg = t.background.value_or(style.background);
     draw::frame(cr, {0, 0, w, h}, std::min(t.radius, 20), std::min(t.border_width, 3), bg, t.border);
     draw::Text small(cr, t.font, 11), title(cr, t.font, 16), normal(cr, t.font, 13);
-    title.label(outputs ? std::string_view("Sound output") : std::string_view(quick.title),
+    auto tr = [&](UiText id) { return locale.get(id); };
+    title.label(outputs ? tr(UiText::SoundOutput)
+                        : (quick.title.empty() ? tr(UiText::QuickTitle) : std::string_view(quick.title)),
                 {pad + 1, 17, w - 52, 25}, ink);
     std::vector<Hit> hits;
     auto button = [&](Rect r, std::string_view text, Nav n, Args cmd = {}, Align align = Align::Center) {
@@ -65,7 +67,7 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     constexpr std::array symbols{draw::Icon::Speaker, draw::Icon::Music, draw::Icon::Network,
                                  draw::Icon::Bluetooth, draw::Icon::Sun, draw::Icon::Battery, draw::Icon::Moon};
     if (!rows)
-        normal.label(ready ? (outputs ? "No outputs" : "No controls available") : "Reading local status…",
+        normal.label(ready ? tr(outputs ? UiText::NoOutputs : UiText::NoControls) : tr(UiText::Reading),
                      {pad, head, w - 2 * pad, h - head - bottom}, t.placeholder);
     for (int idx = first, y = head; idx < last; ++idx) {
         const int step = row_height(idx);
@@ -134,9 +136,9 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
     }
     const int fy = h - bottom;
     if (outputs)
-        button({pad, fy + 2, 50, 21}, "Back", Nav::Back);
+        button({pad, fy + 2, 50, 21}, tr(UiText::Back), Nav::Back);
     else
-        small.label(feedback.empty() ? "Local session" : feedback,
+        small.label(feedback.empty() ? tr(UiText::LocalSession) : feedback,
                     {pad + 1, fy, pages > 1 ? w - 123 : w - 2 * pad, bottom},
                     feedback.empty() ? t.placeholder : t.error);
     if (pages > 1) {

@@ -1,0 +1,41 @@
+# Runtime configuration and UI language
+
+Create `${XDG_CONFIG_HOME:-$HOME/.config}/rift/rift.conf` (see the
+[example](../config/rift.conf)) and restart Rift:
+
+```ini
+renderer = pixman
+locale = ru
+```
+
+- **Renderer:** `pixman` (default software renderer) or `vulkan` (requires a
+  compatible Wayland parent and GPU). A nonempty `RIFT_RENDERER` overrides the
+  file for that launch. Rift is still nested-only; there is no native backend
+  to select.
+- **Locale:** `en` (default), `ru`, or a custom language tag. This affects the
+  launcher placeholder, prompts, footer and launch/copy errors, plus Quick
+  settings headings and navigation/empty-state labels. App names, card labels
+  and live values, calculator and emoji data, and diagnostics aren't translated
+  by this setting. Labels explicitly set in `widgets.lua` are kept as written.
+- **Keyboard layout:** independent of UI locale. Rift follows the parent
+  Wayland compositor's XKB map and active group. Configure EN/RU layouts and
+  the switch shortcut on the parent. See [keyboard and focus](seat.md).
+
+Existing `keys.conf`, `style.lua` and `widgets.lua` stay separate and unchanged.
+An invalid runtime config is reported in the log and leaves Rift on its
+defaults. An invalid or missing custom dictionary falls back to English
+without resetting the renderer.
+
+## Add a language
+
+Set `locale = my-language` and place `locales/my-language.conf` under the same
+config directory. A tag is 1–24 lowercase ASCII letters or numbers, plus
+`-` and `_` after the first character. Dictionaries are plain UTF-8
+`key = text` files, not scripts. Use `#` for full-line comments. Missing entries
+use English; supplied entries must be nonempty and at most 240 bytes. Use the
+[complete template](../config/locales/example.conf) to find every key.
+
+Both files must be regular files owned by you and not writable by other users,
+up to 16 KiB. Duplicate or unknown keys and malformed entries are rejected.
+Do not add quotes or escapes around text. Built-in `en` and `ru` can't be
+overridden; use another tag for a variation.

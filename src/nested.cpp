@@ -89,7 +89,19 @@ bool Session::run(std::string_view socket) {
     }
     child_signal = wl_event_loop_add_signal(wl_display_get_event_loop(display), SIGCHLD, reap, this);
     if (!child_signal) return false;
-    if (!rift_output_init(&graphics, display)) return false;
+    std::string warning;
+    settings = rift::load_runtime_config(warning);
+    if (!warning.empty())
+        std::fprintf(stderr, "rift: %s (using defaults for invalid settings)\n", warning.c_str());
+    if (const char* renderer = std::getenv("RIFT_RENDERER"); renderer && *renderer) {
+        auto parsed = rift::parse_renderer(renderer);
+        if (!parsed) {
+            std::fprintf(stderr, "rift: unknown RIFT_RENDERER '%s' (expected pixman or vulkan)\n", renderer);
+            return false;
+        }
+        settings.renderer = *parsed;
+    }
+    if (!rift_output_init(&graphics, display, rift::renderer_name(settings.renderer))) return false;
     backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
     auto* shell = wlr_xdg_shell_create(display, 3);
     seat = wlr_seat_create(display, "rift-seat");

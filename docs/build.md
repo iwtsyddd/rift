@@ -39,7 +39,9 @@ executing. When Python support is built, adapters still require an explicit
 
 ## Renderers
 
-Pixman is the default software renderer. To try the wlroots Vulkan renderer:
+Pixman is the default software renderer. Set `renderer = vulkan` in
+[`rift.conf`](config.md) to make Vulkan the default for your Rift launches, or
+try the wlroots Vulkan renderer for one launch:
 
 ```sh
 env -u WAYLAND_SOCKET RIFT_RENDERER=vulkan ./build/rift

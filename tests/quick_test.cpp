@@ -127,6 +127,21 @@ int main() {
             assert(hit.area.x >= 0 && hit.area.y >= 0 && hit.area.x + hit.area.width <= chooser->box.width &&
                    hit.area.y + hit.area.height <= chooser->box.height);
     }
+    // A translated label must reach the actual renderer, while an explicit
+    // style title overrides that one dictionary key without changing hitboxes.
+    rift::UiLocale custom_locale;
+    custom_locale.overrides[static_cast<size_t>(rift::UiText::QuickTitle)] = "Configuración";
+    const auto en = quick_view({640,480},{rift::PanelEdge::Top,28},Style{}, {a,m}, true, "",false,0,-1);
+    const auto localized = quick_view({640,480},{rift::PanelEdge::Top,28},Style{}, {a,m},true,"",
+                                      false,0,-1,{},custom_locale);
+    const auto titled_locale = quick_view({640,480},{rift::PanelEdge::Top,28},Style{}, {a,m},true,"",
+                                         false,0,-1,{"Custom"},custom_locale);
+    const auto titled_en = quick_view({640,480},{rift::PanelEdge::Top,28},Style{}, {a,m},true,"",
+                                     false,0,-1,{"Custom"});
+    assert(en && localized && titled_locale && titled_en);
+    assert(en->pixels.argb != localized->pixels.argb &&
+           titled_locale->pixels.argb == titled_en->pixels.argb &&
+           en->hits.size() == localized->hits.size());
     assert(!quick_view({120, 70}, {rift::PanelEdge::Top, 28}, Style{}, {}, false, "", false, 0, -1));
     std::filesystem::path root;
     {

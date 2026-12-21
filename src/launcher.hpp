@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+namespace rift { struct UiLocale; }
 namespace rift::eidos {
 class Launcher {
     struct Catalog;
@@ -39,5 +40,5 @@ public:
 };
 // Output-relative paint box, inset from the work area (not an input target).
 [[nodiscard]] std::optional<Rect> launcher_box(Size output, PanelReserve reserve, const Style&);
-Panel render_launcher(int width, int height, const Style&, Launcher&, bool failed);
+Panel render_launcher(int width, int height, const Style&, Launcher&, bool failed, const UiLocale&);
 }
