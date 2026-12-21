@@ -76,8 +76,16 @@ bool rift_surface_coords(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 void rift_overlay_opacity(struct rift_output *, float opacity);
-// Only replaces the old effect after a successful bake and upload.
-bool rift_output_effect(struct rift_output *, const char *glsl, const char **error);
+// Renderer resources are prepared without touching the currently installed effect.
+struct rift_prepared_effect {
+    struct wlr_texture *texture;
+    char *source;
+    bool animated;
+};
+bool rift_output_prepare_effect(struct rift_output *, const char *glsl,
+    const uint32_t *pixels, struct rift_prepared_effect *);
+void rift_output_discard_effect(struct rift_prepared_effect *);
+void rift_output_install_effect(struct rift_output *, struct rift_prepared_effect *);
 bool rift_output_frame(struct rift_output *);
 void rift_output_finish(struct rift_output *);
 #ifdef __cplusplus

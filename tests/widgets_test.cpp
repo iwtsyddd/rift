@@ -132,18 +132,21 @@ void quick_worker(const fs::path& dir) {
     CHECK(before==queries && writes==1);
 }
 void adapters(const fs::path& dir) {
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
     auto t = steady_clock::now();
     CHECK(!python_sample("import time; time.sleep(8)") && steady_clock::now()-t < seconds(2));
     CHECK(!python_sample("print('x'*30000)"));
     CHECK(!python_sample("print('multiple\\nlines')"));
     CHECK(!python_sample("import sys; sys.exit(2)"));
     CHECK(python_sample("import os;print('OK' if len(os.environ)<=3 else 'leak')")=="OK");
+#endif
     auto config = dir/"widgets.lua", adapter = dir/"widgets"/"meter.py", sentinel = dir/"ran";
     put(adapter,"from pathlib import Path\nPath('"+sentinel.string()+"').touch()\nprint('test')\n");
     put(config,"return {{python='meter.py',text='disabled'}}");
     { WidgetService s; CHECK(s.start(config,dir/"sys",false));
       auto next=receive(s); CHECK(next.size()==1 && next[0].text=="disabled" && next[0].state==Signal::Unknown);
       CHECK(!fs::exists(sentinel)); }
+#ifdef RIFT_ENABLE_PYTHON_WIDGETS
     { WidgetService s; CHECK(s.start(config,dir/"sys",true)); auto next=receive(s);
       CHECK(next.size()==1 && next[0].text=="test" && fs::exists(sentinel));
       CHECK(chmod(adapter.c_str(),0666)==0); s.reload();
@@ -154,6 +157,16 @@ void adapters(const fs::path& dir) {
       put(config,"while true do end"); s.reload(); CHECK(poll(&p,1,150)==0 && s.consume()[0].text=="saved");
       fs::remove(config); s.reload(); CHECK(receive(s).size()==2);
     }
+#else
+    // A portable config still works; runtime opt-in cannot enable a compiled-out adapter.
+    { WidgetService s; CHECK(s.start(config,dir/"sys",true));
+      auto next=receive(s); CHECK(next.size()==1 && next[0].text=="disabled" && next[0].state==Signal::Unknown);
+      CHECK(!fs::exists(sentinel));
+      put(config,"return {'wifi', {python='meter.py'}}"); s.reload();
+      next=receive(s); CHECK(next.size()==2 && next[0].icon=="wifi" && next[1].text=="?");
+      CHECK(!fs::exists(sentinel));
+    }
+#endif
 }
 }
 int main(int argc,char** argv) {
@@ -175,6 +188,6 @@ int main(int argc,char** argv) {
         auto b=render(180,28,Style{},{},{{"wifi","",Signal::On}});
         CHECK(a.argb!=b.argb && b.argb!=render(180,28,Style{},{}).argb);
         CHECK(render(1,1,Style{},{},{{"","long"}}).argb.size()==1);
-        std::puts("widget status, Lua bounds, Python trust/limits, atomic reload and rendering PASS");
+        std::puts("widget status, Lua bounds, Python adapter policy, atomic reload and rendering PASS");
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }
 }

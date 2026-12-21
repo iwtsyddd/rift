@@ -4,6 +4,15 @@ project(rift LANGUAGES C CXX)
 # Display version; keep the leading zero rather than treating it as SemVer.
 set(RIFT_VERSION "0.09.8")
 
+option(RIFT_ENABLE_CALCULATOR "Build the Eidos launcher calculator" ON)
+option(RIFT_ENABLE_EMOJI "Build the Eidos launcher emoji picker" ON)
+option(RIFT_ENABLE_PYTHON_WIDGETS "Build support for trusted Python widget adapters" ON)
+foreach(feature CALCULATOR EMOJI PYTHON_WIDGETS)
+    if(RIFT_ENABLE_${feature})
+        add_compile_definitions(RIFT_ENABLE_${feature}=1)
+    endif()
+endforeach()
+
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-server)
@@ -23,8 +32,11 @@ add_custom_command(OUTPUT relative-pointer-client.h relative-pointer-code.c
     COMMAND "${SCANNER}" client-header "${REL_XML}" relative-pointer-client.h
     COMMAND "${SCANNER}" private-code "${REL_XML}" relative-pointer-code.c
     DEPENDS "${REL_XML}" VERBATIM)
-add_executable(rift src/bindings.cpp src/config_file.cpp src/launcher.cpp src/catalog_files.cpp src/launcher_icons.cpp src/launcher_render.cpp src/theme.cpp src/eidos.cpp src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/main.cpp src/nested.cpp src/layout.cpp src/output.c src/outline.c)
-set(WIDGET_SOURCES src/quick.cpp src/quick_command.cpp src/widget_config.cpp src/widget_linux.cpp src/widget_python.cpp src/widget_service.cpp)
+add_executable(rift src/bindings.cpp src/config_file.cpp src/launcher.cpp src/catalog_files.cpp src/launcher_icons.cpp src/launcher_render.cpp src/theme.cpp src/eidos.cpp src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/main.cpp src/nested.cpp src/nested_input.cpp src/nested_window.cpp src/nested_shell.cpp src/nested_theme.cpp src/layout.cpp src/output.c src/outline.c)
+set(WIDGET_SOURCES src/quick.cpp src/quick_command.cpp src/widget_config.cpp src/widget_linux.cpp src/widget_service.cpp)
+if(RIFT_ENABLE_PYTHON_WIDGETS)
+    list(APPEND WIDGET_SOURCES src/widget_python.cpp)
+endif()
 target_sources(rift PRIVATE ${WIDGET_SOURCES} src/quick_view.cpp)
 target_link_libraries(rift PRIVATE Threads::Threads)
 target_include_directories(rift PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")

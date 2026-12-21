@@ -3,6 +3,7 @@
 using namespace rift::eidos;
 #define CHECK(test) do { if (!(test)) { std::cerr << __LINE__ << ": " #test "\n"; return 1; } } while (0)
 int main() {
+#ifdef RIFT_ENABLE_CALCULATOR
     struct Example { const char *input,*value; };
     for (auto [input,value]:{Example{"2+3*4","14"},{"=(2+3)*4","20"},{"=20/5/2","2"},
          {"=2--3","5"},{"=  1 + -(2 * -3.5) ","8"},{"=0/5","0"},{"=-0","0"},
@@ -19,8 +20,15 @@ int main() {
     CHECK(search_tools("=1/0").notice=="Cannot divide by zero");
     CHECK(search_tools("="+std::string(25,'(')+"2"+std::string(25,')')).rows.empty());
     CHECK(search_tools("="+std::string(257,'1')).rows.empty());
+#else
+    for (auto term:{"=1+2","2+3*4","="}) {
+        auto r=search_tools(term);
+        CHECK(r.mode==SearchMode::apps && r.rows.empty() && r.notice.empty());
+    }
+#endif
     for (auto term:{"","  ","2","2048","foo-2","firefox","3d-printer","c++"})
         CHECK(search_tools(term).mode==SearchMode::apps);
+#ifdef RIFT_ENABLE_EMOJI
     auto all=search_tools(":");
     CHECK(all.mode==SearchMode::emoji && all.rows.size()>=48);
     for (auto term:{":wave",": WAVE",":ПрИвЕт",":👋"}) {
@@ -30,4 +38,10 @@ int main() {
     CHECK(search_tools(":heart").rows.size()>1);
     CHECK(search_tools(":coder").rows.front().value=="🧑‍💻");
     CHECK(search_tools(":not-an-emoji").rows.empty());
+#else
+    for (auto term:{":",":wave",":👋"}) {
+        auto r=search_tools(term);
+        CHECK(r.mode==SearchMode::apps && r.rows.empty() && r.notice.empty());
+    }
+#endif
 }

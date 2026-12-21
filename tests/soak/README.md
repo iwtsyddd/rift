@@ -27,7 +27,7 @@ when running. No CMake, compositor, system or host settings are changed.
   `--render-node /dev/dri/renderD128` to use an installed Vulkan driver on
   a render node (no KMS/seat), or `--baseline` only with the pre-fix binary
   to reproduce the stretching. Screenshots and results stay in its scratch dir.
-- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
+- **theme-reload.py PARENT RIFT** checks that the live panel retains the\n  previous theme when a GLSL reload fails, then updates on successful compilation.\n- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
   and tests click routing, hidden window counts, focus, grabs and fullscreen.
   Append `--tiny` to verify all nine desks on a 42-pixel-wide private output.
 - **quick.py** is a separate [quick-settings acceptance test](../../docs/quick-settings.md#verify-without-touching-your-desktop). The parent accepts synthetic clicks as well as keys, all from its private pipe.

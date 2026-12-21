@@ -3,7 +3,9 @@
 Set `effect = "effects/prism.frag"` in your Rift style table and copy
 [`prism.frag`](../themes/effects/prism.frag) to that subdirectory alongside
 the style file. Removing the field disables the effect. Use the style reload
-shortcut to apply edits.
+shortcut to apply edits. Hot reload compiles changed GLSL in a separate worker
+while the current style remains active. A compile error or timeout keeps the
+previous style and effect. A newer reload supersedes an unfinished one.
 
 An effect file is a GLSL ES 1.00 fragment snippet. It declares
 `vec4 rift_effect(vec2 uv)` (no `#version` or `main`). `uv` is normalized

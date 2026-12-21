@@ -559,38 +559,37 @@ static bool paint_output(struct rift_output *g) {
     wlr_output_state_finish(&state);
     return ok;
 }
-bool rift_output_effect(struct rift_output *g, const char *source, const char **error) {
-    static char detail[RIFT_EFFECT_ERROR];
-    *error = NULL;
-    if (!source && !g->effect) return true;
-    if (source && g->effect_source && strcmp(source, g->effect_source) == 0) return true;
-    struct wlr_texture *next = NULL;
-    char *copy = NULL;
-    if (source) {
-        uint32_t pixels[RIFT_EFFECT_SIZE * RIFT_EFFECT_SIZE];
-        if (!rift_effect_bake_isolated(source, pixels, detail)) {
-            *error = detail;
-            return false;
-        }
-        copy = strdup(source);
-        if (copy) next = wlr_texture_from_pixels(g->renderer, DRM_FORMAT_ARGB8888,
-            RIFT_EFFECT_SIZE * 4, RIFT_EFFECT_SIZE, RIFT_EFFECT_SIZE, pixels);
-        if (!next) {
-            free(copy);
-            *error = "cannot upload GLSL effect texture";
-            return false;
-        }
+bool rift_output_prepare_effect(struct rift_output *g, const char *source,
+        const uint32_t *pixels, struct rift_prepared_effect *next) {
+    *next = (struct rift_prepared_effect){0};
+    if (!source) return true;
+    if (!pixels) return false;
+    next->source = strdup(source);
+    if (next->source) next->texture = wlr_texture_from_pixels(g->renderer, DRM_FORMAT_ARGB8888,
+        RIFT_EFFECT_SIZE * 4, RIFT_EFFECT_SIZE, RIFT_EFFECT_SIZE, pixels);
+    if (!next->texture) {
+        rift_output_discard_effect(next);
+        return false;
     }
+    next->animated = rift_effect_is_animated(source);
+    return true;
+}
+void rift_output_discard_effect(struct rift_prepared_effect *next) {
+    if (next->texture) wlr_texture_destroy(next->texture);
+    free(next->source);
+    *next = (struct rift_prepared_effect){0};
+}
+void rift_output_install_effect(struct rift_output *g, struct rift_prepared_effect *next) {
     if (g->effect) wlr_texture_destroy(g->effect);
     free(g->effect_source);
-    g->effect_source = copy;
-    g->effect = next;
-    g->effect_animated = rift_effect_is_animated(source);
+    g->effect = next->texture;
+    g->effect_source = next->source;
+    g->effect_animated = next->animated;
+    *next = (struct rift_prepared_effect){0};
     if (g->viewport && g->output) {
         wlr_damage_ring_add_whole(&g->viewport->damage_ring);
         rift_schedule_frame(g);
     }
-    return true;
 }
 bool rift_output_frame(struct rift_output *g) {
     if (!paint_output(g)) return false;
