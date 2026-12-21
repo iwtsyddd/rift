@@ -1,0 +1,45 @@
+# Opt-in nested soak
+
+No real desktop session is required. A private wlroots headless/Pixman parent
+hosts one unmodified Rift process at 1280×720. The parent reads keyboard
+events only from a pipe; it does not open a host Wayland socket, VT, KMS
+output or hardware seat. Clients use a fresh mode-0700 runtime/home, an
+isolated catalog and no session or system bus. No downloads or installation.
+
+Requires the existing Linux build dependencies (including wlroots 0.20.2+ in
+the 0.20 series), Python 3 + Pillow, grim, Kitty and Vim. Requires Linux
+`/proc/PID/smaps_rollup`. From the repository root:
+
+```sh
+parent_build=$(mktemp -d)
+tests/soak/build-parent.sh "$parent_build"
+python3 tests/soak/run.py "$parent_build/rift-qa-parent" /path/to/build/rift soak 1800
+```
+
+If using a privately extracted wlroots package, set its lib/pkgconfig directory
+in `PKG_CONFIG_PATH` when building and its lib directory in `LD_LIBRARY_PATH`
+when running. No CMake, compositor, system or host settings are changed.
+
+- **bench** runs the common 09.5/09.6 path: open two actual Kitty terminals
+  through a shortcut and the application launcher, verify tiling and routed
+  keyboard input, open/close Eidos, and exit both clients.
+- **workspaces** adds sending without following, switching, an empty workspace,
+  restoration of keyboard input, legacy binding precedence and an exact file
+  edit through a third Kitty running real Vim.
+- **soak** repeats checked switches on two workspaces roughly every 20 seconds,
+  periodically saves an edit in Vim and closes/relaunches a terminal. The
+  requested monotonic duration starts after the short checks; there is no
+  accelerated-clock mode. Short durations are diagnostics, not long soaks.
+
+The runner prints its own private `/tmp/…` directory. Only that directory holds
+run evidence (screenshots, child logs and `report.json`; `partial.json` while
+soaking); remove it and the temporary parent build when no longer needed.
+Failures are not passes. Run with assertions enabled, not Python `-O`.
+
+RSS/PSS/private are five-sample medians in KiB for the **Rift process only**.
+PSS shares mapped memory proportionally; exclude parent, apps and GPU memory.
+Compare the same release flags, app versions, fixture and host conditions;
+alternate binaries and do not leave other Rift instances running for A/B.
+The timing sample measures a pipe write to a new wrapper buffer and the next
+**virtual** presentation notification during launcher open. It is not a GPU
+frame time, hardware FPS, physical input-to-photon time, or a leak proof.

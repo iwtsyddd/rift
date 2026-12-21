@@ -1,0 +1,218 @@
+/* Private headless wlroots 0.20 test parent. No host Wayland socket, DRM backend or libinput seat.
+ * Accepts key events on its inherited pipe only. Headless presentation events
+ * are labeled virtual (not a monitor or hardware timing measurement). */
+#define _POSIX_C_SOURCE 200809L
+#ifdef NDEBUG
+#error "Acceptance checks must not be compiled out"
+#endif
+#include <assert.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/pixman.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_presentation_time.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_screencopy_v1.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <xkbcommon/xkbcommon.h>
+
+enum { W = 1280, H = 720 };
+static struct wl_display *d;
+static struct wlr_scene *s;
+static struct wlr_output *o;
+static struct wlr_scene_output *so;
+static struct wlr_keyboard kb;
+static struct wlr_seat *seat;
+static struct wlr_xdg_toplevel *t;
+static struct wl_listener lf, lp, lt, lc, lm, ld, lk, lmods;
+static uint64_t ns(void) {
+  struct timespec n;
+  clock_gettime(CLOCK_MONOTONIC, &n);
+  return 1000000000ull * n.tv_sec + n.tv_nsec;
+}
+static void frame(struct wl_listener *l, void *x) {
+  (void)l;
+  (void)x;
+  assert(wlr_scene_output_commit(so, NULL));
+  struct timespec n;
+  clock_gettime(CLOCK_MONOTONIC, &n);
+  wlr_scene_output_send_frame_done(so, &n);
+}
+static void present(struct wl_listener *l, void *x) {
+  (void)l;
+  struct wlr_output_event_present *e = x;
+  if (e->presented)
+    printf("P %llu %u\n", (unsigned long long)ns(), e->commit_seq);
+}
+static void key(struct wl_listener *l, void *x) {
+  (void)l;
+  struct wlr_keyboard_key_event *e = x;
+  wlr_seat_keyboard_notify_key(seat, e->time_msec, e->keycode, e->state);
+}
+static void mods(struct wl_listener *l, void *x) {
+  (void)l;
+  (void)x;
+  wlr_seat_keyboard_notify_modifiers(seat, &kb.modifiers);
+}
+static void commit(struct wl_listener *l, void *x) {
+  (void)l;
+  (void)x;
+  if (t->base->initial_commit) {
+    wlr_xdg_toplevel_set_size(t, W, H);
+    wlr_xdg_toplevel_set_activated(t, true);
+  }
+  if (t->base->surface->current.committed & WLR_SURFACE_STATE_BUFFER)
+    printf("B %llu %dx%d\n", (unsigned long long)ns(), t->base->surface->current.width, t->base->surface->current.height);
+}
+static void map(struct wl_listener *l, void *x) {
+  (void)l;
+  (void)x;
+  assert(t->app_id && !strcmp(t->app_id, "org.rift.Nested"));
+  wlr_seat_keyboard_notify_enter(seat, t->base->surface, kb.keycodes,
+                                 kb.num_keycodes, &kb.modifiers);
+  puts("MAPPED");
+}
+static void gone(struct wl_listener *l, void *x) {
+  (void)l;
+  (void)x;
+  wl_list_remove(&lc.link);
+  wl_list_remove(&lm.link);
+  wl_list_remove(&ld.link);
+  t = NULL;
+  puts("GONE");
+}
+#define LIST(sig, lis, fn)                                                     \
+  do {                                                                         \
+    (lis).notify = fn;                                                         \
+    wl_signal_add(sig, &(lis));                                                \
+  } while (0)
+static void top(struct wl_listener *l, void *x) {
+  (void)l;
+  assert(!t);
+  t = x;
+  assert(wlr_scene_xdg_surface_create(&s->tree, t->base));
+  LIST(&t->base->surface->events.commit, lc, commit);
+  LIST(&t->base->surface->events.map, lm, map);
+  LIST(&t->events.destroy, ld, gone);
+}
+static int input(int fd, uint32_t mask, void *x) {
+  (void)x;
+  if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+    wl_display_terminate(d);
+    return 0;
+  }
+  uint8_t b[128];
+  ssize_t n = read(fd, b, sizeof(b));
+  if (n <= 0) {
+    wl_display_terminate(d);
+    return 0;
+  }
+  for (int i = 0; i < n; ++i) {
+    unsigned k = b[i] & 127;
+    unsigned v = b[i] >> 7;
+    struct wlr_keyboard_key_event e = {.keycode = k,
+                                       .state = v,
+                                       .update_state = true,
+                                       .time_msec = ns() / 1000000};
+    wlr_keyboard_notify_key(&kb, &e);
+  }
+  return 0;
+}
+static int stop(int signo, void *display) {
+  (void)signo;
+  wl_display_terminate(display);
+  return 0;
+}
+int main(void) {
+  assert(!getenv("WAYLAND_DISPLAY") && !getenv("WAYLAND_SOCKET") &&
+         !getenv("DISPLAY"));
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  d = wl_display_create();
+  assert(d);
+  struct wl_event_loop *loop = wl_display_get_event_loop(d);
+  struct wlr_backend *b = wlr_headless_backend_create(loop);
+  assert(b);
+  struct wlr_renderer *r = wlr_pixman_renderer_create();
+  assert(r && wlr_renderer_init_wl_shm(r, d));
+  struct wlr_allocator *a = wlr_allocator_autocreate(b, r);
+  assert(a);
+  assert(wlr_compositor_create(d, 6, r) && wlr_subcompositor_create(d) &&
+         wlr_data_device_manager_create(d));
+  struct wlr_xdg_shell *shell = wlr_xdg_shell_create(d, 6);
+  assert(shell);
+  LIST(&shell->events.new_toplevel, lt, top);
+  assert(wlr_screencopy_manager_v1_create(d));
+  assert(wlr_presentation_create(d, b, 2));
+  seat = wlr_seat_create(d, "qa-virtual");
+  static const struct wlr_keyboard_impl impl = {.name = "qa-virtual"};
+  wlr_keyboard_init(&kb, &impl, "private pipe keyboard");
+  struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+  struct xkb_rule_names rules = {.layout = "us"};
+  struct xkb_keymap *km =
+      xkb_keymap_new_from_names(ctx, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
+  assert(wlr_keyboard_set_keymap(&kb, km));
+  wlr_keyboard_set_repeat_info(&kb, 0, 500);
+  wlr_seat_set_keyboard(seat, &kb);
+  wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_KEYBOARD);
+  LIST(&kb.events.key, lk, key);
+  LIST(&kb.events.modifiers, lmods, mods);
+  o = wlr_headless_add_output(b, W, H);
+  assert(o && wlr_output_init_render(o, a, r));
+  s = wlr_scene_create();
+  assert(s);
+  struct wlr_output_layout *layout = wlr_output_layout_create(d);
+  assert(wlr_xdg_output_manager_v1_create(d, layout));
+  struct wlr_scene_output_layout *sol =
+      wlr_scene_attach_output_layout(s, layout);
+  assert(wlr_backend_start(b));
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  wlr_output_state_set_enabled(&state, true);
+  wlr_output_state_set_custom_mode(&state, W, H, 60000);
+  assert(wlr_output_commit_state(o, &state));
+  wlr_output_state_finish(&state);
+  struct wlr_output_layout_output *lo = wlr_output_layout_add(layout, o, 0, 0);
+  so = wlr_scene_output_create(s, o);
+  assert(lo && so);
+  wlr_scene_output_layout_add_output(sol, lo, so);
+  LIST(&o->events.frame, lf, frame);
+  LIST(&o->events.present, lp, present);
+  assert(wl_display_add_socket(d, "qa-outer") == 0);
+  assert(
+      wl_event_loop_add_fd(loop, STDIN_FILENO, WL_EVENT_READABLE, input, NULL));
+  assert(wl_event_loop_add_signal(loop, SIGINT, stop, d));
+  assert(wl_event_loop_add_signal(loop, SIGTERM, stop, d));
+  puts("READY");
+  wl_display_run(d);
+  wl_display_destroy_clients(d);
+  wl_list_remove(&lt.link);
+  wl_list_remove(&lf.link);
+  wl_list_remove(&lp.link);
+  wl_list_remove(&lk.link);
+  wl_list_remove(&lmods.link);
+  wlr_seat_set_keyboard(seat, NULL);
+  wlr_keyboard_finish(&kb);
+  xkb_keymap_unref(km);
+  xkb_context_unref(ctx);
+  wlr_scene_node_destroy(&s->tree.node);
+  wlr_output_layout_destroy(layout);
+  wlr_backend_destroy(b);
+  wlr_allocator_destroy(a);
+  wlr_renderer_destroy(r);
+  wl_display_destroy(d);
+  puts("DONE");
+  return 0;
+}
