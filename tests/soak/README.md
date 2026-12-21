@@ -26,11 +26,18 @@ when running. No CMake, compositor, system or host settings are changed.
   and child exit, and a custom/disabled close. Add
   `--render-node /dev/dri/renderD128` to use an installed Vulkan driver on
   a render node (no KMS/seat), or `--baseline` only with the pre-fix binary
-  to reproduce the stretching. Screenshots and results stay in its scratch dir.
+  to reproduce the stretching. Add `--pacing` for repeated focus, open/retile
+  and close/retile with per-commit damaged pixels, time from the test action,
+  compositor main-thread CPU time and a quiet idle check. `--pacing report`
+  measures older binaries without requiring local damage. The open sample
+  includes launching Kitty; neither clock measures physical input-to-photon.
+  Screenshots and results stay in its scratch dir.
 - **theme-reload.py PARENT RIFT** checks that the live panel retains the\n  previous theme when a GLSL reload fails, then updates on successful compilation.\n- **desk-strip.py** takes the same parent and Rift paths. It captures the actual strip
   and tests sparse workspace IDs, hidden empty workspaces, click routing, focus,
   grabs and fullscreen. Append `--tiny` to verify every keyboard shortcut and
   the single current workspace marker on a 42-pixel-wide private output.
+  `--motion-popup` instead checks removal of an out-of-tile native popup
+  while a Lua open track holds its parent at 65% scale.
 - **wallpaper.py PARENT RIFT** uses synthetic PNGs and a private 1080p Pixman
   parent. It checks center-cover after two live resizes, one file open per
   changed image, no extra opens on unchanged reload or at idle, full-theme

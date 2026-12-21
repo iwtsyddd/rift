@@ -23,6 +23,8 @@ ap.add_argument("parent", type=Path)
 ap.add_argument("rift", type=Path)
 ap.add_argument("--render-node")
 ap.add_argument("--baseline", action="store_true")
+ap.add_argument("--pacing", nargs="?", const="check", choices=("report","check"),
+                help="measure wrapper commits and damage without capture; use 'report' for older binaries")
 a = ap.parse_args()
 q = Path(tempfile.mkdtemp(prefix="rift-tiles-"))
 print(q, flush=True)
@@ -127,9 +129,51 @@ def close_trace(p,n,box,action,tag):
     report[tag]=samples
     return [s for s in samples if s[1] and s[2] and 105<s[3]<240]
 def key(k): send(bytes([k|128,k]))
+def measure_motion():
+    # The parent measures actual child buffer commits; its virtual vblank is
+    # not a physical scan-out or a keyboard-to-photon benchmark.
+    (cfg/"rift/style.lua").write_text("return {animations={focus='pulse'}}")
+    chord(19); time.sleep(.45)
+    results = []
+    def sample(kind, action, settle):
+        # Main-thread CPU, not time spent by the app / GPU / test parent.
+        runtime = Path(f"/proc/{wm.pid}/schedstat")
+        cpu = int(runtime.read_text().split()[0])
+        start = time.monotonic_ns()
+        action()
+        time.sleep(settle)
+        stop = time.monotonic_ns()
+        stamps = [(int(t),int(area)) for t,area in
+                  re.findall(r"^D (\d+) (\d+)$", (q/"parent.log").read_text(), re.M)
+                  if start <= int(t) < stop]
+        assert stamps or kind == "idle", (kind,"no commits from Rift")
+        results.append({"event":kind, "rift_main_cpu_ms":round((int(runtime.read_text().split()[0])-cpu)/1e6,3),
+            "commits_ms_pixels":[[round((t-start)/1e6,2), area] for t,area in stamps]})
+    for _ in range(8): sample("focus",lambda:chord(36),.24)
+    for i in range(3):
+        sample("close",lambda:chord(16),.49)
+        assert clients["d"].wait(2)==0
+        (q/"d.input").unlink()
+        def open_d():
+            clients["d"]=spawn("d-paced-"+str(i),cmd("d"),inner)
+            ready("d")
+        sample("open",open_d,.48)
+    sample("idle",lambda:None,.42)
+    assert not results[-1]["commits_ms_pixels"], "unexpected idle redraw"
+    report["motion_samples"]=results
+    if a.pacing == "check":
+        # A pulse on one quarter tile must not repaint the other three.
+        for r in results:
+            if r["event"] == "focus":
+                areas = sorted(area for _, area in r["commits_ms_pixels"])
+                assert areas[len(areas)//2] < 1860*1000//2, ("full output for focus",areas)
+    (cfg/"rift/style.lua").write_text("return {}")
+    chord(19); time.sleep(.28)
+
 report={"renderer":env["RIFT_RENDERER"], "baseline":a.baseline}
 try:
     pe=dict(env)
+    if a.pacing: pe["RIFT_QA_DAMAGE"]="1"
     if a.render_node: pe["RIFT_QA_RENDER_NODE"]=a.render_node
     parent=spawn("parent",[a.parent.resolve(),"1860x1000"],pe)
     wait(lambda:(run/"qa-outer").is_socket(),"private headless parent")
@@ -143,6 +187,8 @@ try:
     clients={}
     for n in "bcd":
         clients[n]=spawn(n,cmd(n),inner); ready(n); time.sleep(.32)
+        # A child writing "ready" is not a presentation of its glyphs.
+        wait(lambda:info(shot(),n)[3]>245,"new Kitty pixels "+n)
         state=snapshot({"b":"two","c":"three","d":"four"}[n])
         if not a.baseline:
             assert all(state[k][1:3]==ref[1:3] for k in "abcd" if state[k][0]), (ref,state)
@@ -152,6 +198,7 @@ try:
     if not a.baseline: assert state["d"][0][0]>930 and state["d"][0][1]>490
     # Stop only our private Kitty B (including its Wayland dispatch). Close
     # D by Rift's normal shortcut; close C by pressing x in its terminal.
+    if a.pacing: measure_motion()
     slow=clients["b"]; slow.send_signal(signal.SIGSTOP)
     dframes=close_trace(clients["d"],"d",state["d"][0],lambda:chord(16),"close-shortcut")
     if not a.baseline: assert dframes,report["close-shortcut"]

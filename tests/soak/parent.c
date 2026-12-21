@@ -82,8 +82,18 @@ static void commit(struct wl_listener *l, void *x) {
     wlr_xdg_toplevel_set_size(t, W, H);
     wlr_xdg_toplevel_set_activated(t, true);
   }
-  if (t->base->surface->current.committed & WLR_SURFACE_STATE_BUFFER)
-    printf("B %llu %dx%d\n", (unsigned long long)ns(), t->base->surface->current.width, t->base->surface->current.height);
+  if (t->base->surface->current.committed & WLR_SURFACE_STATE_BUFFER) {
+    unsigned long long when = ns();
+    printf("B %llu %dx%d\n", when, t->base->surface->current.width, t->base->surface->current.height);
+    if (getenv("RIFT_QA_DAMAGE")) {
+      int n = 0;
+      const pixman_box32_t *rects = pixman_region32_rectangles(&t->base->surface->buffer_damage, &n);
+      unsigned long long area = 0;
+      for (int i = 0; i < n; ++i)
+        area += (unsigned long long)(rects[i].x2 - rects[i].x1) * (rects[i].y2 - rects[i].y1);
+      printf("D %llu %llu\n", when, area);
+    }
+  }
 }
 static void map(struct wl_listener *l, void *x) {
   (void)l;

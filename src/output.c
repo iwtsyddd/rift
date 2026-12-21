@@ -190,7 +190,7 @@ static bool transformed(const struct rift_window_scene *win) {
     return win->content_scale != 1.0 ||
         win->x != win->root->node.x || win->y != win->root->node.y;
 }
-static void damage_window(struct rift_window_scene *win) {
+static void damage_window(const struct rift_window_scene *win) {
     if (!win->output->output || win->width <= 0 || win->height <= 0) return;
     wlr_damage_ring_add_box(&win->output->viewport->damage_ring,
         &(struct wlr_box){win->x, win->y, win->width, win->height});
@@ -287,9 +287,9 @@ void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xd
     if (visible != win->root->node.enabled) invalidate(win);
     wlr_scene_node_set_enabled(&win->root->node, visible);
     if (win->output->output && was_transformed && (!visible || !transformed(win))) {
-        // Clear transformed popups, which may have extended outside the tile.
-        wlr_damage_ring_add_whole(&win->output->viewport->damage_ring);
-        rift_schedule_frame(win->output);
+        // Repaint the last pose even if a rounded position didn't change.
+        // paint_output separately handles unbounded transformed popups.
+        invalidate(win);
     }
 }
 void rift_window_destroy(struct rift_window_scene *win) {
@@ -644,17 +644,25 @@ static bool paint_output(struct rift_output *g) {
     // The compositor owns one untransformed scale-1 output. Keep the
     // scene's cropped surface geometry, stacking, damage ring and callbacks.
     struct wlr_damage_ring *ring = &g->viewport->damage_ring;
-    // wlroots tracks damage in the underlying, untransformed scene. A
-    // requested frame must also cover scaled content and floating popups.
-    // This does not schedule frames on its own.
+    // wlroots tracks commits in scene coordinates, but animation poses are
+    // rendered in output coordinates. Main content and borders are clipped
+    // to the tile. update_shape / unmap damage the old tile before moving.
+    // Native popups can extend outside it: redraw conservatively while one
+    // is transformed and once after it disappears (even if it was destroyed).
+    bool popup = false;
     struct wlr_scene_node *node;
     wl_list_for_each(node, &g->scene->tree.children, link) {
         const struct rift_window_scene *win = node->data;
-        if (win && node->enabled && transformed(win)) {
-            wlr_damage_ring_add_whole(ring);
-            break;
+        if (!win || !node->enabled || !transformed(win)) continue;
+        struct wlr_scene_node *part;
+        wl_list_for_each(part, &win->root->children, link) {
+            if (part != &win->content->node && part->enabled) { popup = true; break; }
         }
+        if (popup) break;
+        damage_window(win);
     }
+    if (popup || g->transformed_popup) wlr_damage_ring_add_whole(ring);
+    g->transformed_popup = popup;
     if (!g->output->needs_frame && !pixman_region32_not_empty(&ring->current)) return true;
     struct wlr_output_state state;
     wlr_output_state_init(&state);

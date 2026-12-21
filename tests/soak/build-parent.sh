@@ -10,4 +10,4 @@ wayland-scanner server-header "$protocols/stable/xdg-shell/xdg-shell.xml" xdg-sh
 # --define-prefix also supports a privately extracted wlroots development package.
 cc -std=c11 -O2 -Wall -Wextra -DWLR_USE_UNSTABLE -I. -Wl,-rpath-link,"$(pkg-config --define-prefix --variable=libdir wlroots-0.20)" \
     "$src/parent.c" -o rift-qa-parent \
-    $(pkg-config --define-prefix --cflags --libs wlroots-0.20 wayland-server xkbcommon)
+    $(pkg-config --define-prefix --cflags --libs wlroots-0.20 wayland-server xkbcommon pixman-1)

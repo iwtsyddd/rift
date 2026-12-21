@@ -50,6 +50,15 @@ static pixman_region32_t *fringe(struct rift_outline *a, unsigned outer, unsigne
     return &f->clip;
 }
 
+// Consecutive pixels with the same two coverages form a single span. The
+// mirrored spans have identical 8x8 subsamples; don't union each pixel into
+// a Pixman region separately on every animated resize.
+static unsigned coverage(int r, int d, int x, int y) {
+    unsigned outer = quarter(r, x, y);
+    unsigned inner = d == 0 ? outer : x < d || y < d ? 0 : quarter(r-d, x-d, y-d);
+    return outer * (RIFT_COVERAGE_STEPS+1) + (outer-inner);
+}
+
 bool rift_outline_build(struct rift_outline *a, int x, int y, int w, int h, int r, int d) {
     pixman_region32_clear(&a->core);
     for (unsigned i = 1; i <= RIFT_COVERAGE_STEPS; ++i) pixman_region32_clear(&a->ring[i]);
@@ -74,17 +83,24 @@ bool rift_outline_build(struct rift_outline *a, int x, int y, int w, int h, int 
             pixman_region32_fini(&interior);
         }
     }
-    for (int j = 0; j < r; ++j) for (int i = 0; i < r; ++i) {
-        unsigned outer = quarter(r, i, j);
-        if (!outer) continue;
-        unsigned inner = d == 0 ? outer : i < d || j < d ? 0 : quarter(r-d, i-d, j-d);
-        unsigned ring = outer - inner;
-        pixman_region32_t *content = outer == RIFT_COVERAGE_STEPS ? &a->core : fringe(a, outer, ring);
-        if (!content) return false;
-        int px[] = { x+i, x+w-1-i }, py[] = { y+j, y+h-1-j };
-        for (int cy = 0; cy < 2; ++cy) for (int cx = 0; cx < 2; ++cx) {
-            add(content, px[cx], py[cy], 1, 1);
-            if (ring) add(&a->ring[ring], px[cx], py[cy], 1, 1);
+    for (int j = 0; j < r; ++j) {
+        int begin = 0;
+        unsigned prev = coverage(r, d, 0, j);
+        for (int i = 1; i <= r; ++i) {
+            unsigned next = i < r ? coverage(r, d, i, j) : 0;
+            if (prev == next) continue;
+            unsigned outer = prev / (RIFT_COVERAGE_STEPS+1), ring = prev % (RIFT_COVERAGE_STEPS+1);
+            if (outer) {
+                pixman_region32_t *content = outer == RIFT_COVERAGE_STEPS ? &a->core : fringe(a, outer, ring);
+                if (!content) return false;
+                int px[] = { x+begin, x+w-i }, py[] = { y+j, y+h-1-j };
+                for (int cy = 0; cy < 2; ++cy) for (int cx = 0; cx < 2; ++cx) {
+                    add(content, px[cx], py[cy], i-begin, 1);
+                    if (ring) add(&a->ring[ring], px[cx], py[cy], i-begin, 1);
+                }
+            }
+            begin = i;
+            prev = next;
         }
     }
     return true;

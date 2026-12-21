@@ -15,7 +15,8 @@ from PIL import Image, ImageChops
 assert __debug__
 parent, rift = (Path(a).resolve() for a in sys.argv[1:3])
 tiny=sys.argv[3:]==["--tiny"]
-assert tiny or not sys.argv[3:]
+motion_popup=sys.argv[3:]==["--motion-popup"]
+assert tiny or motion_popup or not sys.argv[3:]
 here = Path(__file__).resolve().parent
 q = Path(tempfile.mkdtemp(prefix='eidos-desk-strip-'))
 print(q, flush=True)
@@ -84,6 +85,27 @@ try:
     sock=run/('rift-'+str(wm.pid))
     wait(lambda:sock.is_socket() and 'MAPPED' in log('parent'),'nested display')
     child=dict(env,WAYLAND_DISPLAY=str(sock))
+    if motion_popup:
+        # A real popup beyond a scaled root must still repaint and disappear
+        # while the tile is held in the same transformed pose. A tile-only
+        # damage policy leaves a patch of magenta outside its bounds.
+        (cfg/'style.lua').write_text("""return {animations={open={duration_ms=2000,
+            keyframes={{at=0,scale=.65},{at=.94,scale=.65},{at=1}}}}}""")
+        chord(19); time.sleep(.12)
+        cl=start('scaled',[q/'probe','scaled','ff243842'],child)
+        screen((36,56,66))
+        write(cl,b'seam\n')
+        def magenta(im):
+            r,g,b=im.split()
+            return ImageChops.subtract(ImageChops.darker(r,b),g).point(lambda x:255 if x>220 else 0).getbbox()
+        box=wait(lambda:magenta(snap()),'popup outside the scaled root')
+        x,y,X,Y=box
+        assert X-x in (30,31,32) and 19 <= Y-y <= 22, box
+        write(cl,b'dismiss\n'); wait(lambda:'DISMISSED' in log('scaled'),'dismissed popup')
+        wait(lambda:not magenta(snap()),'transformed popup left stale pixels')
+        assert snap().getpixel((X-4,(y+Y)//2))==(0,0,0), 'old popup area not back to wallpaper'
+        print('PASS: dismissing an out-of-tile xdg_popup repaints its old transformed footprint')
+        sys.exit(0)
     b=wait(accent_box,'strip')
     center=(b[0]+b[2])//2
     if tiny:

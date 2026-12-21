@@ -26,6 +26,7 @@ struct rift_output {
     struct wlr_texture *panel, *overlay, *wallpaper;
     uint32_t wallpaper_color;
     bool wallpaper_hidden;
+    bool transformed_popup; // last paint included an unclipped popup in an animation
     struct wlr_texture *effect;
     char *effect_source;
     bool effect_animated;
