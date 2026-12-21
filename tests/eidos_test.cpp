@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
     style.foreground=0x9de653ff;
     const auto empty=render(700,28,style,{}).argb;
     std::vector<std::vector<std::uint32_t>> masks;
-    for (const auto* key : {"wifi","bluetooth","network","speaker","mute","bell","bell-off","keyboard",
+    for (const auto* key : {"wifi","bluetooth","network","ethernet","speaker","mute","bell","bell-off","keyboard",
                             "clock","battery","sun","music","moon"}) {
         const auto row=render(700,28,style,{},{{key,"",Signal::On}},&hits);
         if(hits.status_left!=668) return 1;

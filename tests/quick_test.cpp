@@ -158,13 +158,19 @@ int main() {
     auto light = *get(Kind::Backlight);
     assert(light.value == "50%" && light.buttons.size() == 2);
     assert(light.buttons[1].command.back() == "440");
-    std::filesystem::create_directories(root / "net" / "eth0" / "device");
-    put("net/eth0/type", "1");
-    put("net/eth0/operstate", "up");
-    std::filesystem::create_directories(root / "net" / "wifi0" / "wireless");
-    put("net/wifi0/operstate", "up");
+    Sample sample;
+    sample.network = {Signal::On, Transport::Ethernet, "eth0"};
+    auto wired = get(Kind::Network, sample);
+    assert(wired->value == "Ethernet" && wired->state == Signal::On && wired->network_transport == Transport::Ethernet);
+    sample.network = {Signal::On, Transport::Wifi, "wifi0"};
     fixture[{"iw", "dev", "wifi0", "link"}] = "Connected to test\n\tSSID: Demo\n\tsignal: -47 dBm\n";
-    assert(get(Kind::Network)->value == "Ethernet + Wi-Fi · Demo · -47 dBm");
+    auto wifi = get(Kind::Network, sample);
+    assert(wifi->value == "Wi-Fi · Demo · -47 dBm" && wifi->network_transport == Transport::Wifi);
+    sample.network = {Signal::On, Transport::Other, "tun0"};
+    assert(get(Kind::Network, sample)->value == "Other network link");
+    sample.network = {Signal::Off, Transport::None, ""};
+    assert(get(Kind::Network, sample)->value == "No active link");
+    assert(get(Kind::Network)->value == "Link status unavailable" && get(Kind::Network)->state == Signal::Unknown);
     std::filesystem::create_directories(root / "bluetooth" / "hci0");
     Args blue = {"busctl",    "--system",        "--auto-start=no",    "get-property",
                  "org.bluez", "/org/bluez/hci0", "org.bluez.Adapter1", "Powered"};

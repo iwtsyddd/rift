@@ -1,12 +1,19 @@
 # Eidos status widgets (nested Rift)
 The right side of the panel shows two read-only vector icons by default.
-Wi-Fi reports a wireless interface's link state (not internet reachability).
+The Network icon follows the same link status as the quick card. It shows
+Ethernet or Wi-Fi when a physical link is active. When both are up, it prefers
+the live physical default interface with the lowest metric (IPv4 first, then
+IPv6). Without a usable physical default, it falls back to live carrier
+(Ethernet before Wi-Fi). A virtual device such as a VPN cannot masquerade as
+Ethernet. If only a virtual default is known, the icon is generic. Route
+selection is inferred from the Linux main table, not a per-packet policy
+routing or VPN egress check. Link state is not Internet reachability.
+
 Bluetooth reports whether a Bluetooth radio is unblocked in Linux rfkill
 (not whether the controller is powered by BlueZ or a headset is connected).
-With multiple devices an active link/unblocked radio wins. A slash means
-off/disconnected; a dim icon with a dot means absent or unknown. Neither
-uses the system bus, scans nearby devices, nor displays SSIDs, addresses,
-peer names or notification content.
+A slash means off/disconnected; a dim icon with a dot means unknown. The strip
+uses no extra commands, system bus, scans, or Internet probes and shows no
+interface names, SSIDs, addresses or peer names.
 
 Click the status end of the bar for [quick settings](quick-settings.md). The optional `quick` field in the same Lua table configures the popover’s layout and native controls; it does not add more strip widgets.
 
@@ -18,8 +25,9 @@ two default icons; `return {}` hides all widgets. A rejected reload retains
 the previous valid configuration. When full the row truncates at the right;
 the status row leaves at least one third of the usable width for the workspace strip.
 
-Each evaluation has only a fresh `status` table with `wifi` and `bluetooth`
-(`on`, `off`, `unknown`) plus local integer `hour` and `minute`. Return an
+Each evaluation has only a fresh `status` table with `network`, `wifi`, and
+`bluetooth` (`on`, `off`, `unknown`), `network_type` (`ethernet`, `wifi`,
+`other`, `none`), and local integers `hour` and `minute`. Return an
 ordered dense array of up to 8 widgets. No standard libraries, file I/O,
 imports, shell, or callbacks. Limits: 16 KiB source, 512 KiB Lua heap and
 50,000 VM instructions. Status is sampled about every five seconds;
@@ -28,15 +36,19 @@ unchanged results do not repaint.
 ```lua
 local wifi_up = status.wifi == 'on'
 return {
-  'wifi', 'bluetooth',
-  {icon='●', text=wifi_up and 'online link' or 'no Wi-Fi link', state=status.wifi},
+  'network', 'bluetooth',
+  {icon='●', text=wifi_up and 'Wi-Fi link' or 'no Wi-Fi link', state=status.wifi},
   {image='battery-good', icon='▣'},
 }
 ```
 
+Use the bare string `'wifi'` instead of `'network'` for the legacy Wi-Fi-only
+monitor, which ignores Ethernet. Existing explicit Wi-Fi-only configurations
+are unchanged.
+
 The status strip and quick settings share small monochrome symbols in their
 respective theme foreground colors. `icon` accepts `wifi`, `bluetooth`,
-`network`, `speaker`, `mute`, `bell`, `bell-off`, `keyboard`, `clock`,
+`network`, `ethernet`, `speaker`, `mute`, `bell`, `bell-off`, `keyboard`, `clock`,
 `battery`, `sun`, `music` or `moon`. Other values are literal text (up to
 16 UTF-8 bytes). The symbols add artwork, not data sources. For example,
 `{icon="keyboard", text="ru"}` is a static label, not a layout monitor.

@@ -59,6 +59,7 @@ struct Card {
     std::shared_ptr<_cairo_surface> image{};
     CardLayout layout = CardLayout::Inline;
     bool show_value = true, show_icon = true;
+    Transport network_transport = Transport::None;
     bool operator==(const Card &) const = default;
 };
 // The Lua layout only selects controls already made available by the native

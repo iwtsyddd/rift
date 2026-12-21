@@ -17,17 +17,40 @@ struct Widget {
     std::shared_ptr<_cairo_surface> image{};
     bool operator==(const Widget&) const = default;
 };
+enum class Transport { None, Ethernet, Wifi, Other };
+struct NetworkStatus {
+    Signal state{Signal::Unknown};
+    Transport transport{Transport::None};
+    std::string interface;
+};
+inline constexpr std::string_view network_icon(Transport transport) {
+    switch (transport) {
+    case Transport::Ethernet: return "ethernet";
+    case Transport::Wifi: return "wifi";
+    default: return "network";
+    }
+}
+inline constexpr const char* transport_name(Transport transport) {
+    switch (transport) {
+    case Transport::Ethernet: return "ethernet";
+    case Transport::Wifi: return "wifi";
+    case Transport::Other: return "other";
+    default: return "none";
+    }
+}
 struct Sample {
     Signal wifi = Signal::Unknown, bluetooth = Signal::Unknown;
     int hour{}, minute{};
+    NetworkStatus network;
 };
 struct WidgetSpec {
     Widget item;
     std::string python, image_name;
     int every = 30;
 };
-inline constexpr std::string_view default_widgets = "return {'wifi', 'bluetooth'}";
-Sample read_status(const std::string& sys_class = "/sys/class");
+inline constexpr std::string_view default_widgets = "return {'network', 'bluetooth'}";
+Sample read_status(const std::string& sys_class = "/sys/class",
+                   const std::string& proc_net = {});
 bool widget_text(std::string_view, std::size_t limit);
 bool widget_config(std::string_view, const Sample&, std::vector<WidgetSpec>&, std::string& error);
 #ifdef RIFT_ENABLE_PYTHON_WIDGETS

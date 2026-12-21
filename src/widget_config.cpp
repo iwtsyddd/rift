@@ -184,9 +184,11 @@ void read_quick(lua_State* l, int arr, Context& ctx) {
 int decode(lua_State* l) {
     auto& ctx = *static_cast<Context*>(lua_touserdata(l,1));
     lua_settop(l,0);
-    lua_createtable(l,0,4);
+    lua_createtable(l,0,6);
     lua_pushstring(l,name(ctx.sample.wifi)); lua_setfield(l,-2,"wifi");
     lua_pushstring(l,name(ctx.sample.bluetooth)); lua_setfield(l,-2,"bluetooth");
+    lua_pushstring(l,name(ctx.sample.network.state)); lua_setfield(l,-2,"network");
+    lua_pushstring(l,transport_name(ctx.sample.network.transport)); lua_setfield(l,-2,"network_type");
     lua_pushinteger(l,ctx.sample.hour); lua_setfield(l,-2,"hour");
     lua_pushinteger(l,ctx.sample.minute); lua_setfield(l,-2,"minute");
     lua_setglobal(l,"status");
@@ -213,9 +215,14 @@ int decode(lua_State* l) {
         auto& spec = ctx.specs.emplace_back();
         if (lua_type(l,-1) == LUA_TSTRING) {
             const auto v = str(l,-1);
-            if (v != "wifi" && v != "bluetooth") return luaL_error(l,"unknown built-in widget");
-            spec.item.icon = v;
-            spec.item.state = v == "wifi" ? ctx.sample.wifi : ctx.sample.bluetooth;
+            if (v == "network") {
+                spec.item.icon = network_icon(ctx.sample.network.transport);
+                spec.item.state = ctx.sample.network.state;
+            } else {
+                if (v != "wifi" && v != "bluetooth") return luaL_error(l,"unknown built-in widget");
+                spec.item.icon = v;
+                spec.item.state = v == "wifi" ? ctx.sample.wifi : ctx.sample.bluetooth;
+            }
         } else {
             if (!lua_istable(l,-1)) return luaL_error(l,"expected a widget table");
             const int table = lua_gettop(l);

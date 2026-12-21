@@ -4,11 +4,11 @@
 #include <cmath>
 
 namespace rift::eidos::draw {
-enum class Icon { None, Wifi, Bluetooth, Network, Speaker, Mute, Bell, BellOff, Keyboard, Clock, Battery, Sun, Music, Moon };
+enum class Icon { None, Wifi, Bluetooth, Network, Ethernet, Speaker, Mute, Bell, BellOff, Keyboard, Clock, Battery, Sun, Music, Moon };
 inline Icon icon_named(std::string_view name) {
     constexpr std::array names{
         std::pair{"wifi",Icon::Wifi}, std::pair{"bluetooth",Icon::Bluetooth}, std::pair{"network",Icon::Network},
-        std::pair{"speaker",Icon::Speaker}, std::pair{"mute",Icon::Mute}, std::pair{"bell",Icon::Bell},
+        std::pair{"ethernet",Icon::Ethernet}, std::pair{"speaker",Icon::Speaker}, std::pair{"mute",Icon::Mute}, std::pair{"bell",Icon::Bell},
         std::pair{"bell-off",Icon::BellOff}, std::pair{"keyboard",Icon::Keyboard}, std::pair{"clock",Icon::Clock},
         std::pair{"battery",Icon::Battery}, std::pair{"sun",Icon::Sun}, std::pair{"music",Icon::Music},
         std::pair{"moon",Icon::Moon},
@@ -51,7 +51,16 @@ inline void icon(cairo_t* c, Icon id, int x, int y, int size, Signal state, std:
         move(4.5,4.7); line(11.6,11.3); line(8,14.4); line(8,1.6); line(11.6,4.7); line(4.5,11.3);
         break;
     case Icon::Network:
-        cairo_rectangle(c,2,3.5,12,7); move(6,13); line(10,13); move(8,10.5); line(8,13);
+        move(8,5); line(8,8.5); move(4,11); line(4,8.5); line(12,8.5); line(12,11);
+        cairo_rectangle(c,6.2,1.9,3.6,3.1);
+        cairo_rectangle(c,2.2,11,3.6,3.1);
+        cairo_rectangle(c,10.2,11,3.6,3.1);
+        break;
+    case Icon::Ethernet:
+        // RJ45 jack with three contacts; recognizable at desk-strip size.
+        move(2,3.5); line(14,3.5); line(14,10); line(11,10);
+        line(11,12.7); line(5,12.7); line(5,10); line(2,10); cairo_close_path(c);
+        for (auto x : {5.,8.,11.}) { move(x,5.7); line(x,7.4); }
         break;
     case Icon::Speaker:
     case Icon::Mute:

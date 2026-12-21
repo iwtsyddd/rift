@@ -116,7 +116,9 @@ std::optional<QuickView> quick_view(Size size, PanelReserve bar, const Style &st
                 cairo_restore(cr);
             } else {
                 const auto color = draw::subdued(ink,c.state==Signal::On ? 100 : c.state==Signal::Off ? 68 : 48);
-                draw::icon(cr,symbols[unsigned(c.kind)],x+5,y+(status_height-16)/2,16,c.state,color);
+                draw::icon(cr,c.kind == Kind::Network ? draw::icon_named(network_icon(c.network_transport))
+                                                     : symbols[unsigned(c.kind)],
+                           x+5,y+(status_height-16)/2,16,c.state,color);
             }
             x += 33;
         }

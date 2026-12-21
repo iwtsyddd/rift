@@ -12,7 +12,7 @@ Rift is nested. Sound, players, backlight and notification modes normally belong
 |---|---|
 | Sound | PulseAudio or PipeWire's Pulse server via `/usr/bin/pactl`. Shows peak channel volume and mute for the default sink; ±5 percentage points, rounded per-channel balance preserved, no extra amplification. Out lists up to 16 sink names; selection sets the server default. Moving existing streams is server policy, not a feature promised by Rift. |
 | Music | `/usr/bin/playerctl` + session MPRIS. Reads the first listed usable player name, pins status/title and previous / play-pause / next to it. A player can reject a transport action. No players means no active controls. No thumbnails, cover URLs, downloads or media history. |
-| Network | Read-only link state, not an Internet reachability test. Physical Ethernet and a connected Wi-Fi interface are identified from sysfs. `iw dev IFACE link` can add the current SSID and signal in dBm. If iw is absent/unavailable, NetworkManager's `nmcli` can supply the **connection profile name** instead. No Wi-Fi scans, saved passwords, IP probes or connection changes. |
+| Network | Read-only link state, not an Internet reachability test. The icon and type match the [status strip](widgets.md). When the selected link is Wi-Fi, `iw dev IFACE link` can add its current SSID and signal in dBm. If iw is absent/unavailable, NetworkManager's `nmcli` can supply the **connection profile name** instead. No Wi-Fi scans, saved passwords, IP probes or connection changes. |
 | Bluetooth | rfkill plus BlueZ adapter power via optional `busctl`. With a powered adapter, `bluetoothctl devices Connected` reports names for its default controller; unavailable data stays unknown. No discovery, pairing, connection or power changes. |
 | Brightness | First usable Linux `/sys/class/backlight` device. Missing device hides the row; insufficient direct write permission or missing `brightnessctl` leaves it read-only. Actions target that specific backlight and never set zero. No sudo, DDC/CI, probing external monitors or changing permissions. |
 | Battery | First present system battery with a readable capacity and charging status. Skips peripheral batteries explicitly marked Device; no battery means no row. |
@@ -27,7 +27,7 @@ In [widgets.lua](../config/widgets.lua), numeric entries still belong to the sta
 ```lua
 -- ~/.config/rift/widgets.lua
 return {
-  'wifi', 'bluetooth',
+  'network', 'bluetooth',
   quick = {
     title = 'Studio deck', width = 460, row_height = 44,
     cards = {

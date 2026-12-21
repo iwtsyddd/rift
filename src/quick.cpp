@@ -149,47 +149,35 @@ static std::vector<fs::path> devices(const fs::path &dir) {
     std::ranges::sort(out);
     return out;
 }
-static Card network(const std::string &sys, const Sample &s, const Query &q) {
-    Card c{Kind::Network, "Network", "No active link", Signal::Off};
-    bool wired = false;
-    std::string wifi;
-    for (const auto &dev : devices(fs::path(sys) / "net")) {
-        std::error_code ec;
-        if (sysval(dev / "operstate") != "up")
-            continue;
-        auto name = dev.filename().string();
-        if (!id(name))
-            continue;
-        if (fs::exists(dev / "wireless", ec) || fs::exists(dev / "phy80211", ec)) {
-            if (!wifi.empty())
-                continue;
-            wifi = "Wi-Fi";
-            auto r = q({"iw", "dev", name, "link"});
-            if (r)
-                for (auto &line : lines(*r)) {
-                    auto p = line.find_first_not_of(" \t");
-                    if (p == line.npos)
-                        continue;
-                    auto info = line.substr(p);
-                    if (info.starts_with("SSID: "))
-                        wifi += " · " + label(info.substr(6), "Hidden network");
-                    if (info.starts_with("signal: "))
-                        wifi += " · " + label(info.substr(8), "—");
-                }
-            if (!r)
-                if (auto nm = q({"nmcli", "-e", "no", "-g", "GENERAL.CONNECTION", "device", "show", name})) {
-                    if (!trim(*nm).empty() && trim(*nm) != "--")
-                        wifi += " · " + label(trim(*nm), "Connected");
-                }
-        } else if (sysval(dev / "type") == "1" && fs::exists(dev / "device", ec))
-            wired = true;
+static Card network(const NetworkStatus &s, const Query &q) {
+    Card c{Kind::Network, "Network", "Link status unavailable", s.state};
+    c.network_transport = s.transport;
+    if (s.state == Signal::Off) c.value = "No active link";
+    if (s.state != Signal::On) return c;
+    switch (s.transport) {
+    case Transport::Ethernet: c.value = "Ethernet"; break;
+    case Transport::Other: c.value = "Other network link"; break;
+    case Transport::Wifi: {
+        c.value = "Wi-Fi";
+        if (!id(s.interface)) break;
+        auto r = q({"iw", "dev", s.interface, "link"});
+        if (r)
+            for (auto &line : lines(*r)) {
+                auto p = line.find_first_not_of(" \t");
+                if (p == line.npos) continue;
+                auto info = line.substr(p);
+                if (info.starts_with("SSID: "))
+                    c.value += " · " + label(info.substr(6), "Hidden network");
+                if (info.starts_with("signal: "))
+                    c.value += " · " + label(info.substr(8), "—");
+            }
+        if (!r)
+            if (auto nm = q({"nmcli", "-e", "no", "-g", "GENERAL.CONNECTION", "device", "show", s.interface}))
+                if (!trim(*nm).empty() && trim(*nm) != "--")
+                    c.value += " · " + label(trim(*nm), "Connected");
+        break;
     }
-    if (!wifi.empty() || wired) {
-        c.state = Signal::On;
-        c.value = (wired ? "Ethernet" : "") + std::string(wired && !wifi.empty() ? " + " : "") + wifi;
-    } else if (s.wifi == Signal::On) {
-        c.value = "Wi-Fi connected";
-        c.state = Signal::On;
+    case Transport::None: break;
     }
     return c;
 }
@@ -199,7 +187,7 @@ std::optional<Card> quick_read(Kind k, const Sample &s, const std::string &sys, 
     if (k == Kind::Music)
         return music(q);
     if (k == Kind::Network)
-        return network(sys, s, q);
+        return network(s.network, q);
     if (k == Kind::Bluetooth) {
         Card c{k, "Bluetooth",
                s.bluetooth == Signal::On    ? "Unblocked · power unknown"
