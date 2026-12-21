@@ -118,7 +118,7 @@ bool rift_window_create(struct rift_output *g, struct wlr_xdg_surface *xdg, stru
     win->output = g;
     win->main_surface = xdg->surface;
     pixman_region32_init(&win->shape);
-    pixman_region32_init(&win->border);
+    rift_outline_init(&win->outline);
     win->opacity = 1.f;
     win->effect_frame = RIFT_EFFECT_FRAMES - 1;
     win->root = wlr_scene_tree_create(&g->scene->tree);
@@ -149,24 +149,35 @@ static void rounded(pixman_region32_t *shape, int x, int y, int w, int h, int r)
 }
 #include "ghost_impl.h"
 
-static void update_border(struct rift_window_scene *win) {
-    const int d = win->border_width;
-    pixman_region32_clear(&win->border);
-    if (!d) return;
-    int r = 16;
-    if (win->width/2 < r) r = win->width/2;
-    if (win->height/2 < r) r = win->height/2;
-    rounded(&win->border, win->x+d, win->y+d, win->width-2*d, win->height-2*d, r > d ? r-d : 0);
-    pixman_region32_subtract(&win->border, &win->shape, &win->border);
+static void update_outline(struct rift_window_scene *win) {
+    win->outline_valid = rift_outline_build(&win->outline, win->x, win->y, win->width,
+        win->height, win->edge_to_edge ? 0 : RIFT_CORNER_RADIUS, win->border_width);
 }
 static bool transformed(const struct rift_window_scene *win) {
     return win->width != win->source_width || win->height != win->source_height ||
         win->x != win->root->node.x || win->y != win->root->node.y;
 }
-static void invalidate(struct rift_window_scene *win, const pixman_region32_t *area) {
-    if (!win->output->output || !pixman_region32_not_empty(area)) return;
-    wlr_damage_ring_add(&win->output->viewport->damage_ring, area);
+static void damage_window(struct rift_window_scene *win) {
+    if (!win->output->output || win->width <= 0 || win->height <= 0) return;
+    wlr_damage_ring_add_box(&win->output->viewport->damage_ring,
+        &(struct wlr_box){win->x, win->y, win->width, win->height});
+}
+static void invalidate(struct rift_window_scene *win) {
+    if (!win->output->output) return;
+    damage_window(win);
     wlr_output_schedule_frame(win->output->output);
+}
+static void damage_ring(struct rift_window_scene *win) {
+    if (!win->output->output) return;
+    if (!win->outline_valid) { invalidate(win); return; }
+    struct wlr_damage_ring *ring = &win->output->viewport->damage_ring;
+    bool changed = false;
+    for (unsigned i = 1; i <= RIFT_COVERAGE_STEPS; ++i)
+        if (pixman_region32_not_empty(&win->outline.ring[i])) {
+            wlr_damage_ring_add(ring, &win->outline.ring[i]);
+            changed = true;
+        }
+    if (changed) wlr_output_schedule_frame(win->output->output);
 }
 // Scene order is also the painter's order and the reverse input order.
 void rift_window_stack(struct rift_window_scene *win, bool floating) {
@@ -180,22 +191,21 @@ void rift_window_stack(struct rift_window_scene *win, bool floating) {
     }
 }
 void rift_window_style(struct rift_window_scene *win, bool edge_to_edge, int width, uint32_t color) {
-    if (win->edge_to_edge != edge_to_edge) {
-        win->edge_to_edge = edge_to_edge;
-        invalidate(win, &win->shape);
-        rounded(&win->shape, win->x, win->y, win->width, win->height, edge_to_edge ? 0 : 16);
-        update_border(win);
-        invalidate(win, &win->shape);
-    }
     if (edge_to_edge) width = 0;
-    if (width == win->border_width && color == win->border_color) return;
-    invalidate(win, &win->border);
-    if (width != win->border_width) {
+    const bool shape_changed = win->edge_to_edge != edge_to_edge;
+    if (shape_changed || width != win->border_width) {
+        win->edge_to_edge = edge_to_edge;
         win->border_width = width;
-        update_border(win);
+        win->border_color = color;
+        if (shape_changed)
+            rounded(&win->shape, win->x, win->y, win->width, win->height,
+                edge_to_edge ? 0 : RIFT_CORNER_RADIUS);
+        update_outline(win);
+        invalidate(win);
+    } else if (color != win->border_color) {
+        win->border_color = color;
+        damage_ring(win);
     }
-    win->border_color = color;
-    invalidate(win, &win->border);
 }
 void rift_window_effect_phase(struct rift_window_scene *win, float phase) {
     if (!isfinite(phase)) phase = 1.f;
@@ -205,23 +215,23 @@ void rift_window_effect_phase(struct rift_window_scene *win, float phase) {
     // Invoked before painting; no additional frame is needed for this damage.
     if (win->output->effect_animated && !win->edge_to_edge && win->root->node.enabled &&
         win->output->output)
-        wlr_damage_ring_add(&win->output->viewport->damage_ring, &win->shape);
+        damage_window(win);
 }
 void rift_window_opacity(struct rift_window_scene *win, float opacity) {
     if (opacity == win->opacity) return;
     win->opacity = opacity;
     // Called at the start of an output frame; don't request an extra one here.
     if (win->root->node.enabled && win->output->output)
-        wlr_damage_ring_add(&win->output->viewport->damage_ring, &win->shape);
+        damage_window(win);
 }
 void rift_schedule_frame(struct rift_output *g) { wlr_output_schedule_frame(g->output); }
 static void update_shape(struct rift_window_scene *win, int x, int y, int w, int h) {
     if (x == win->x && y == win->y && w == win->width && h == win->height) return;
-    invalidate(win, &win->shape);
+    invalidate(win);
     win->x = x; win->y = y; win->width = w; win->height = h;
-    rounded(&win->shape, x, y, w, h, win->edge_to_edge ? 0 : 16);
-    update_border(win);
-    invalidate(win, &win->shape);
+    rounded(&win->shape, x, y, w, h, win->edge_to_edge ? 0 : RIFT_CORNER_RADIUS);
+    update_outline(win);
+    invalidate(win);
 }
 void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xdg,
         bool visible, int scene_x, int scene_y, int source_width, int source_height,
@@ -237,7 +247,7 @@ void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xd
         // Only crop this toplevel's content, not its popup subtree.
         wlr_scene_subsurface_tree_set_clip(&win->content->node, &clip);
     }
-    if (visible != win->root->node.enabled) invalidate(win, &win->shape);
+    if (visible != win->root->node.enabled) invalidate(win);
     wlr_scene_node_set_enabled(&win->root->node, visible);
     if (win->output->output && was_transformed && (!visible || !transformed(win))) {
         // Clear transformed popups, which may have extended outside the tile.
@@ -249,7 +259,7 @@ void rift_window_destroy(struct rift_window_scene *win) {
     rift_ghost_enable(win,false);
     if (win->root) wlr_scene_node_destroy(&win->root->node);
     pixman_region32_fini(&win->shape);
-    pixman_region32_fini(&win->border);
+    rift_outline_fini(&win->outline);
 }
 struct wlr_scene_tree *rift_popup_create(struct wlr_scene_tree *parent, struct wlr_xdg_surface *xdg) {
     return wlr_scene_xdg_surface_create(parent, xdg);
@@ -348,17 +358,41 @@ struct paint {
     struct rift_window_scene *win;
     bool content;
 };
+static float border_alpha(const struct rift_window_scene *win) {
+    return (win->border_color & 255) / 255.f * win->opacity;
+}
+static void paint_texture(struct paint *p, struct wlr_render_texture_options opt) {
+    if (!p->content) {
+        opt.clip = p->damage;
+        wlr_render_pass_add_texture(p->pass, &opt);
+        return;
+    }
+    const struct rift_window_scene *win = p->win;
+    const struct rift_outline *a = &win->outline;
+    pixman_region32_t clip;
+    pixman_region32_init(&clip);
+    opt.clip = &clip;
+    pixman_region32_intersect(&clip, p->damage, win->outline_valid ? &a->core : &win->shape);
+    if (pixman_region32_not_empty(&clip)) wlr_render_pass_add_texture(p->pass, &opt);
+    const float alpha = *opt.alpha, border = border_alpha(win);
+    if (win->outline_valid) for (size_t i = 0; i < a->count; ++i) {
+        const struct rift_fringe *f = &a->fringe[i];
+        float covered = alpha * rift_outline_content_alpha(f->outer, f->ring, border);
+        if (covered <= 0.f) continue;
+        pixman_region32_intersect(&clip, p->damage, &f->clip);
+        if (!pixman_region32_not_empty(&clip)) continue;
+        opt.alpha = &covered;
+        wlr_render_pass_add_texture(p->pass, &opt);
+    }
+    pixman_region32_fini(&clip);
+}
 static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data) {
     struct paint *p = data;
     struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(buf);
     if (!ss || !buf->buffer) return;
     struct wlr_texture *tex = wlr_surface_get_texture(ss->surface);
     if (!tex) return;
-    pixman_region32_t clip;
-    pixman_region32_init(&clip);
-    pixman_region32_copy(&clip, p->damage);
     const struct rift_window_scene *win = p->win;
-    if (p->content) pixman_region32_intersect(&clip, &clip, &win->shape);
     float alpha = buf->opacity * (p->content ? win->opacity : 1.f);
     // Iteration starts at the tile part, so x and y omit the root origin.
     const double sx = (double)win->width / win->source_width;
@@ -366,38 +400,67 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     const int left = win->x + lround(x*sx), top = win->y + lround(y*sy);
     const int w = lround((x+buf->dst_width)*sx) - lround(x*sx);
     const int h = lround((y+buf->dst_height)*sy) - lround(y*sy);
-    if (w > 0 && h > 0 && pixman_region32_not_empty(&clip)) {
+    if (w > 0 && h > 0) {
         if (p->content) remember_root(p->win,ss,buf,(struct wlr_box){left,top,w,h},alpha);
-        wlr_render_pass_add_texture(p->pass, &(struct wlr_render_texture_options){
+        paint_texture(p, (struct wlr_render_texture_options){
             .texture = tex, .src_box = buf->src_box,
-            .dst_box = {left, top, w, h}, .clip = &clip,
+            .dst_box = {left, top, w, h},
             .alpha = &alpha, .filter_mode = buf->filter_mode,
             .transform = wlr_output_transform_invert(buf->transform),
         });
     }
-    pixman_region32_fini(&clip);
 }
 // Paint a tile's content, then its ring, then its native popup subtrees.
 // Do not run a global border pass: it would paint over higher windows' popups.
 static void paint_effect(struct rift_output *g, struct paint *p) {
     const struct rift_window_scene *win = p->win;
     if (!g->effect || win->edge_to_edge || win->opacity == 0.f) return;
+    struct wlr_fbox source = {0};
+    if (g->effect_animated) {
+        const unsigned frame = win->effect_frame;
+        source = (struct wlr_fbox){(frame % RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1,
+            (frame / RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1, RIFT_EFFECT_CELL - 2, RIFT_EFFECT_CELL - 2};
+    }
+    paint_texture(p, (struct wlr_render_texture_options){
+        .texture = g->effect, .src_box = source, .dst_box = {win->x, win->y, win->width, win->height},
+        .alpha = &win->opacity,
+    });
+}
+static void paint_ring(struct paint *p, const pixman_region32_t *region, float a) {
     pixman_region32_t clip;
     pixman_region32_init(&clip);
-    pixman_region32_intersect(&clip, &win->shape, p->damage);
+    pixman_region32_intersect(&clip, region, p->damage);
     if (pixman_region32_not_empty(&clip)) {
-        struct wlr_fbox source = {0};
-        if (g->effect_animated) {
-            const unsigned frame = win->effect_frame;
-            source = (struct wlr_fbox){(frame % RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1,
-                (frame / RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1, RIFT_EFFECT_CELL - 2, RIFT_EFFECT_CELL - 2};
-        }
-        wlr_render_pass_add_texture(p->pass, &(struct wlr_render_texture_options){
-            .texture = g->effect, .src_box = source, .dst_box = {win->x, win->y, win->width, win->height},
-            .clip = &clip, .alpha = &win->opacity,
+        const struct rift_window_scene *win = p->win;
+        uint32_t c = win->border_color;
+        wlr_render_pass_add_rect(p->pass, &(struct wlr_render_rect_options){
+            .box = {win->x, win->y, win->width, win->height}, .clip = &clip,
+            .color = {((c>>24)&255)/255.f*a, ((c>>16)&255)/255.f*a, ((c>>8)&255)/255.f*a, a},
         });
     }
     pixman_region32_fini(&clip);
+}
+static void paint_border(struct paint *p) {
+    const struct rift_window_scene *win = p->win;
+    const float alpha = border_alpha(win);
+    if (!win->border_width || alpha <= 0.f) return;
+    if (win->outline_valid) {
+        for (unsigned i = 1; i <= RIFT_COVERAGE_STEPS; ++i)
+            if (pixman_region32_not_empty(&win->outline.ring[i]))
+                paint_ring(p, &win->outline.ring[i], alpha * i / RIFT_COVERAGE_STEPS);
+    } else {
+        // Preserve the binary ring if allocating coverage groups failed.
+        const int d = win->border_width;
+        int r = RIFT_CORNER_RADIUS;
+        if (win->width/2 < r) r = win->width/2;
+        if (win->height/2 < r) r = win->height/2;
+        pixman_region32_t clip;
+        pixman_region32_init(&clip);
+        rounded(&clip, win->x+d, win->y+d, win->width-2*d, win->height-2*d, r > d ? r-d : 0);
+        pixman_region32_subtract(&clip, &win->shape, &clip);
+        paint_ring(p, &clip, alpha);
+        pixman_region32_fini(&clip);
+    }
 }
 static void paint_windows(struct rift_output *g, struct paint *p) {
     struct wlr_scene_node *root, *part;
@@ -409,20 +472,10 @@ static void paint_windows(struct rift_output *g, struct paint *p) {
             if (!part->enabled) continue;
             p->content = part == &win->content->node;
             wlr_scene_node_for_each_buffer(part, paint_surface, p);
-            if (p->content) paint_effect(g, p);
-            if (!p->content || !win->border_width || !(win->border_color & 255)) continue;
-            pixman_region32_t clip;
-            pixman_region32_init(&clip);
-            pixman_region32_intersect(&clip, &win->border, p->damage);
-            if (pixman_region32_not_empty(&clip)) {
-                uint32_t c = win->border_color;
-                float a = (c & 255)/255.f * win->opacity;
-                wlr_render_pass_add_rect(p->pass, &(struct wlr_render_rect_options){
-                    .box = {win->x, win->y, win->width, win->height}, .clip = &clip,
-                    .color = {((c>>24)&255)/255.f*a, ((c>>16)&255)/255.f*a, ((c>>8)&255)/255.f*a, a},
-                });
+            if (p->content) {
+                paint_effect(g, p);
+                paint_border(p);
             }
-            pixman_region32_fini(&clip);
         }
     }
 }

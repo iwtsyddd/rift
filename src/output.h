@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <pixman.h>
 #include <wayland-server-core.h>
+#include "outline.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -36,8 +37,9 @@ void rift_output_size(struct rift_output *, int *w, int *h);
 struct rift_window_scene {
     struct wlr_scene_tree *root, *content;
     struct rift_output *output;
-    pixman_region32_t shape; // output coordinates; shared by rendering and input
-    pixman_region32_t border; // inside the tile; paint only, never an input node
+    pixman_region32_t shape; // binary input shape, in output coordinates
+    struct rift_outline outline; // painted coverage; never used for input
+    bool outline_valid;
     int x, y, width, height, border_width;
     bool edge_to_edge, floating;
     uint32_t border_color;

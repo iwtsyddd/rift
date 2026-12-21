@@ -23,7 +23,7 @@ add_custom_command(OUTPUT relative-pointer-client.h relative-pointer-code.c
     COMMAND "${SCANNER}" client-header "${REL_XML}" relative-pointer-client.h
     COMMAND "${SCANNER}" private-code "${REL_XML}" relative-pointer-code.c
     DEPENDS "${REL_XML}" VERBATIM)
-add_executable(rift src/bindings.cpp src/config_file.cpp src/launcher.cpp src/catalog_files.cpp src/launcher_icons.cpp src/launcher_render.cpp src/theme.cpp src/eidos.cpp src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/main.cpp src/nested.cpp src/layout.cpp src/output.c)
+add_executable(rift src/bindings.cpp src/config_file.cpp src/launcher.cpp src/catalog_files.cpp src/launcher_icons.cpp src/launcher_render.cpp src/theme.cpp src/eidos.cpp src/pointer.cpp relative-pointer-code.c relative-pointer-client.h src/main.cpp src/nested.cpp src/layout.cpp src/output.c src/outline.c)
 set(WIDGET_SOURCES src/quick.cpp src/quick_command.cpp src/widget_config.cpp src/widget_linux.cpp src/widget_python.cpp src/widget_service.cpp)
 target_sources(rift PRIVATE ${WIDGET_SOURCES} src/quick_view.cpp)
 target_link_libraries(rift PRIVATE Threads::Threads)
@@ -50,6 +50,12 @@ include(CTest)
 if(BUILD_TESTING)
     add_test(NAME version COMMAND "${CMAKE_COMMAND}" -DRIFT=$<TARGET_FILE:rift>
         -DVERSION=${RIFT_VERSION} -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/version.cmake")
+    add_executable(rift-outline-test tests/outline_test.c src/outline.c)
+    target_include_directories(rift-outline-test PRIVATE src)
+    target_compile_features(rift-outline-test PRIVATE c_std_11)
+    target_compile_options(rift-outline-test PRIVATE -UNDEBUG)
+    target_link_libraries(rift-outline-test PRIVATE PkgConfig::PIXMAN m)
+    add_test(NAME outline COMMAND rift-outline-test)
     add_executable(rift-quick-test tests/quick_test.cpp src/quick.cpp src/quick_command.cpp src/quick_view.cpp src/widget_config.cpp)
     target_include_directories(rift-quick-test PRIVATE src)
     target_compile_features(rift-quick-test PRIVATE cxx_std_20)
