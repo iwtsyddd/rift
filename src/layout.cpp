@@ -37,32 +37,45 @@ std::vector<Placement> calculate_layout(Size output, PanelReserve panel,
     // and appending a client changes just one existing cell.
     std::deque<std::size_t> leaves{0};
     placements.front().rect = area;
+    bool fits = true;
     for (std::size_t i = 1; i < windows.size(); ++i) {
         const auto old = leaves.front();
         leaves.pop_front();
         auto& first = *placements[old].rect;
         Rect second = first;
-        if (first.width >= first.height) {
-            first.width /= 2;
-            second.x += first.width;
-            second.width -= first.width;
-        } else {
-            first.height /= 2;
-            second.y += first.height;
-            second.height -= first.height;
+        const auto split = [&](bool side_by_side) {
+            const int extent = side_by_side ? first.width : first.height;
+            const int cross = side_by_side ? first.height : first.width;
+            const auto& a = windows[old];
+            const auto& b = windows[i];
+            const int low = std::max(1, side_by_side ? a.min_width : a.min_height);
+            // Subtract rather than add client-provided minimums: either may be INT_MAX.
+            const int high = extent - std::max(1, side_by_side ? b.min_width : b.min_height);
+            if (low > high || cross < std::max({1, side_by_side ? a.min_height : a.min_width,
+                                                   side_by_side ? b.min_height : b.min_width}))
+                return false;
+            const int cut = std::clamp(extent / 2, low, high);
+            if (side_by_side) {
+                first.width = cut;
+                second.x += cut;
+                second.width -= cut;
+            } else {
+                first.height = cut;
+                second.y += cut;
+                second.height -= cut;
+            }
+            return true;
+        };
+        // A 430px-wide client can coexist with a terminal on an 800px display.
+        // Adjust the bisector first; if that axis cannot work, try the other one.
+        const bool horizontal = first.width >= first.height;
+        if (!split(horizontal) && !split(!horizontal)) {
+            fits = false;
+            break;
         }
         placements[i].rect = second;
         leaves.push_back(old);
         leaves.push_back(i);
-    }
-    bool fits = true;
-    for (std::size_t i = 0; i < windows.size(); ++i) {
-        const auto& r = *placements[i].rect;
-        if (r.width < std::max(1, windows[i].min_width) ||
-            r.height < std::max(1, windows[i].min_height)) {
-            fits = false;
-            break;
-        }
     }
     if (fits) return placements;
 

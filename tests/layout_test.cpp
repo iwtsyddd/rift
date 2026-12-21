@@ -92,8 +92,8 @@ void minimums_keep_ids_and_resize_restores_tiles() {
         Rect area;
     };
     for (const auto &test : {
-             FallbackCase{{8, 8}, {PanelEdge::Top, 1}, {0, 1, 8, 7}},    // width
-             FallbackCase{{9, 6}, {PanelEdge::Bottom, 1}, {0, 0, 9, 5}}, // height
+             FallbackCase{{4, 8}, {PanelEdge::Top, 1}, {0, 1, 4, 7}},    // minimum width is 5
+             FallbackCase{{9, 3}, {PanelEdge::Bottom, 1}, {0, 0, 9, 2}}, // minimum height is 3
          }) {
         using FocusCase = std::pair<std::optional<WindowId>, WindowId>;
         for (const auto &[active, visible] : {
@@ -113,6 +113,11 @@ void minimums_keep_ids_and_resize_restores_tiles() {
             }
         }
     }
+    // These once selected a single full-size client even though all three fit.
+    check(calculate_layout({8,8}, {PanelEdge::Top,1}, windows) == std::vector<Placement>{
+        {10, Rect{0,1,3,3}}, {5, Rect{3,1,5,7}}, {1, Rect{0,4,3,4}}});
+    check(calculate_layout({9,6}, {PanelEdge::Bottom,1}, windows) == std::vector<Placement>{
+        {10, Rect{0,0,2,5}}, {5, Rect{4,0,5,5}}, {1, Rect{2,0,2,5}}});
     check(calculate_layout({9, 7}, {PanelEdge::Top, 1}, windows, 5) == std::vector<Placement>{
                                                                            {10, Rect{0, 1, 4, 3}},
                                                                            {5, Rect{4, 1, 5, 6}},
@@ -120,6 +125,24 @@ void minimums_keep_ids_and_resize_restores_tiles() {
                                                                        });
 }
 
+void minimums_shift_or_rotate_a_split_before_hiding_peers() {
+    // Measured when opening panels in an actual Dolphin next to Kitty.
+    const std::array pair{WindowSpec{1}, WindowSpec{2,430,480}};
+    for (const auto focus : {1,2}) {
+        check(calculate_layout({800,600}, {PanelEdge::Top,28}, pair, focus) ==
+              std::vector<Placement>{{1, Rect{0,28,370,572}}, {2, Rect{370,28,430,572}}});
+        const std::array wide{WindowSpec{1,310,100}, WindowSpec{2,500,140}};
+        check(calculate_layout({800,600}, {}, wide, focus) ==
+              std::vector<Placement>{{1, Rect{0,0,800,300}}, {2, Rect{0,300,800,300}}});
+        const std::array tall{WindowSpec{1,1,550}, WindowSpec{2,1,400}};
+        check(calculate_layout({400,900}, {}, tall, focus) ==
+              std::vector<Placement>{{1, Rect{0,0,200,900}}, {2, Rect{200,0,200,900}}});
+    }
+    const std::array triple{WindowSpec{1,460,100}, WindowSpec{2}, WindowSpec{3,350,100}};
+    check(calculate_layout({1000,600}, {}, triple) ==
+          std::vector<Placement>{{1, Rect{0,0,500,300}}, {2, Rect{500,0,500,600}},
+                                 {3, Rect{0,300,500,300}}});
+}
 void zero_area_negative_sizes_and_oversized_panels() {
     constexpr auto min = std::numeric_limits<std::int32_t>::min();
     constexpr auto max = std::numeric_limits<std::int32_t>::max();
@@ -265,6 +288,7 @@ int main() {
         zero_one_two_and_panel_visibility,
         entire_remainders_and_opening_order,
         minimums_keep_ids_and_resize_restores_tiles,
+        minimums_shift_or_rotate_a_split_before_hiding_peers,
         zero_area_negative_sizes_and_oversized_panels,
         more_rows_than_pixels_and_oversized_minimums,
         appearance_respects_cells_and_minimums,

@@ -133,8 +133,10 @@ Launcher app artwork is **off by default**. Set `launcher = { show_icons = true 
 Tiles leave 4 logical pixels around the work area and 10 between neighbors.
 Their 16 px rounded clip applies to toplevel content and its subsurfaces, not
 popups. Clicks in the cut corners or gaps do not hit the tile. On a tight
-output, margins shrink before client minimums; focus changes keep the same
-geometry unless the minimum-size fallback is active.
+output, margins shrink before client minimums. A split can shift away from
+the midpoint or turn through 90° to keep both clients visible. If neither
+direction fits the chosen tile, only the focused client is shown. Changing
+focus otherwise leaves the layout unchanged.
 
 Rift negotiates server-side decorations but draws no titlebar, tabs or
 buttons. UI painted as application content is left intact. The nested
