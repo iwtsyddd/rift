@@ -59,3 +59,30 @@ def check_effect(ctx, chord):
     theme.write_text('return {}')
     chord(19)
     print('GLSL: presented orientation, clipping, fullscreen bypass, invalid reload rollback and event phases PASS', flush=True)
+
+def check_no_effect(ctx, chord):
+    """Without the optional EGL dependency, both palette and motion still apply."""
+    theme = ctx['themefile']
+    x, y = ctx['wrapper']()['at']
+    w, h = ctx['wrapper']()['size']
+    ctx['move'](1, 1)
+    theme.write_text("""return {height=36,edge="bottom",background="#1d2142",
+        effect="no-file-needed.frag",animations={open={duration_ms=1400,keyframes={
+        {at=0,opacity=.25},{at=.75,opacity=.25},{at=1}}}}}""")
+    chord(19)
+    assert 'GLSL effect skipped' in ctx['read']('rift.err')
+    client = ctx['fixture']('without-egl', 'ffdc2a14')
+    ctx['marker']('without-egl', 'COMMIT root')
+    expected = (117, 22, 11) if ctx['rift_env'].get('RIFT_RENDERER') == 'vulkan' else (55, 10, 5)
+
+    def center():
+        with Image.open(ctx['snap']('no-egl-theme')) as img:
+            return img.convert('RGB').getpixel((x+w//2, y+h//2))
+
+    ctx['wait'](lambda: all(abs(a-b)<3 for a,b in zip(center(),expected)))
+    ctx['check_strip']('no-egl-panel', 1, bottom=True, height=36, bg='1d2142ff')
+    ctx['wait'](lambda: center() == (220, 42, 20))
+    ctx['feed'](client, 'quit')
+    assert client.wait(3) == 0
+    theme.write_text('return {}'); chord(19)
+    print('without EGL: palette/motion applied, absent shader ignored PASS', flush=True)

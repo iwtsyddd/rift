@@ -17,9 +17,12 @@ Rift compiles changed source in a separate process with an approximately
 2.5-second budget. The EGL/GLES2 worker bakes a static 128 × 128 overlay and
 exits; wlroots composites the same cached texture in Pixman and Vulkan.
 There is no dedicated EGL context or shader evaluation each frame. EGL
-may use hardware or a software driver depending on the machine. Invalid
-GLSL, missing EGL/GLES2, or a failed texture upload leaves the previous
-effect intact (unfiltered at first launch).
+may use hardware or a software driver depending on the machine. With
+GLSL support enabled, invalid GLSL, a runtime EGL failure, or a failed
+texture upload retains the last working style (unfiltered at first launch).
+Builds without EGL/GLES2 still apply the rest of the selected style and
+skip its effect with a warning. To explicitly disable GLSL support, build
+with `-DRIFT_ENABLE_GLSL=OFF` in a fresh build directory.
 
 This is a procedural overlay API, not a post-processing pipeline. There are
 no client textures, framebuffer feedback, time uniforms, pointer inputs or

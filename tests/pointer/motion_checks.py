@@ -94,3 +94,6 @@ def check_motion(ctx, chord):
     if (ctx['D']/'rift-effect-test').exists():
         from effect_checks import check_effect
         check_effect(ctx,chord)
+    else:
+        from effect_checks import check_no_effect
+        check_no_effect(ctx,chord)

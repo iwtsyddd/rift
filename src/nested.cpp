@@ -332,6 +332,10 @@ struct Session {
                 std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
             return;
         }
+#ifndef RIFT_HAS_EFFECTS
+        if (!next.effect.empty())
+            std::fputs("rift: GLSL effect skipped: this build lacks optional EGL/GLES2 support\n", stderr);
+#else
         std::optional<std::string> effect;
         if (!next.effect.empty()) {
             auto file = std::filesystem::path(path).parent_path() / next.effect;
@@ -350,9 +354,12 @@ struct Session {
             std::fprintf(stderr,"rift: Eidos theme unchanged: GLSL: %s\n",detail);
             return;
         }
+#endif
         if (!update_panel(next)) {
+#ifdef RIFT_HAS_EFFECTS
             if (!rift_output_effect(&graphics,previous.empty() ? nullptr : previous.c_str(),&detail))
                 std::fprintf(stderr,"rift: could not restore previous GLSL: %s\n",detail);
+#endif
             std::fputs("rift: Eidos theme upload failed\n", stderr);
             return;
         }
