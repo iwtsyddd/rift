@@ -1,4 +1,5 @@
 #include "theme.hpp"
+#include "motion_lua.hpp"
 #include "config_file.hpp"
 #include <lua.hpp>
 #include <charconv>
@@ -136,6 +137,14 @@ int decode(lua_State* l) {
     while (lua_next(l,1)) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
+        else if (key == "animations") motion::decode_tracks(l,c.style.animations);
+        else if (key == "effect") {
+            const auto path = string_at(l,-1);
+            if (path.empty() || path.size()>1024 || path.find_first_of("\r\n")!=path.npos ||
+                path.find(char(0))!=path.npos)
+                return luaL_error(l,"invalid GLSL effect file name");
+            c.style.effect.assign(path);
+        }
         else if (key == "height") {
             if (!lua_isinteger(l,-1)) return luaL_error(l,"height must be an integer");
             auto h = lua_tointeger(l,-1);

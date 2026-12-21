@@ -87,3 +87,10 @@ def check_motion(ctx, chord):
     f.write_text('return {}'); chord(19)
     print('motion:', first, '-> full; split intermediate', left, right, 'expand', grown,
           '; live input, stalled buffer, unmap/remap/reverse, disabled/reload PASS',flush=True)
+
+    from custom_motion_checks import check_custom_motion
+    check_custom_motion(ctx,chord)
+    # The optional EGL renderer test target exists only when built with GLSL.
+    if (ctx['D']/'rift-effect-test').exists():
+        from effect_checks import check_effect
+        check_effect(ctx,chord)

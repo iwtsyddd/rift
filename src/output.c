@@ -1,4 +1,7 @@
 #include "output.h"
+#include "ghost.h"
+#include <wlr/types/wlr_buffer.h>
+#include "effect.h"
 #include <time.h>
 #include <drm_fourcc.h>
 #include <stdio.h>
@@ -113,9 +116,11 @@ void rift_output_size(struct rift_output *g, int *w, int *h) {
 }
 bool rift_window_create(struct rift_output *g, struct wlr_xdg_surface *xdg, struct rift_window_scene *win) {
     win->output = g;
+    win->main_surface = xdg->surface;
     pixman_region32_init(&win->shape);
     pixman_region32_init(&win->border);
     win->opacity = 1.f;
+    win->effect_frame = RIFT_EFFECT_FRAMES - 1;
     win->root = wlr_scene_tree_create(&g->scene->tree);
     if (!win->root) return false;
     win->root->node.data = win;
@@ -142,6 +147,8 @@ static void rounded(pixman_region32_t *shape, int x, int y, int w, int h, int r)
         pixman_region32_union_rect(shape, shape, x + inset, y + h-1-i, w - 2*inset, 1);
     }
 }
+#include "ghost_impl.h"
+
 static void update_border(struct rift_window_scene *win) {
     const int d = win->border_width;
     pixman_region32_clear(&win->border);
@@ -178,6 +185,16 @@ void rift_window_style(struct rift_window_scene *win, bool edge_to_edge, int wid
     }
     win->border_color = color;
     invalidate(win, &win->border);
+}
+void rift_window_effect_phase(struct rift_window_scene *win, float phase) {
+    if (!isfinite(phase)) phase = 1.f;
+    unsigned frame = lroundf(fminf(fmaxf(phase, 0.f), 1.f) * (RIFT_EFFECT_FRAMES - 1));
+    if (win->effect_frame == frame) return;
+    win->effect_frame = frame;
+    // Invoked before painting; no additional frame is needed for this damage.
+    if (win->output->effect_animated && !win->edge_to_edge && win->root->node.enabled &&
+        win->output->output)
+        wlr_damage_ring_add(&win->output->viewport->damage_ring, &win->shape);
 }
 void rift_window_opacity(struct rift_window_scene *win, float opacity) {
     if (opacity == win->opacity) return;
@@ -218,6 +235,7 @@ void rift_window_place(struct rift_window_scene *win, struct wlr_xdg_surface *xd
     }
 }
 void rift_window_destroy(struct rift_window_scene *win) {
+    rift_ghost_enable(win,false);
     if (win->root) wlr_scene_node_destroy(&win->root->node);
     pixman_region32_fini(&win->shape);
     pixman_region32_fini(&win->border);
@@ -316,7 +334,7 @@ bool rift_surface_coords(struct wlr_surface *s, double *x, double *y) {
 struct paint {
     struct wlr_render_pass *pass;
     const pixman_region32_t *damage;
-    const struct rift_window_scene *win;
+    struct rift_window_scene *win;
     bool content;
 };
 static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data) {
@@ -338,6 +356,7 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     const int w = lround((x+buf->dst_width)*sx) - lround(x*sx);
     const int h = lround((y+buf->dst_height)*sy) - lround(y*sy);
     if (w > 0 && h > 0 && pixman_region32_not_empty(&clip)) {
+        if (p->content) remember_root(p->win,ss,buf,(struct wlr_box){left,top,w,h},alpha);
         wlr_render_pass_add_texture(p->pass, &(struct wlr_render_texture_options){
             .texture = tex, .src_box = buf->src_box,
             .dst_box = {left, top, w, h}, .clip = &clip,
@@ -349,6 +368,26 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
 }
 // Paint a tile's content, then its ring, then its native popup subtrees.
 // Do not run a global border pass: it would paint over higher windows' popups.
+static void paint_effect(struct rift_output *g, struct paint *p) {
+    const struct rift_window_scene *win = p->win;
+    if (!g->effect || win->edge_to_edge || win->opacity == 0.f) return;
+    pixman_region32_t clip;
+    pixman_region32_init(&clip);
+    pixman_region32_intersect(&clip, &win->shape, p->damage);
+    if (pixman_region32_not_empty(&clip)) {
+        struct wlr_fbox source = {0};
+        if (g->effect_animated) {
+            const unsigned frame = win->effect_frame;
+            source = (struct wlr_fbox){(frame % RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1,
+                (frame / RIFT_EFFECT_GRID) * RIFT_EFFECT_CELL + 1, RIFT_EFFECT_CELL - 2, RIFT_EFFECT_CELL - 2};
+        }
+        wlr_render_pass_add_texture(p->pass, &(struct wlr_render_texture_options){
+            .texture = g->effect, .src_box = source, .dst_box = {win->x, win->y, win->width, win->height},
+            .clip = &clip, .alpha = &win->opacity,
+        });
+    }
+    pixman_region32_fini(&clip);
+}
 static void paint_windows(struct rift_output *g, struct paint *p) {
     struct wlr_scene_node *root, *part;
     wl_list_for_each(root, &g->scene->tree.children, link) {
@@ -359,6 +398,7 @@ static void paint_windows(struct rift_output *g, struct paint *p) {
             if (!part->enabled) continue;
             p->content = part == &win->content->node;
             wlr_scene_node_for_each_buffer(part, paint_surface, p);
+            if (p->content) paint_effect(g, p);
             if (!p->content || !win->border_width || !(win->border_color & 255)) continue;
             pixman_region32_t clip;
             pixman_region32_init(&clip);
@@ -443,6 +483,7 @@ static bool paint_output(struct rift_output *g) {
         });
         struct paint p = {.pass=pass, .damage=&damage};
         paint_windows(g, &p);
+        paint_ghosts(g,pass,&damage);
         if (g->panel) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->panel, .dst_box = {0, g->panel_y, g->panel_w, g->panel_h}, .clip = &damage,
         });
@@ -456,6 +497,39 @@ static bool paint_output(struct rift_output *g) {
     wlr_output_state_finish(&state);
     return ok;
 }
+bool rift_output_effect(struct rift_output *g, const char *source, const char **error) {
+    static char detail[RIFT_EFFECT_ERROR];
+    *error = NULL;
+    if (!source && !g->effect) return true;
+    if (source && g->effect_source && strcmp(source, g->effect_source) == 0) return true;
+    struct wlr_texture *next = NULL;
+    char *copy = NULL;
+    if (source) {
+        uint32_t pixels[RIFT_EFFECT_SIZE * RIFT_EFFECT_SIZE];
+        if (!rift_effect_bake_isolated(source, pixels, detail)) {
+            *error = detail;
+            return false;
+        }
+        copy = strdup(source);
+        if (copy) next = wlr_texture_from_pixels(g->renderer, DRM_FORMAT_ARGB8888,
+            RIFT_EFFECT_SIZE * 4, RIFT_EFFECT_SIZE, RIFT_EFFECT_SIZE, pixels);
+        if (!next) {
+            free(copy);
+            *error = "cannot upload GLSL effect texture";
+            return false;
+        }
+    }
+    if (g->effect) wlr_texture_destroy(g->effect);
+    free(g->effect_source);
+    g->effect_source = copy;
+    g->effect = next;
+    g->effect_animated = rift_effect_is_animated(source);
+    if (g->viewport && g->output) {
+        wlr_damage_ring_add_whole(&g->viewport->damage_ring);
+        rift_schedule_frame(g);
+    }
+    return true;
+}
 bool rift_output_frame(struct rift_output *g) {
     if (!paint_output(g)) return false;
     struct timespec now;
@@ -464,6 +538,8 @@ bool rift_output_frame(struct rift_output *g) {
     return true;
 }
 void rift_output_finish(struct rift_output *g) {
+    if (g->effect) wlr_texture_destroy(g->effect);
+    free(g->effect_source);
     if (g->panel) wlr_texture_destroy(g->panel);
     if (g->overlay) wlr_texture_destroy(g->overlay);
     if (g->scene) wlr_scene_node_destroy(&g->scene->tree.node);

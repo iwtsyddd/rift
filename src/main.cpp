@@ -9,6 +9,7 @@
 
 #include "nested.hpp"
 #include "bindings.hpp"
+#include "effect.h"
 
 namespace {
 struct DisplayDeleter {
@@ -24,6 +25,7 @@ int stop(int, void* display) {
 }
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--internal-bake-effect") return rift_effect_worker();
     if (argc != 1) {
         if (argc != 2 || std::string_view(argv[1]) != "--list-bindings") {
             std::fputs("usage: rift [--list-bindings]\n", stderr);

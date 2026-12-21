@@ -1,6 +1,7 @@
 #pragma once
 #include "layout.hpp"
 #include "widgets.hpp"
+#include "motion.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -40,6 +41,8 @@ struct Style {
     int border_width = 2, open_duration_ms = 140, layout_duration_ms = 180;
     OpenMode open_mode = OpenMode::FadeScale;
     std::uint32_t border_active = 0x87abd6ff, border_inactive = 0x393f4aff;
+    motion::Settings animations;
+    std::string effect; // optional local GLSL file relative to style.lua
     PanelStyle panel;
     LauncherStyle launcher;
     bool operator==(const Style&) const = default;

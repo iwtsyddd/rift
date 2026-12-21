@@ -9,6 +9,10 @@
 #include "seat_clipboard.hpp"
 #include "bindings.hpp"
 #include "output.h"
+#include "ghost.h"
+#include "config_file.hpp"
+#include <memory>
+#include <filesystem>
 extern "C" {
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_subcompositor.h>
@@ -46,14 +50,12 @@ struct Window {
     using Clock = std::chrono::steady_clock;
     struct Motion {
         Clock::time_point start;
-        std::chrono::milliseconds length;
-        double remaining(Clock::time_point now) const {
-            const double t = std::clamp(std::chrono::duration<double>(now - start) / length, 0., 1.);
-            return (1.-t)*(1.-t)*(1.-t);
+        rift::motion::Track track;
+        double time(Clock::time_point now) const {
+            return std::clamp(std::chrono::duration<double,std::milli>(now-start).count()/track.ms,0.,1.);
         }
     };
-    std::optional<Motion> opening, retiling;
-    rift::eidos::OpenMode open_mode{};
+    std::unique_ptr<Motion> opening, retiling, focusing;
     rift::Rect from{}, layout_box{}, displayed{};
     bool fit_pending_buffer{};
     bool animate(Clock::time_point now);
@@ -138,6 +140,38 @@ struct Session {
     }
     rift::PanelReserve reserve{};
     rift::eidos::Style style;
+    struct Closing {
+        rift::WindowId id;
+        rift_ghost* image;
+        Window::Motion motion;
+    };
+    std::vector<Closing> closing;
+    void remove_ghosts(std::optional<rift::WindowId> id = {}) {
+        std::erase_if(closing,[&](const Closing& g) {
+            if (id && g.id!=*id) return false;
+            rift_ghost_end(g.image);
+            return true;
+        });
+    }
+    void close_image(Window& win) {
+        const auto& t=style.animations.close;
+        if (!graphics.output || mode.exclusive() || !win.tile || !t || !t->ms) return;
+        auto* image=rift_ghost_begin(&win.scene);
+        if (!image) return;
+        if (closing.size()>=4) remove_ghosts(closing.front().id);
+        closing.push_back({win.id,image,{Window::Clock::now(),*t}});
+        rift_schedule_frame(&graphics);
+    }
+    bool animate_ghosts(Window::Clock::time_point now) {
+        std::erase_if(closing,[now](const Closing& g) {
+            const auto time=g.motion.time(now);
+            if (time>=1) { rift_ghost_end(g.image); return true; }
+            const auto p=rift::motion::sample(g.motion.track,time);
+            rift_ghost_pose(g.image,p.scale,p.x,p.y,p.opacity);
+            return false;
+        });
+        return !closing.empty();
+    }
     std::size_t panel_count{};
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
@@ -299,7 +333,30 @@ struct Session {
                 std::fprintf(stderr, "rift: Eidos theme unchanged: %s\n", error.c_str());
             return;
         }
-        if (!update_panel(next)) { std::fputs("rift: Eidos theme upload failed\n", stderr); return; }
+        std::optional<std::string> effect;
+        if (!next.effect.empty()) {
+            auto file = std::filesystem::path(path).parent_path() / next.effect;
+            effect = rift::read_config(file.string(),error);
+            if (!effect || effect->empty() || effect->find(char(0))!=effect->npos) {
+                std::fprintf(stderr,"rift: Eidos theme unchanged: GLSL file: %s\n",
+                             effect ? "empty or NUL-containing file" : error.c_str());
+                return;
+            }
+        }
+        // Prepare the renderer resources before publishing any theme fields.
+        // Only the rare panel upload failure needs to restore the prior shader.
+        std::string previous=graphics.effect_source ? graphics.effect_source : "";
+        const char* detail=nullptr;
+        if (!rift_output_effect(&graphics,effect ? effect->c_str() : nullptr,&detail)) {
+            std::fprintf(stderr,"rift: Eidos theme unchanged: GLSL: %s\n",detail);
+            return;
+        }
+        if (!update_panel(next)) {
+            if (!rift_output_effect(&graphics,previous.empty() ? nullptr : previous.c_str(),&detail))
+                std::fprintf(stderr,"rift: could not restore previous GLSL: %s\n",detail);
+            std::fputs("rift: Eidos theme upload failed\n", stderr);
+            return;
+        }
         arrange();
         if (launcher.visible) {
             if (!paint_launcher()) close_launcher();
@@ -570,6 +627,7 @@ struct Session {
     }
     void arrange(bool animate_layout = false) {
         if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
+        if (mode.exclusive() || !style.animations.close || !style.animations.close->ms) remove_ghosts();
         auto layout = placements(nullptr, mode);
         auto it = layout.begin();
         const auto now = Window::Clock::now();
@@ -582,8 +640,10 @@ struct Session {
                 wlr_xdg_toplevel_set_maximized(win.top, max);
             if (win.top->scheduled.fullscreen != full)
                 wlr_xdg_toplevel_set_fullscreen(win.top, full);
+            rift_ghost_enable(&win.scene, !mode.exclusive() && next && style.animations.close && style.animations.close->ms);
             if (full || max) {
-                const bool animating = win.opening || win.retiling;
+                const bool animating = win.opening || win.retiling || win.focusing;
+                win.focusing.reset();
                 win.opening.reset();
                 win.retiling.reset();
                 if (animating && next == win.tile) win.animate(now);
@@ -596,8 +656,17 @@ struct Session {
             }
             const bool activated = active == &win;
             rift_window_style(&win.scene, full || max, style.border_width, activated ? style.border_active : style.border_inactive);
-            if (win.top->scheduled.activated != activated)
+            if (win.top->scheduled.activated != activated) {
                 wlr_xdg_toplevel_set_activated(win.top, activated);
+                const auto& t=style.animations.focus;
+                if (activated && !win.opening && !mode.exclusive() && next && t && t->ms) {
+                    win.focusing=std::make_unique<Window::Motion>(Window::Motion{now,*t});
+                    rift_schedule_frame(&graphics);
+                } else if (win.focusing) {
+                    win.focusing.reset();
+                    win.animate(now);
+                }
+            }
         }
     }
     void on_decoration(void* p) { decorations.emplace_back(*this, static_cast<wlr_xdg_toplevel_decoration_v1*>(p)); }
@@ -621,6 +690,7 @@ struct Session {
     void on_frame(void*) {
         const auto now = Window::Clock::now();
         bool again = animate_launcher(now);
+        again |= animate_ghosts(now);
         for (auto& win : windows) again |= win.animate(now);
         if (!rift_output_frame(&graphics)) { fail("cannot present nested frame"); return; }
         pointer.refresh();
@@ -691,6 +761,7 @@ struct Session {
         pointer.stop();
         wl_display_destroy_clients(display);
         // Tear down the server-owned graphics while callback storage still exists.
+        remove_ghosts();
         rift_output_finish(&graphics);
     }
 };
@@ -727,27 +798,26 @@ bool Window::animate(Clock::time_point now) {
     if (!tile) return false;
     const auto old = displayed;
     layout_box = *tile;
-    if (retiling) {
-        const double left = retiling->remaining(now);
-        if (left > 0) layout_box = between(from, *tile, left);
-        else retiling.reset();
-    }
-    displayed = layout_box;
-    float opacity = 1.f;
-    if (opening) {
-        const double left = opening->remaining(now);
-        if (left <= 0) opening.reset();
-        else {
-            if (open_mode != rift::eidos::OpenMode::Scale) opacity = static_cast<float>(1. - .82 * left);
-            if (open_mode != rift::eidos::OpenMode::Fade) {
-                const auto& r = layout_box;
-                displayed = between({r.x+r.width/2,r.y+r.height/2,1,1}, r, .38 * left);
-            }
-        }
-    }
+    const auto pose = [now](std::unique_ptr<Motion>& m) -> rift::motion::Pose {
+        if (!m) return {};
+        const double t=m->time(now);
+        if (t>=1) { m.reset(); return {}; }
+        return rift::motion::sample(m->track,t);
+    };
+    const auto layout_pose=pose(retiling);
+    if (retiling) layout_box=between(from,*tile,1-layout_pose.progress);
+    const auto show=pose(opening), focus=pose(focusing);
+    displayed=rift::motion::transform(layout_box,layout_pose);
+    displayed=rift::motion::transform(displayed,show);
+    displayed=rift::motion::transform(displayed,focus);
+    // A single phase drives the optional cached shader atlas. On overlap,
+    // map/open wins over layout and gain-of-focus; idle is the last cell.
+    const Motion* phase=opening ? opening.get() : retiling ? retiling.get() : focusing.get();
+    rift_window_effect_phase(&scene,phase ? static_cast<float>(phase->time(now)) : 1.f);
+    const float opacity=layout_pose.opacity*show.opacity*focus.opacity;
     if (old != displayed) place();
     rift_window_opacity(&scene, opacity);
-    return opening.has_value() || retiling.has_value();
+    return opening || retiling || focusing;
 }
 void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool animate_layout) {
     const auto& geo = top->base->geometry;
@@ -757,10 +827,12 @@ void Window::retile(std::optional<rift::Rect> next, Clock::time_point now, bool 
         // that deliberately committed content smaller than their configure.
         fit_pending_buffer |= geo.width == tile->width && geo.height == tile->height;
     }
-    const auto d = std::chrono::milliseconds{session.style.layout_duration_ms};
-    if (tile && next && animate_layout && d.count()) {
+    auto track = *rift::motion::preset(rift::motion::Event::Retile,"glide");
+    track.ms=session.style.layout_duration_ms;
+    if (session.style.animations.retile) track=*session.style.animations.retile;
+    if (tile && next && animate_layout && track.ms) {
         from = layout_box;
-        retiling = Motion{now, d};
+        retiling = std::make_unique<Motion>(Motion{now,track});
     } else retiling.reset();
     tile = next;
     if (!tile) fit_pending_buffer = false;
@@ -827,9 +899,13 @@ void Window::on_commit(void*) {
 }
 void Window::on_map(void*) {
     mapped = true;
-    const auto duration = std::chrono::milliseconds{session.style.open_duration_ms};
-    open_mode = session.style.open_mode;
-    if (duration.count()) opening = Motion{Clock::now(), duration};
+    session.remove_ghosts(id); // a rapid remap must not render both images
+    auto track=*rift::motion::preset(rift::motion::Event::Open,"pop");
+    track.ms=session.style.open_duration_ms;
+    track.keys[0].pose.opacity=session.style.open_mode==rift::eidos::OpenMode::Scale ? 1 : .18;
+    track.keys[0].pose.scale=session.style.open_mode==rift::eidos::OpenMode::Fade ? 1 : .62;
+    if (session.style.animations.open) track=*session.style.animations.open;
+    if (track.ms) opening=std::make_unique<Motion>(Motion{Clock::now(),track});
     else rift_window_opacity(&scene, 1.f);
     if (!session.mode.exclusive() && (!session.active || session.focus_available())) {
         session.active = this;
@@ -843,6 +919,9 @@ void Window::on_map(void*) {
     session.focus();
 }
 void Window::on_unmap(void*) {
+    session.close_image(*this);
+    rift_ghost_enable(&scene,false);
+    focusing.reset();
     mapped = false;
     if (session.active == this) session.mode = {};
     opening.reset();

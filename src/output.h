@@ -11,6 +11,7 @@ struct wlr_surface;
 struct wl_surface;
 struct wlr_output_layout;
 struct rift_output {
+    struct rift_ghost *ghosts;
     struct wlr_backend *backend;
     struct wlr_renderer *renderer;
     struct wlr_allocator *allocator;
@@ -19,6 +20,9 @@ struct rift_output {
     struct wlr_output *output;
     struct wlr_scene_output *viewport;
     struct wlr_texture *panel, *overlay;
+    struct wlr_texture *effect;
+    char *effect_source;
+    bool effect_animated;
     int panel_y, panel_w, panel_h;
     int overlay_x, overlay_y, overlay_w, overlay_h;
     float overlay_opacity;
@@ -37,14 +41,19 @@ struct rift_window_scene {
     int x, y, width, height, border_width;
     bool edge_to_edge;
     uint32_t border_color;
+    struct wlr_surface *main_surface;
+    bool keep_ghost;
+    struct rift_ghost *last_frame;
     int source_width, source_height;
     float opacity;
+    unsigned effect_frame;
 };
 bool rift_window_create(struct rift_output *, struct wlr_xdg_surface *, struct rift_window_scene *);
 void rift_window_place(struct rift_window_scene *, struct wlr_xdg_surface *,
     bool visible, int scene_x, int scene_y, int source_width, int source_height,
     int x, int y, int width, int height);
 void rift_window_style(struct rift_window_scene *, bool edge_to_edge, int border_width, uint32_t color);
+void rift_window_effect_phase(struct rift_window_scene *, float phase);
 void rift_window_opacity(struct rift_window_scene *, float opacity);
 void rift_schedule_frame(struct rift_output *);
 void rift_window_destroy(struct rift_window_scene *);
@@ -64,6 +73,8 @@ bool rift_surface_coords(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 void rift_overlay_opacity(struct rift_output *, float opacity);
+// Only replaces the old effect after a successful bake and upload.
+bool rift_output_effect(struct rift_output *, const char *glsl, const char **error);
 bool rift_output_frame(struct rift_output *);
 void rift_output_finish(struct rift_output *);
 #ifdef __cplusplus
