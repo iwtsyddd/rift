@@ -80,7 +80,21 @@ alone, excluding the parent, apps and VRAM.
   integration fixture covers geometry, tiling neighbors, focus, remapping
   and a popup, not arbitrary app or desktop compatibility.
 
-The version shown by `rift --version` is exactly `0.09.6`. Rift uses that
+## 0.09.7 · Workspace strip and smoother window outlines
+
+- [Eidos](eidos.md#workspace-strip) shows nine clickable workspace numbers.
+  Active, occupied and empty workspaces look different. A very narrow panel
+  shows one cycling control instead. The strip respects existing input grabs
+  and fullscreen, and its accent, radius and occupancy marks are configurable.
+- Window corners and the inner edge of their outlines are anti-aliased.
+  Straight edges, theme settings and input regions stay unchanged.
+- Clicks, focus and occupied-state changes were verified in isolated nested
+  Pixman sessions. Dark and light corner captures were checked at 100% and
+  with the parent compositor scaling the nested window to 125%. This does
+  not verify native fractional rendering, Vulkan or a native DRM session.
+- The unused Rust layout sketch was removed. The compositor build remains C/C++.
+
+The version shown by `rift --version` is exactly `0.09.7`. Rift uses that
 as a project version label, not a Semantic Versioning identifier.
 
 ## Remaining milestones
@@ -94,5 +108,4 @@ as a project version label, not a Semantic Versioning identifier.
 
 Eidos Lua configuration is not a stable extension API. Custom quick-settings
 providers and broader host-service and client compatibility are not complete.
-Pointer lock/confine is still deferred. Rust is deferred; the preserved sketch under
-`experiments/rust-layout/` is not used by the C++ build.
+Pointer lock/confine is still deferred.
