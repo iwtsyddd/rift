@@ -340,10 +340,19 @@ rift::Rect Window::centered_float(rift::Rect area, int offered_width, int offere
     r.y=area.y+(area.height-r.height)/2;
     return r;
 }
+bool Window::ordinary_tile() const {
+    return !top->parent && !(first_map ? session.bindings.starts_floating(app_id) : floating);
+}
 void Window::configure_preview() {
-    const bool allowed = session.here(*this) && !session.mode().exclusive() && session.focus_available();
+    const bool tiled = ordinary_tile();
+    const auto& current = session.mode();
+    const bool allowed = session.here(*this) && session.focus_available() &&
+        (!current.exclusive() || (current.startup_maximize && tiled));
     const bool full = allowed && top->requested.fullscreen;
-    const bool max = allowed && top->requested.maximized && !full;
+    // A toolkit commonly restores maximized before its first commit. A tiled
+    // file manager must not cover an existing terminal just because it was
+    // last closed maximized. Fullscreen and managed floating clients are distinct.
+    const bool max = allowed && top->requested.maximized && !full && (!tiled || !session.active());
     wlr_xdg_toplevel_set_maximized(top, max);
     wlr_xdg_toplevel_set_fullscreen(top, full);
     if (!full && !max && first_map && session.bindings.starts_floating(app_id)) {
@@ -362,6 +371,7 @@ void Window::request_mode(bool fullscreen) {
         const bool requested = fullscreen ? top->requested.fullscreen : top->requested.maximized;
         auto& slot=session.desks.at(workspace);
         if (slot.active == this && (!requested || (session.here(*this) && session.focus_available()))) {
+            if (!fullscreen || requested) slot.mode.startup_maximize = false;
             (fullscreen ? slot.mode.fullscreen : slot.mode.maximized) = requested;
             session.arrange();
             session.pointer.refresh();
@@ -402,16 +412,22 @@ void Window::on_map(void*) {
     if (session.style.animations.open) track=*session.style.animations.open;
     if (track.ms) opening=std::make_unique<Motion>(Motion{Clock::now(),track});
     else rift_window_opacity(&scene, 1.f);
+    const bool tiled = ordinary_tile();
+    if (session.here(*this) && session.mode().startup_maximize && tiled && session.focus_available())
+        session.mode() = {};
     if (!session.here(*this)) {
         auto& slot = session.desks.at(workspace);
         if (!slot.active) slot.active = this; // Map/remap on the original workspace without stealing focus.
         opening.reset();
     } else if (!session.mode().exclusive() && (!session.active() || session.focus_available())) {
+        // Another client can map between our initial configure and this buffer.
+        const bool can_restore_max = !tiled || !session.active();
         session.active() = this;
         if (session.focus_available()) {
             session.mode().fullscreen = top->scheduled.fullscreen;
-            session.mode().maximized = top->scheduled.maximized ||
+            session.mode().maximized = (can_restore_max && top->scheduled.maximized) ||
                                      (session.mode().fullscreen && top->requested.maximized);
+            session.mode().startup_maximize = tiled && session.mode().maximized && !session.mode().fullscreen;
         }
     }
     session.arrange(true);

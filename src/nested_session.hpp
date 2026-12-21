@@ -83,6 +83,7 @@ struct Window {
     void on_app_id(void*) { app_id = top->app_id ? top->app_id : ""; }
     void request_mode(bool fullscreen);
     void on_maximize(void*) { request_mode(false); }
+    bool ordinary_tile() const;
     void configure_preview();
     void on_fullscreen(void*) { request_mode(true); }
     void attach();

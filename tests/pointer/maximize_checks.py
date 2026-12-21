@@ -27,6 +27,9 @@ def check_maximize(ctx, chord, key):
     a = fixture(an,'ffd3271e','maximized')
     assert re.search(rf'^MODE {max_size} max=1 full=0 active=0$', mode(an,0,1,0,0)[0])
     mode(an,0,1,0,1,max_size)
+    # Explicit maximize on a mapped client holds its exclusive mode. A pre-map
+    # restore alone instead yields to the next normal tile (native-seat test).
+    act(an,lambda:feed(a,'maximize'),1,0,max_size)
     b = fixture(bn,'ff22b269','maximized')
     mode(bn,0,0,0,0)
     wait(lambda:'COMMIT root' in log(bn))

@@ -93,6 +93,7 @@ void Session::perform(Action cmd) {
     case Action::launcher: open_launcher(); break;
     case Action::toggle_maximize: case Action::fullscreen:
         if (active() && focus_available()) {
+            mode().startup_maximize = false;
             if (cmd == Action::fullscreen) mode().fullscreen = !mode().fullscreen;
             else {
                 mode().maximized = mode().fullscreen || !mode().maximized;

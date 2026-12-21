@@ -98,6 +98,41 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         event("KENTER root",off)
         assert "KEY 17 " not in log("a")[off:] and "BTN 272 " not in log("a")[off:] and "REL 9.0" not in log("a")[off:]
         print("PASS inactive seat suppresses input and refocuses on resume")
+        # KDE/Qt can restore a saved maximized state before a first buffer.
+        # It must not hide an existing tile, including when two startup hints
+        # arrive in the opposite order. No real file manager or user config.
+        def chord(code):
+            key(125,1); tap(code); key(125,0)
+        def peer(name, initial="normal"):
+            return start(name,[run/"client",name,"aa6644",initial],dict(env,WAYLAND_DISPLAY=str(socket)))
+        def mode(name, row, offset=0):
+            wait(lambda: "MODE "+row+"\n" in log(name)[offset:])
+        b=peer("restore-second","maximized")
+        mode("restore-second","391x564 max=0 full=0 active=1")
+        mode("a","391x564 max=0 full=0 active=0")
+        # A regular post-map request or shortcut remains exclusive.
+        mark=len(log("restore-second")); b.stdin.write(b"maximize\n"); b.stdin.flush()
+        mode("restore-second","800x572 max=1 full=0 active=1",mark)
+        c=peer("behind")
+        wait(lambda: "COMMIT root" in log("behind"))
+        assert "KENTER root" not in log("behind")
+        chord(16); assert b.wait(timeout=3)==0
+        # Move to an empty workspace. The first client may recover its size,
+        # but a subsequent regular tile must not be hidden behind that hint.
+        chord(3)
+        first=peer("restore-first","maximized")
+        mode("restore-first","800x572 max=1 full=0 active=1")
+        second=peer("ordinary")
+        mode("restore-first","391x564 max=0 full=0 active=0")
+        mode("ordinary","391x564 max=0 full=0 active=1")
+        mark=len(log("ordinary")); chord(33)
+        mode("ordinary","800x600 max=0 full=1 active=1",mark)
+        mark=len(log("ordinary")); chord(33)
+        mode("ordinary","391x564 max=0 full=0 active=1",mark)
+        chord(16); assert second.wait(timeout=3)==0
+        chord(16); assert first.wait(timeout=3)==0
+        chord(2)
+        print("PASS restored maximize tiles in both opening orders; explicit maximize/fullscreen/close still work")
         off=len(log("a")); key(29,1); key(56,1); tap(60)
         wait(lambda:"switch 2" in log("server"))
         # Exercise only the fixture's VT callback, never a kernel operation.

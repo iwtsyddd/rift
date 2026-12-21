@@ -8,6 +8,9 @@ namespace rift {
 inline constexpr std::size_t workspace_count = 9;
 struct WindowModes {
     bool maximized{}, fullscreen{};
+    // A restore request before mapping may fill an empty workspace, but a new
+    // tiled peer must not disappear behind it. Never set for an explicit mode.
+    bool startup_maximize{};
     bool exclusive() const { return maximized || fullscreen; }
 };
 

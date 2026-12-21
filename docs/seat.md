@@ -39,7 +39,10 @@ Eidos visible and leaves the panel outside the client's pointer region. A maximi
 window can enter fullscreen with Mod+F and return to maximized with Mod+F again.
 Mod+M in fullscreen goes straight to maximized. Cycling to another window or
 closing the owner ends both modes. Background clients can request either mode
-but cannot steal focus. The same geometry applies to XDG maximize/unmaximize.
+but cannot steal focus. A tiled app that remembers it was maximized (such as
+Dolphin) restores that state on an empty workspace only; the next ordinary
+tile brings both windows back into the layout. Maximizing an already open
+window remains explicit and will not yield to new windows.
 
 Fullscreen covers the nested output, not the host desktop. Rift hides its
 panel and the other clients, removes gaps and outlines, and lets the client
