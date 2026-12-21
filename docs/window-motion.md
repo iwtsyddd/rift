@@ -43,3 +43,5 @@ return {animations={
   its own ghost. No idle animation timer remains once motion settles.
 
 See [GLSL overlays](glsl-effects.md) for user-defined visual effects.
+
+Two complete optional styles: [Kiln and Meniscus](style-presets.md).
