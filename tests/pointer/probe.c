@@ -129,7 +129,9 @@ static void mods(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t dep, 
     printf("MOD %u %u %u %u\n", dep, lat, lock, group);
     if (key_state) xkb_state_update_mask(key_state, dep, lat, lock, 0, 0, group);
 }
-static void repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {}
+static void repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {
+    printf("REPEAT %d %d\n", rate, delay);
+}
 static const struct wl_keyboard_listener kb_events = {keymap, kenter, kleave, key, mods, repeat};
 static void caps(void *d, struct wl_seat *s, uint32_t c) {
     printf("CAP %u\n", c);

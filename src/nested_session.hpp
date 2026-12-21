@@ -305,6 +305,14 @@ struct Session {
     void publish_for_mouse();
     void fail(const char* message);
     void focus();
+    KeyRepeat key_repeat;
+    wl_event_source* key_repeat_timer{};
+    wlr_keyboard* key_repeat_owner{}; // compared, never dereferenced
+    void apply_key_repeat(wlr_keyboard*);
+    void cancel_key_repeat();
+    bool modal_repeats(xkb_keysym_t sym, uint32_t code) const;
+    void arm_key_repeat(uint32_t code);
+    static int repeat_key(void*);
     void on_key(void* p);
     void on_modifiers(void*);
     void set_host_keyboard(wl_seat*);

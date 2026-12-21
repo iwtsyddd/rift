@@ -1,5 +1,6 @@
 #pragma once
 #include "layout.hpp"
+#include "key_repeat.hpp"
 #include "widgets.hpp"
 #include "wallpaper_style.hpp"
 #include "workspaces.hpp"
@@ -64,6 +65,7 @@ struct Style {
     std::uint32_t border_active = 0x87abd6ff, border_inactive = 0x393f4aff;
     motion::Settings animations;
     std::string effect; // optional local GLSL file relative to style.lua
+    KeyRepeatSettings keyboard;
     WallpaperStyle wallpaper;
     PanelStyle panel;
     LauncherStyle launcher;

@@ -228,6 +228,7 @@ bool Session::run(bool native, std::string_view socket) {
     if (native) {
         present_timer=wl_event_loop_add_timer(wl_display_get_event_loop(display),recover_present,this);
         if (!present_timer) return false;
+        native_keys.set_repeat(style.keyboard);
         if (!native_keys.init(settings.xkb_layout.c_str(), settings.xkb_options.c_str(),
                               [this](auto* kb) { use_native_keyboard(kb); },
                               [this] { sync_native_focus(); })) {
@@ -258,6 +259,8 @@ bool Session::run(bool native, std::string_view socket) {
 }
 
 Session::~Session() {
+    cancel_key_repeat();
+    if (key_repeat_timer) { wl_event_source_remove(key_repeat_timer); key_repeat_timer = nullptr; }
     shutting_down = true;
     if (present_timer) wl_event_source_remove(present_timer);
     device_added.reset(); seat_activation.reset(); input_gone.reset();

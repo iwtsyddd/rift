@@ -47,6 +47,7 @@ void Session::sync_native_focus() {
     // Re-enter with that snapshot; never run a shortcut for an inherited key.
     auto held = std::span(kb->keycodes, kb->num_keycodes);
     const auto not_held = [&](uint32_t code) { return std::find(held.begin(),held.end(),code) == held.end(); };
+    if (auto code = key_repeat.key(); code && not_held(*code)) cancel_key_repeat();
     std::erase_if(consumed, not_held);
     std::erase_if(pending_mod, [&](const auto& pair){ return not_held(pair.first); });
     wlr_seat_keyboard_clear_focus(seat);
@@ -193,6 +194,70 @@ void Session::publish_for_mouse() {
         publish_modifier();
 }
 
+void Session::apply_key_repeat(wlr_keyboard* device) {
+    if (!device) return;
+    if (device->repeat_info.rate == style.keyboard.rate &&
+        device->repeat_info.delay == style.keyboard.delay_ms) return;
+    cancel_key_repeat();
+    wlr_keyboard_set_repeat_info(device, style.keyboard.rate, style.keyboard.delay_ms);
+}
+
+void Session::cancel_key_repeat() {
+    key_repeat.stop();
+    key_repeat_owner = nullptr;
+    if (key_repeat_timer) wl_event_source_timer_update(key_repeat_timer, 0);
+}
+
+bool Session::modal_repeats(xkb_keysym_t sym, uint32_t code) const {
+    if (!kb || !kb->keymap || code > UINT32_MAX-8 ||
+        !xkb_keymap_key_repeats(kb->keymap,code+8)) return false;
+    if (quick) {
+        // Space and Return activate a control; never toggle/launch on a timer.
+        return sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab ||
+               sym == XKB_KEY_Up || sym == XKB_KEY_Down || sym == XKB_KEY_Left || sym == XKB_KEY_Right;
+    }
+    if (!launcher.visible) return false;
+    switch (sym) {
+    case XKB_KEY_Up: case XKB_KEY_Down: case XKB_KEY_Page_Up: case XKB_KEY_Page_Down:
+    case XKB_KEY_BackSpace: return true;
+    default:
+        if (wlr_keyboard_get_modifiers(kb) & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO))
+            return false;
+        const auto u = xkb_keysym_to_utf32(sym);
+        return u >= 0x20 && !(u >= 0x7f && u < 0xa0);
+    }
+}
+
+void Session::arm_key_repeat(uint32_t code) {
+    key_repeat.start(code, style.keyboard, KeyRepeat::Clock::now());
+    if (!key_repeat.key()) { cancel_key_repeat(); return; }
+    if (!key_repeat_timer)
+        key_repeat_timer = wl_event_loop_add_timer(wl_display_get_event_loop(display), repeat_key, this);
+    key_repeat_owner = kb;
+    if (!key_repeat_timer || wl_event_source_timer_update(key_repeat_timer,
+            key_repeat.timeout_ms(KeyRepeat::Clock::now())) < 0) cancel_key_repeat();
+}
+
+int Session::repeat_key(void* data) {
+    auto& s = *static_cast<Session*>(data);
+    const auto code = s.key_repeat.key();
+    if (!code || !s.kb || !rift_native_active(&s.graphics) || s.kb != s.key_repeat_owner || !s.host_focused || s.host_entering ||
+        (!s.launcher.visible && !s.quick) || !s.consumed.contains(*code) ||
+        std::find(s.kb->keycodes,s.kb->keycodes+s.kb->num_keycodes,*code) == s.kb->keycodes+s.kb->num_keycodes) {
+        s.cancel_key_repeat(); return 0;
+    }
+    const auto sym = xkb_state_key_get_one_sym(s.kb->xkb_state,*code+8);
+    if (!s.modal_repeats(sym,*code)) { s.cancel_key_repeat(); return 0; }
+    if (s.key_repeat.tick(KeyRepeat::Clock::now())) {
+        if (s.quick) s.quick_key(sym);
+        else s.launcher_key(sym,*code);
+    }
+    // Painting can close the overlay. Never resurrect its timer.
+    if (s.key_repeat.key() && wl_event_source_timer_update(s.key_repeat_timer,
+            s.key_repeat.timeout_ms(KeyRepeat::Clock::now())) < 0) s.cancel_key_repeat();
+    return 0;
+}
+
 void Session::focus() {
     auto* surface = graphics.output && kb && host_focused && !host_entering && !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
     if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
@@ -210,6 +275,7 @@ void Session::on_key(void* p) {
     auto* e = static_cast<wlr_keyboard_key_event*>(p);
     const auto code = e->keycode;
     const bool released = e->state == WL_KEYBOARD_KEY_STATE_RELEASED;
+    if (released && key_repeat.released(code)) cancel_key_repeat();
     if (consumed.contains(code)) {
         if (released) consumed.erase(code);
         return; // Includes repeat and release even if the modifier was released first.
@@ -244,9 +310,17 @@ void Session::on_key(void* p) {
             consumed.insert(code);
             auto match = binding(code,sym);
             if (match && *match == rift::Bindings::Target(Action::screenshot)) perform(Action::screenshot);
-            else if (match && *match == rift::Bindings::Target(Action::reload)) perform(Action::reload);
-            else if(quick) {if(match && *match==rift::Bindings::Target(Action::quick_settings))close_quick();else quick_key(sym);}
-            else launcher_key(sym,code);
+            else if (match && *match == rift::Bindings::Target(Action::reload)) {
+                cancel_key_repeat();
+                perform(Action::reload);
+            } else if (quick && match && *match == rift::Bindings::Target(Action::quick_settings)) {
+                close_quick();
+            } else {
+                const bool repeat = modal_repeats(sym,code);
+                if (quick) quick_key(sym);
+                else launcher_key(sym,code);
+                if (repeat && (quick || launcher.visible)) arm_key_repeat(code);
+            }
         }
         return;
     }
@@ -314,6 +388,7 @@ void Session::refresh_host_layout() {
 }
 
 void Session::lose_host_keyboard_focus() {
+    cancel_key_repeat();
     rift_shot_cancel_pending(&graphics);
     if (!host_focused) return;
     host_focused = host_entering = false;
@@ -370,10 +445,12 @@ void Session::set_host_keyboard(wl_seat* parent) {
     static constexpr wlr_keyboard_impl impl{.name = "rift-parent-keyboard", .led_update = nullptr};
     host_device = std::make_unique<wlr_keyboard>();
     wlr_keyboard_init(host_device.get(), &impl, "Rift parent keyboard");
+    apply_key_repeat(host_device.get());
     host_keyboard = wl_seat_get_keyboard(parent);
     static constexpr wl_keyboard_listener events{
         .keymap = [](void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
             auto& s = *static_cast<Session*>(data);
+            s.cancel_key_repeat();
             const auto invalid = [&] {
                 // Preserve the adapter's last usable map for existing clients,
                 // but never advertise a layout from a rejected host map.
@@ -470,10 +547,9 @@ void Session::set_host_keyboard(wl_seat* parent) {
                 s.refresh_host_layout();
             }
         },
-        .repeat_info = [](void* data, wl_keyboard*, int32_t rate, int32_t delay) {
-            auto& s = *static_cast<Session*>(data);
-            if (rate >= 0 && delay >= 0) wlr_keyboard_set_repeat_info(s.host_device.get(), rate, delay);
-        },
+        // The parent (bound below v10) supplies physical transitions. Each
+        // nested seat has its own repeat policy just like a native seat.
+        .repeat_info = [](void*, wl_keyboard*, int32_t, int32_t) {},
     };
     wl_keyboard_add_listener(host_keyboard, &events, this);
 }

@@ -184,6 +184,18 @@ void section(lua_State* l, Style& s, bool panel) {
         lua_pop(l,1);
     }
 }
+void keyboard(lua_State* l, KeyRepeatSettings& settings) {
+    const int table = lua_gettop(l);
+    if (!lua_istable(l,table)) luaL_error(l,"keyboard must be a table");
+    lua_pushnil(l);
+    while (lua_next(l,table)) {
+        const auto key = string_at(l,-2);
+        if (key == "repeat_rate") settings.rate = number(l,"keyboard.repeat_rate",0,200);
+        else if (key == "repeat_delay_ms") settings.delay_ms = number(l,"keyboard.repeat_delay_ms",0,5000);
+        else luaL_error(l,"unknown keyboard field");
+        lua_pop(l,1);
+    }
+}
 void wallpaper(lua_State* l, WallpaperStyle& style) {
     const int table = lua_gettop(l);
     if (!lua_istable(l,table)) luaL_error(l,"wallpaper must be a table");
@@ -224,6 +236,7 @@ int decode(lua_State* l) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
         else if (key == "animations") motion::decode_tracks(l,c.style.animations);
+        else if (key == "keyboard") keyboard(l,c.style.keyboard);
         else if (key == "wallpaper") wallpaper(l,c.style.wallpaper);
         else if (key == "effect") {
             const auto path = string_at(l,-1);

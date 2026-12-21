@@ -3,6 +3,7 @@
 -- "#RRGGBB" or "#RRGGBBAA" (last two digits are opacity). Use trusted files.
 local ink = "#e9edf2"
 return {
+    -- keyboard = { repeat_rate = 25, repeat_delay_ms = 400 }, -- 0 Hz disables repeat
     -- Strip: top or bottom. Its entire height is reserved for Eidos.
     edge = "top", height = 28,                  -- height: 18..80
     background = "#171a21", foreground = ink,   -- also the launcher's base palette

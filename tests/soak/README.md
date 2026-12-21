@@ -87,3 +87,12 @@ live Eidos label against pixel references with grim/Pillow. This covers
 focus, detach, reload, fullscreen, single and replaced keymaps, invalid
 snapshots, an inert label, and no buffer commits at idle or for unchanged
 layout. It does not connect to a live desktop or a hardware input device.
+
+### Key repeat
+
+The keyboard suite checks the announced client rate, physical down/up counts,
+Eidos text, Space, Backspace and navigation, hot reload including disabling
+repeat and consumed shortcuts. Set `RIFT_QA_KEY_REPEAT_KITTY=1` to also
+verify repeated PTY bytes and their cessation after release in real kitty,
+inside either the private nested fixture (`keyboard.py`) or the native seat
+simulation (`../native/seat.py`). Neither needs the user's desktop or keyboard.

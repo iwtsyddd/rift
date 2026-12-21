@@ -234,6 +234,9 @@ try:
     assert not re.search(r'^KEY (125|57|32|14|1) ', log('a')[off:], re.M), log('a')[off:]
     checkpoint('a', 30, 'a', 0)
     print('PASS launcher dismissal restores focused client without stealing next normal release', flush=True)
+    from key_repeat_checks import check_repeat
+    check_repeat(q, home, cfg, down, up, key, chord, wait, log,
+                 client_env=dict(env, WAYLAND_DISPLAY=str(child)))
     if panel_test:
         print('PASS exact EN/RU pixels in Russian UI across switch, focus and detach/reattach', flush=True)
         host_cmd(1); panel('')

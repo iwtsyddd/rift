@@ -67,6 +67,27 @@ Explicit popup grabs retain their ordinary keyboard stream. The launcher
 accepts only modal input and the configured reload chord; hover, terminal
 shortcuts and custom commands cannot steal its focus.
 
+## Key repeat
+
+Hold a printable key, Space, Backspace or a navigation key to repeat it.
+Each Wayland application handles repeats using Rift’s advertised rate and its
+XKB keymap. Eidos uses the same timing for launcher text, deletion and list
+navigation. Window shortcuts, modifiers, launch/activate and toggles fire
+only once per press. Releasing the key or leaving an overlay stops its repeat.
+
+In the table returned by `~/.config/rift/style.lua`:
+
+```lua
+keyboard = { repeat_rate = 25, repeat_delay_ms = 400 },
+```
+
+The rate is in repeats per second (0–200; 0 disables repeat). The initial
+delay is in milliseconds (0–5000). Native devices on the same seat share both
+values, including keyboards plugged in after a reload. Nested sessions use
+the same policy independently of the outer compositor. Press Mod+R to reload
+valid settings; invalid settings leave the running theme unchanged.
+
+
 ## Custom keys and commands
 
 Copy [the example keys.conf](../config/keys.conf) to

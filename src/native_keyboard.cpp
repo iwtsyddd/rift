@@ -17,16 +17,27 @@ bool NativeKeyboard::init(const char* layout, const char* options, std::function
     xkb_context_unref(context);
     group = wlr_keyboard_group_create();
     if (!group || !map || !wlr_keyboard_set_keymap(&group->keyboard, map)) return false;
-    wlr_keyboard_set_repeat_info(&group->keyboard, 25, 600);
+    wlr_keyboard_set_repeat_info(&group->keyboard, repeat.rate, repeat.delay_ms);
     enter.connect<&NativeKeyboard::resync>(&group->events.enter, this);
     leave.connect<&NativeKeyboard::resync>(&group->events.leave, this);
+    return true;
+}
+bool NativeKeyboard::set_repeat(KeyRepeatSettings next) {
+    if (repeat == next) return false;
+    repeat = next;
+    // Keep the published group and every physical member synchronized,
+    // including the next keyboard joined after a settings reload.
+    if (group) wlr_keyboard_set_repeat_info(&group->keyboard, repeat.rate, repeat.delay_ms);
+    for (auto& m : members)
+        if (m.kb->repeat_info.rate != repeat.rate || m.kb->repeat_info.delay != repeat.delay_ms)
+            wlr_keyboard_set_repeat_info(m.kb, repeat.rate, repeat.delay_ms);
     return true;
 }
 void NativeKeyboard::resync(void*) { if (sync) sync(); }
 void NativeKeyboard::Member::remove(void*) { owner.remove(this); }
 bool NativeKeyboard::add(wlr_keyboard* kb) {
     if (!map || !group || !wlr_keyboard_set_keymap(kb, map)) return false;
-    wlr_keyboard_set_repeat_info(kb, 25, 600);
+    wlr_keyboard_set_repeat_info(kb, repeat.rate, repeat.delay_ms);
     auto& member = members.emplace_back(*this, kb);
     member.gone.connect<&Member::remove>(&kb->base.events.destroy, &member);
     if (!wlr_keyboard_group_add_keyboard(group, kb)) {

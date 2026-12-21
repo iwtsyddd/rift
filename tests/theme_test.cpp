@@ -37,6 +37,10 @@ int main() {
         current.panel.layers[0].align!=Align::End || current.panel.layers[0].x!=-2 ||
         current.panel.layers[1].anchor!=PanelAnchor::Active || current.panel.layers[1].fill!=0xccddee33 ||
         current.panel.stroke!=0x112233ff || current.panel.desk_underline) return 1;
+    if (!parse_theme("return {keyboard={repeat_rate=37,repeat_delay_ms=230}}",current,err) ||
+        current.keyboard != rift::KeyRepeatSettings{37,230}) return 1;
+    if (!parse_theme("return {keyboard={repeat_rate=0,repeat_delay_ms=0}}",current,err) ||
+        current.keyboard != rift::KeyRepeatSettings{0,0}) return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
          "return {panel={layers={[2]={}}}}","return {panel={layers={[1]={},label={}}}}",
@@ -44,6 +48,9 @@ int main() {
          "return {panel={layers={{shape='cube'}}}}","return {panel={layers={{anchor='mouse'}}}}",
          "return {panel={layers={{radius=3,unknown=true}}}}","return {panel={inset_y=50}}",
          "local t={} for i=1,33 do t[i]={} end return {panel={layers=t}}",
+         "return {keyboard=3}","return {keyboard={rate=3}}","return {keyboard={repeat_rate=201}}",
+         "return {keyboard={repeat_rate=-1}}","return {keyboard={repeat_rate='30'}}",
+         "return {keyboard={repeat_delay_ms=5001}}","return {keyboard={repeat_delay_ms=2.5}}",
          "return {panel={desk_radius=41}}","return {panel={desk_accent=false}}","return {panel={desk_marks=1}}",
          "return {wallpaper={quality='low'}}","return {wallpaper={quality=false}}",
          "return {wallpaper='ridge.png'}","return {wallpaper={mode='stretch'}}",

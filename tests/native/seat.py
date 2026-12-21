@@ -88,6 +88,33 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         print("PASS per-session PSS query and mismatched socket identity rejection")
         app=start("a",[run/"client","probe","990000"],dict(env,WAYLAND_DISPLAY=str(socket)))
         event("KENTER root"); event("CAP 3")
+        # Test the real grouped-keyboard/seat path with fake libinput devices.
+        # Neither the active TTY nor host keyboard is ever opened.
+        sys.path.insert(0,str(qa/"soak"))
+        from key_repeat_checks import check_repeat
+        def repeat_wait(ready, description):
+            until=time.monotonic()+4
+            while time.monotonic()<until:
+                if result:=ready(): return result
+                assert p.poll() is None, (description,log("server"))
+                time.sleep(.015)
+            raise AssertionError(description)
+        def chord(code): key(125,1); tap(code); key(125,0)
+        check_repeat(run,run,cfg,lambda c:key(c,1),lambda c:key(c,0),tap,chord,
+                     repeat_wait,log,peers=("a",),client_env=dict(env,WAYLAND_DISPLAY=str(socket)))
+        # A newly added member must not replace the configured group policy.
+        (cfg/"style.lua").write_text("return {keyboard={repeat_rate=37,repeat_delay_ms=180}}")
+        off=len(log("a")); chord(19); event("REPEAT 37 180",off)
+        commands("add 1 1")
+        (cfg/"style.lua").write_text("return {keyboard={repeat_rate=38,repeat_delay_ms=181}}")
+        off=len(log("a")); chord(19); event("REPEAT 38 181",off)
+        off=len(log("a")); commands("del 1 0")
+        key(30,1,1);key(30,0,1);event("KEY 30 0",off)
+        assert not any(row.startswith("REPEAT ") and row!="REPEAT 38 181" for row in log("a")[off:].splitlines())
+        commands("add 1 0","del 1 1")
+        (cfg/"style.lua").write_text("return {open_duration_ms=0,layout_duration_ms=0}")
+        off=len(log("a"));chord(19);event("REPEAT 25 400",off)
+        print("PASS native live repeat settings survive physical-member replacement")
         tap(30); event("SYM 30 a")
         key(56,1); key(42,1); key(42,0); key(56,0)
         tap(30); event("SYM 30 Cyrillic_ef")

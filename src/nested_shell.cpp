@@ -15,6 +15,7 @@ bool Session::paint_quick() {
 
 void Session::close_quick() {
     if(!quick)return;
+    cancel_key_repeat();
     quick=false;widget_service.show(false); cards.clear();hits.clear();feedback.clear();launcher_opened.reset();
     if(graphics.output)rift_output_overlay(&graphics,nullptr,0,0,0,0);
     focus();pointer.refresh();
@@ -188,6 +189,7 @@ void Session::open_launcher() {
 
 void Session::close_launcher() {
     if (!launcher.visible) return;
+    cancel_key_repeat();
     launcher.visible = false;
     launcher_opened.reset();
     if (graphics.output) rift_output_overlay(&graphics,nullptr,0,0,0,0);

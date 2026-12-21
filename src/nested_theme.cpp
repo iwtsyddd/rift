@@ -34,6 +34,9 @@ void Session::apply_theme(const rift::eidos::Style& next, StagedWallpaper staged
         std::fputs("rift: Eidos theme upload failed\n", stderr);
         return;
     }
+    if (graphics.native) {
+        if (native_keys.set_repeat(style.keyboard)) cancel_key_repeat();
+    } else apply_key_repeat(host_device.get());
     if (!reuse) rift_output_install_effect(&graphics, &prepared);
     if (!staged.reuse) {
         wallpaper_identity = std::move(staged.identity);

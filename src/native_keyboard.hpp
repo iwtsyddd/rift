@@ -1,5 +1,6 @@
 #pragma once
 #include "hook.hpp"
+#include "key_repeat.hpp"
 #include <functional>
 #include <list>
 struct wlr_keyboard;
@@ -19,6 +20,7 @@ class NativeKeyboard {
     };
     wlr_keyboard_group* group{};
     xkb_keymap* map{};
+    KeyRepeatSettings repeat;
     std::list<Member> members;
     Hook enter, leave;
     std::function<void(wlr_keyboard*)> changed;
@@ -27,6 +29,7 @@ class NativeKeyboard {
     void remove(Member*);
 public:
     bool init(const char* layout, const char* options, std::function<void(wlr_keyboard*)>, std::function<void()>);
+    bool set_repeat(KeyRepeatSettings);
     bool add(wlr_keyboard*);
     void stop();
     ~NativeKeyboard();
