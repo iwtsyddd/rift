@@ -79,9 +79,9 @@ void section(lua_State* l, Style& s, bool panel) {
             else if (k == "radius") p.radius = number(l,"panel.radius",0,40);
             else if (k == "desk_radius") p.desk_radius = number(l,"panel.desk_radius",0,40);
             else if (k == "desk_accent") p.desk_accent = parse_color(l);
-            else if (k == "desk_marks") {
-                if (!lua_isboolean(l,-1)) luaL_error(l,"panel.desk_marks must be a boolean");
-                p.desk_marks = lua_toboolean(l,-1);
+            else if (k == "desk_marks" || k == "focus_header") {
+                if (!lua_isboolean(l,-1)) luaL_error(l,"panel.%s must be a boolean",lua_tostring(l,-2));
+                (k == "desk_marks" ? p.desk_marks : p.focus_header) = lua_toboolean(l,-1);
             }
             else if (k == "align") p.align = alignment(l);
             else luaL_error(l,"unknown panel field: %s",lua_tostring(l,-2));

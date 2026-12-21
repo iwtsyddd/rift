@@ -103,6 +103,13 @@ inactive workspaces; they are off by default. Typography, alignment and inset
 still follow the other `panel` keys. Mod+R reloads these settings without
 moving focus.
 
+Set `panel.focus_header = true` to replace the default brand and window count
+with the selected window title at the leading edge and the workspace numbers
+at the physical center. Empty titles use “Rift”. Long titles are clipped;
+they are plain text and never logged. This layout overrides `panel.align`.
+The title and adjacent widgets give way on narrow panels so the current desk
+keeps its click target.
+
 ## Keyboard layout
 
 When the host keyboard has more than one XKB layout, Eidos shows the active

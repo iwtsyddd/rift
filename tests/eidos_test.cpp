@@ -92,7 +92,7 @@ int main(int argc, char** argv) {
     const auto empty=render(700,28,style,{}).argb;
     std::vector<std::vector<std::uint32_t>> masks;
     for (const auto* key : {"wifi","bluetooth","network","ethernet","speaker","mute","bell","bell-off","keyboard",
-                            "clock","battery","sun","music","moon"}) {
+                            "clock","battery","sun","music","moon","cpu"}) {
         const auto row=render(700,28,style,{},{{key,"",Signal::On}},&hits);
         if(hits.status_left!=668) return 1;
         std::vector<std::uint32_t> mask;
@@ -149,6 +149,41 @@ int main(int argc, char** argv) {
         for(auto r:hits.extra_widgets) if(r.width && (!hits.status_at(r.x+r.width/2,14) ||
                 r.x<0 || r.x+r.width>hits.status_left)) return 1;
     }
+    // The title is never markup, strips title controls and survives bad UTF-8.
+    if (panel_title("  <Dev>\t\nТест\x1b \xe2\x80\xae")!="<Dev> Тест" ||
+        panel_title("A\xff" "B")!="AB" ||
+        panel_title(std::string(511,'x')+"я")!=std::string(511,'x')) return 1;
+    style.panel.focus_header=true;
+    style.panel.align=Align::End; // Ignored for the centered workspace group.
+    style.panel.padding=22;
+    std::vector<Widget> profile{
+        {"cpu","1%",Signal::On}, {"music","Название песни",Signal::On},
+        {"clock","20:15",Signal::On}, {"ethernet","",Signal::On}, {"bluetooth","",Signal::On},
+    };
+    profile[0].zone=profile[1].zone=WidgetZone::Left;
+    profile[2].zone=WidgetZone::Center;
+    DeskState active_desk{0,{2,0,0,0,1}};
+    for (const int w : {12,30,50,90,120,240,480,1920}) {
+        const auto first=render(w,40,style,active_desk,profile,&hits,"ru","<Dev> Терминал");
+        const auto previous=hits;
+        int left=w,right=0;
+        for (auto r:hits.desks) if(r.width) {
+            left=std::min(left,r.x); right=std::max(right,r.x+r.width);
+            for (int x=r.x;x<r.x+r.width;++x) if (hits.status_at(x,20)) return 1;
+        }
+        if (!hits.desks[0].width || std::abs(left+right-w)>1) return 1;
+        if (w==1920 && (!hits.desks[4].width || !hits.extra_widgets[0].width ||
+                        !hits.extra_widgets[1].width)) return 1;
+        auto count=active_desk; ++count.mapped[0];
+        if (first.argb!=render(w,40,style,count,profile,nullptr,"ru","<Dev> Терминал").argb) return 1;
+        const auto renamed=render(w,40,style,active_desk,profile,&hits,"ru","Тест редактора");
+        if (previous.desks!=hits.desks || (w==1920 && renamed.argb==first.argb)) return 1;
+        auto changed_track=profile; changed_track[1].text="Нет музыки";
+        render(w,40,style,active_desk,changed_track,&hits,"ru","Тест редактора");
+        if (previous.desks!=hits.desks) return 1;
+    }
+    if (render(1920,40,style,active_desk,profile).argb!=
+        render(1920,40,style,active_desk,profile,nullptr,{},"  ").argb) return 1;
     if (argc == 1) return 0;
     if (argc != 7 && argc != 8) return 2;
     style.background = std::stoul(argv[5], nullptr, 16);

@@ -49,7 +49,7 @@ are unchanged.
 The status strip and quick settings share small monochrome symbols in their
 respective theme foreground colors. `icon` accepts `wifi`, `bluetooth`,
 `network`, `ethernet`, `speaker`, `mute`, `bell`, `bell-off`, `keyboard`, `clock`,
-`battery`, `sun`, `music` or `moon`. Other values are literal text (up to
+`battery`, `sun`, `music`, `moon` or `cpu`. Other values are literal text (up to
 16 UTF-8 bytes). The symbols add artwork, not data sources. For example,
 `{icon="keyboard", text="ru"}` is a static label, not a layout monitor.
 `text` is one plain UTF-8 line (up to 96 bytes), never markup. Optional
@@ -95,6 +95,11 @@ centered on the output rather than moving when another label changes. Place a
 clock and a track title in the same zone to control their relative order.
 Each zone is clipped to its budget on narrow screens so that workspaces and
 status hit regions never overlap.
+
+With `panel.focus_header = true` in the style, the workspace numbers instead
+own the physical center. Left widgets (e.g. CPU and media) then sit immediately
+before the workspaces, center widgets (e.g. a clock) immediately after them,
+and right widgets stay anchored at the right edge.
 
 ```lua
 return {

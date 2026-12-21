@@ -1,6 +1,28 @@
 #include "eidos_icons.hpp"
 
 namespace rift::eidos {
+std::string panel_title(std::string_view title) {
+    // Limit expensive shaping; don't split multibyte characters at the cap.
+    title = title.substr(0,512);
+    std::string clean;
+    bool space=false;
+    while (!title.empty()) {
+        const auto c=g_utf8_get_char_validated(title.data(),static_cast<gssize>(title.size()));
+        if (c==static_cast<gunichar>(-2)) break;
+        if (c==static_cast<gunichar>(-1)) { title.remove_prefix(1); continue; }
+        const auto length=static_cast<std::size_t>(g_utf8_next_char(title.data())-title.data());
+        if (g_unichar_isspace(c)) space=!clean.empty();
+        else if (!g_unichar_iscntrl(c) && c!=0x061c && c!=0x200e && c!=0x200f &&
+                 !(c>=0x202a && c<=0x202e) && !(c>=0x2066 && c<=0x2069)) {
+            if (space) clean+=' ';
+            space=false;
+            clean.append(title.substr(0,length));
+        }
+        title.remove_prefix(length);
+    }
+    return clean;
+}
+
 namespace {
 // Only the current desk and mapped desks participate in paint and hit-testing.
 // At small widths keep a slice of the real IDs, always containing the current one.
@@ -29,11 +51,12 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
         pango_layout_set_text(label.layout.get(),t.data(),static_cast<int>(t.size()));
         int w{}; pango_layout_get_pixel_size(label.layout.get(),&w,nullptr); return w;
     };
-    const int brand=text_width("Rift")+14, summary=text_width(windows)+14;
-    const bool show_brand=strip+brand<=area.width;
+    const int brand=p.focus_header ? 0 : text_width("Rift")+14;
+    const int summary=p.focus_header ? 0 : text_width(windows)+14;
+    const bool show_brand=!p.focus_header && strip+brand<=area.width;
     const bool show_summary=show_brand && strip+brand+summary<=area.width;
     const int extra=area.width-strip-(show_brand?brand:0)-(show_summary?summary:0);
-    int x=area.x+(p.align==Align::End?extra:p.align==Align::Center?extra/2:0);
+    int x=area.x+(p.focus_header || p.align==Align::Center ? extra/2 : p.align==Align::End ? extra : 0);
     if(show_brand) {
         label.label("Rift",{x,0,brand-14,area.height},style.foreground); x+=brand;
     }
@@ -63,7 +86,8 @@ void desk_strip(cairo_t* cr, draw::Text& label, Rect area, const Style& style,
 
 }
 Panel render(int width, int height, const Style& style, const DeskState& state,
-             const std::vector<Widget>& widgets, PanelTargets* targets, std::string_view keyboard_layout) {
+             const std::vector<Widget>& widgets, PanelTargets* targets, std::string_view keyboard_layout,
+             std::string_view focused_title) {
     if (state.active >= workspace_count) throw std::invalid_argument("invalid active workspace");
     if (width <= 0 || width > max_width || height < 1 || height > max_height)
         throw std::invalid_argument("invalid panel dimensions");
@@ -80,7 +104,10 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
     struct Strip { std::vector<Slot> slots; int width{}; };
     const int inner=width-2*pad;
     const bool centered=std::any_of(widgets.begin(),widgets.end(),[](auto& w){return w.zone==WidgetZone::Center;});
-    const int budget=std::max(0,std::min(centered?inner/3:inner*2/3,inner-28));
+    const int mid=width/2;
+    const int budget=style.panel.focus_header
+        ? std::max(0,std::min(inner/3,end-mid-18))
+        : std::max(0,std::min(centered?inner/3:inner*2/3,inner-28));
     auto measure = [&](const std::string& value, int cap){
         if (value.empty()) return 0;
         label.size(label.font_size);
@@ -154,7 +181,33 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
     // Center is the physical panel center, not the midpoint of the
     // leftover space after an adapter changes width. Reserve room for
     // the current desktop even when the panel is very narrow.
-    const int mid=width/2;
+    if (style.panel.focus_header) {
+        const int half=std::max(0,std::min(mid-pad,end-mid));
+        desk_strip(cr,label,{mid-half,0,2*half+(width%2 && mid+half<end),height},style,state,layout);
+        int desk_left=mid, desk_right=mid;
+        for (const auto& cell:layout.desks) if (cell.width) {
+            desk_left=std::min(desk_left,cell.x);
+            desk_right=std::max(desk_right,cell.x+cell.width);
+        }
+        const int left_end=desk_left-12, center_start=desk_right+12;
+        auto left=pack(WidgetZone::Left,std::max(0,std::min(inner/3,left_end-pad-24)));
+        const int left_start=left_end-left.width;
+        if (left.width) {
+            paint(left,left_start); layout.extra_widgets[0]={left_start,0,left.width,height};
+        }
+        auto center=pack(WidgetZone::Center,std::max(0,std::min(inner/4,end-center_start)));
+        if (center.width) {
+            paint(center,center_start); layout.extra_widgets[1]={center_start,0,center.width,height};
+        }
+        const int title_width=std::min(inner/4,(left.width?left_start-12:left_end)-pad);
+        if (title_width>=24) {
+            const auto title=panel_title(focused_title);
+            label.label(title.empty()?std::string_view("Rift"):std::string_view(title),
+                        {pad,0,title_width,height},style.foreground);
+        }
+        if (targets) *targets=layout;
+        return canvas.finish();
+    }
     auto center=pack(WidgetZone::Center,std::max(0,2*std::min({mid-pad-36,end-mid-8,inner/6})));
     if (center.width) {
         int start=mid-center.width/2;

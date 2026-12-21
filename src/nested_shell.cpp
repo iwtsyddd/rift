@@ -122,12 +122,15 @@ bool Session::update_panel(const rift::eidos::Style& candidate) {
         close_quick(); reserve = {}; style = candidate;
         return true;
     }
+    const auto* focused = active();
+    const auto title = candidate.panel.focus_header && focused && focused->mapped
+        ? std::string_view(focused->title) : std::string_view{};
     if (graphics.panel && candidate == style && widgets == painted_widgets && state == painted_desks &&
-        keyboard_layout == painted_keyboard_layout &&
+        keyboard_layout == painted_keyboard_layout && title == painted_title &&
         graphics.panel_w == w && graphics.panel_h == ph && graphics.panel_y == y) return true;
     try {
         rift::eidos::PanelTargets next;
-        const auto pixels = rift::eidos::render(w, ph, candidate, state, widgets, &next, keyboard_layout);
+        const auto pixels = rift::eidos::render(w, ph, candidate, state, widgets, &next, keyboard_layout, title);
         if (!rift_output_panel(&graphics, pixels.argb.data(), w, ph, y)) return false;
         panel_targets=next;
     } catch (const std::exception& e) {
@@ -137,6 +140,7 @@ bool Session::update_panel(const rift::eidos::Style& candidate) {
     reserve = {candidate.edge, ph}; style = candidate; painted_desks = state;
     painted_widgets = widgets;
     painted_keyboard_layout = keyboard_layout;
+    painted_title = title;
     return true;
 }
 

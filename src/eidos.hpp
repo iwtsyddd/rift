@@ -20,6 +20,7 @@ struct PanelStyle {
     Align align = Align::Start;
     int desk_radius = 8;
     bool desk_marks = false;
+    bool focus_header = false;
     std::optional<std::uint32_t> desk_accent;
     bool operator==(const PanelStyle&) const = default;
 };
@@ -86,7 +87,9 @@ struct PanelTargets {
         return {};
     }
 };
+// Only for display. Titles are client-supplied, bounded, and never written to logs.
+std::string panel_title(std::string_view);
 Panel render(int width, int height, const Style&, const DeskState& = {},
              const std::vector<Widget>& widgets = {}, PanelTargets* targets = nullptr,
-             std::string_view keyboard_layout = {});
+             std::string_view keyboard_layout = {}, std::string_view focused_title = {});
 }

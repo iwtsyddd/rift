@@ -80,7 +80,7 @@ struct Window {
 
     Window(Session& session, rift::WindowId id, std::size_t workspace, wlr_xdg_toplevel* top)
         : session(session), id(id), workspace(workspace), top(top), spec{id} {}
-    void on_title(void*) { title = top->title ? top->title : ""; }
+    void on_title(void*);
     void on_app_id(void*) { app_id = top->app_id ? top->app_id : ""; }
     void request_mode(bool fullscreen);
     void on_maximize(void*) { request_mode(false); }
@@ -196,7 +196,7 @@ struct Session {
     void close_image(Window& win);
     bool animate_ghosts(Window::Clock::time_point now);
     rift::eidos::DeskState painted_desks;
-    std::string keyboard_layout, painted_keyboard_layout;
+    std::string keyboard_layout, painted_keyboard_layout, painted_title;
     rift::eidos::PanelTargets panel_targets;
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;

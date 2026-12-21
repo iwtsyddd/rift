@@ -4,14 +4,14 @@
 #include <cmath>
 
 namespace rift::eidos::draw {
-enum class Icon { None, Wifi, Bluetooth, Network, Ethernet, Speaker, Mute, Bell, BellOff, Keyboard, Clock, Battery, Sun, Music, Moon };
+enum class Icon { None, Wifi, Bluetooth, Network, Ethernet, Speaker, Mute, Bell, BellOff, Keyboard, Clock, Battery, Sun, Music, Moon, Cpu };
 inline Icon icon_named(std::string_view name) {
     constexpr std::array names{
         std::pair{"wifi",Icon::Wifi}, std::pair{"bluetooth",Icon::Bluetooth}, std::pair{"network",Icon::Network},
         std::pair{"ethernet",Icon::Ethernet}, std::pair{"speaker",Icon::Speaker}, std::pair{"mute",Icon::Mute}, std::pair{"bell",Icon::Bell},
         std::pair{"bell-off",Icon::BellOff}, std::pair{"keyboard",Icon::Keyboard}, std::pair{"clock",Icon::Clock},
         std::pair{"battery",Icon::Battery}, std::pair{"sun",Icon::Sun}, std::pair{"music",Icon::Music},
-        std::pair{"moon",Icon::Moon},
+        std::pair{"moon",Icon::Moon}, std::pair{"cpu",Icon::Cpu},
     };
     for (auto [label,id]:names) if (name==label) return id;
     return Icon::None;
@@ -95,6 +95,14 @@ inline void icon(cairo_t* c, Icon id, int x, int y, int size, Signal state, std:
         cairo_curve_to(c,12.7,15.4,3.4,15.6,2.4,9.1);
         cairo_curve_to(c,1.9,5.5,4.6,2.5,8.2,2);
         cairo_close_path(c); break;
+    case Icon::Cpu:
+        cairo_rectangle(c,4,4,8,8);
+        cairo_rectangle(c,7,7,2,2);
+        for (auto pin : {5.8,10.2}) {
+            move(pin,1.8); line(pin,3.8); move(pin,12.2); line(pin,14.2);
+            move(1.8,pin); line(3.8,pin); move(12.2,pin); line(14.2,pin);
+        }
+        break;
     case Icon::None: break;
     }
     cairo_stroke(c);

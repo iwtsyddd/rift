@@ -396,6 +396,13 @@ void Decoration::destroy(void*) {
     session.decorations.remove_if([this](Decoration& other) { return &other == this; });
 }
 
+void Window::on_title(void*) {
+    title = rift::eidos::panel_title(top->title ? std::string_view(top->title,strnlen(top->title,512))
+                                              : std::string_view{});
+    if (mapped && session.active()==this && session.style.panel.focus_header)
+        session.update_panel(session.style);
+}
+
 void Window::attach() {
     auto* xdg = top->base;
     gone.connect<&Window::on_destroy>(&top->events.destroy, this);
