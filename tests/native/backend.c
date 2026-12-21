@@ -77,6 +77,12 @@ static int command(int fd, uint32_t mask, void *data) {
         wl_signal_emit_mutable(&mice[0].events.axis,&e); wl_signal_emit_mutable(&mice[0].events.frame,mice);
     } else if (!strncmp(line,"reject-present",14)) {
         reject_commit=true; rift_damage_all(g);
+    } else if (!strncmp(line,"drop-output",11)) {
+        if (g->output) wlr_output_destroy(g->output);
+    } else if (sscanf(line,"new-output %u %u",&k,&v)==2 && k>=64 && v>=64 && k<=1600 && v<=1200) {
+        if (g->backend && !g->output) wlr_headless_add_output(g->backend,k,v);
+    } else if (!strncmp(line,"drop-backend",12)) {
+        if (g->backend) wlr_backend_destroy(g->backend);
     } else if (sscanf(line,"active %u",&v)==1) {
         active=v; wl_signal_emit_mutable(&activation,NULL);
     } else if (sscanf(line,"add %u %u",&k,&i)==2 && i<2) attach(g,k,i);
@@ -97,7 +103,7 @@ bool rift_native_backends(struct rift_output *g, struct wl_event_loop *l) {
 }
 bool rift_native_set_mode(struct wlr_output *out, struct wlr_output_state *state) {
     if (!wlr_output_is_headless(out)) return false;
-    wlr_output_state_set_custom_mode(state,800,600,60000);
+    wlr_output_state_set_custom_mode(state,out->width,out->height,60000);
     return true;
 }
 bool rift_native_start_input(struct rift_output *g) {

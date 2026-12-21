@@ -129,6 +129,14 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
             assert dump("dump",False)!=first
             cmd("abandon");key(48);wait(lambda:"KEY 48 1" in log.read_text())
             cmd("text");wait(lambda:log.read_text().count("MIME text/plain")>=2)
+            if not nested:
+                # A screenshot service and selection on the same display
+                # continue to work after the KMS output object was replaced.
+                off=len(log.read_text())
+                send(parent,b"drop-output\nactive 0\nactive 1\nnew-output 800 600\n")
+                wait(lambda:"KENTER root" in log.read_text()[off:])
+                snap()
+                assert dump("dump",False) != first
             assert "screenshot unavailable" not in (clog if nested else plog).read_text()
             if nested and gpu:
                 # The virtual parent logs every submitted child buffer (B).

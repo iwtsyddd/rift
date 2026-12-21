@@ -72,6 +72,7 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d, const char *r
     }
     if (!g->backend) return false;
     g->backend_destroy = &g->backend->events.destroy;
+    g->output_added = &g->backend->events.new_output;
     if (!init_renderer(g, d, renderer)) return false;
     // The scene's rectangular opaque-region optimization cannot know our
     // rounded coverage. Do not lose damage from a popup behind a cut corner.
@@ -111,7 +112,27 @@ static void initial_connector(struct wl_listener *listener, void *data) {
     struct initial_output *pick = wl_container_of(listener, pick, added);
     if (!pick->g->output) enable_output(pick->g, data);
 }
+static bool bind_output(struct rift_output *g, struct wl_display *d) {
+    if (!wlr_output_layout_add(g->layout, g->output, 0, 0)) return false;
+    g->viewport = wlr_scene_output_create(g->scene, g->output);
+    g->frame = &g->output->events.frame;
+    g->request_state = &g->output->events.request_state;
+    g->destroy = &g->output->events.destroy;
+    if (!g->viewport) {
+        wlr_output_layout_remove(g->layout,g->output);
+        return false;
+    }
+    wlr_output_schedule_frame(g->output);
+    g->scroll_stats=rift_scroll_stats_create(g->output,wl_display_get_event_loop(d));
+#if WLR_HAS_VULKAN_RENDERER
+    if (wlr_renderer_is_vk(g->renderer)) fputs("rift: Vulkan renderer active\n", stderr);
+#endif
+    return true;
+}
+
 bool rift_output_start(struct rift_output *g, struct wl_display *d) {
+    g->layout=wlr_output_layout_create(d);
+    if (!g->layout) return false;
     if (g->native) {
         struct initial_output pick = {.added.notify = initial_connector, .g = g};
         wl_signal_add(&g->backend->events.new_output, &pick.added);
@@ -124,21 +145,35 @@ bool rift_output_start(struct rift_output *g, struct wl_display *d) {
     } else if (!wlr_backend_start(g->backend) || !enable_output(g, wlr_wl_output_create(g->backend))) {
         return false;
     }
-    g->layout = wlr_output_layout_create(d);
-    if (!g->layout || !wlr_output_layout_add(g->layout, g->output, 0, 0)) return false;
-    g->viewport = wlr_scene_output_create(g->scene, g->output);
-    g->frame = &g->output->events.frame;
-    g->request_state = &g->output->events.request_state;
-    g->destroy = &g->output->events.destroy;
-    wlr_output_schedule_frame(g->output);
-    if (!g->viewport) return false;
-    g->scroll_stats=rift_scroll_stats_create(g->output,wl_display_get_event_loop(d));
-#if WLR_HAS_VULKAN_RENDERER
-    if (wlr_renderer_is_vk(g->renderer)) fputs("rift: Vulkan renderer active\n", stderr);
-#endif
-    return true;
+    return bind_output(g,d);
 }
-
+bool rift_output_rebind(struct rift_output *g,struct wl_display *d,struct wlr_output *output) {
+    if (g->output || !g->native || !rift_native_active(g) || !rift_native_owns_vt()) return false;
+    if (!enable_output(g,output)) return false;
+    if (bind_output(g,d)) return true;
+    g->output=NULL;
+    g->viewport=NULL;
+    g->frame=g->request_state=g->destroy=NULL;
+    return false;
+}
+struct wl_signal *rift_output_destroy_signal(struct wlr_output *output) {
+    return &output->events.destroy;
+}
+void rift_output_detach(struct rift_output *g) {
+    // wlroots already owns destruction of the scene output, layout entry
+    // and client wl_output global. Never dereference their stale pointers.
+    g->output=NULL;
+    g->viewport=NULL;
+    g->frame=g->request_state=g->destroy=NULL;
+    rift_shot_finish(g);
+    rift_scroll_stats_destroy(g->scroll_stats);
+    g->scroll_stats=NULL;
+    if (g->overlay) wlr_texture_destroy(g->overlay);
+    g->overlay=NULL;
+    g->overlay_x=g->overlay_y=g->overlay_w=g->overlay_h=0;
+    g->transformed_popup=false;
+    g->present_rejected=false;
+}
 bool rift_output_resize(struct rift_output *g, void *event) {
     const struct wlr_output_event_request_state *req = event;
     const int width = g->output->width, height = g->output->height;
@@ -150,7 +185,8 @@ bool rift_output_resize(struct rift_output *g, void *event) {
     return true;
 }
 void rift_output_size(struct rift_output *g, int *w, int *h) {
-    wlr_output_effective_resolution(g->output, w, h);
+    if (g->output) wlr_output_effective_resolution(g->output, w, h);
+    else *w=*h=0;
 }
 bool rift_window_create(struct rift_output *g, struct wlr_xdg_surface *xdg, struct rift_window_scene *win) {
     win->output = g;

@@ -227,7 +227,13 @@ struct Session {
     Hook key, mods;
     Hook new_top, new_popup, new_decoration, request_selection;
     void set_selection(void* data);
-    Hook frame, resize, output_gone, backend_gone;
+    Hook frame, resize, output_gone, backend_gone, native_output_added, pending_output_gone;
+    wlr_output* pending_output{};
+    void bind_output_hooks();
+    void on_native_output(void*);
+    void on_pending_output_gone(void*);
+    bool try_native_rebind();
+    void resume_native_output();
     wl_event_source* present_timer{};
     bool await_seat{}, present_retry{};
     static int recover_present(void*);

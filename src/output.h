@@ -9,6 +9,7 @@ extern "C" {
 #endif
 struct rift_window_scene;
 struct wlr_xdg_surface;
+struct wlr_output;
 struct wlr_surface;
 struct wl_surface;
 struct wlr_output_layout;
@@ -39,10 +40,13 @@ struct rift_output {
     int panel_y, panel_w, panel_h;
     int overlay_x, overlay_y, overlay_w, overlay_h;
     float overlay_opacity;
-    struct wl_signal *frame, *request_state, *destroy, *backend_destroy;
+    struct wl_signal *frame, *request_state, *destroy, *backend_destroy, *output_added;
 };
 bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer, bool native);
 bool rift_output_start(struct rift_output *, struct wl_display *);
+bool rift_output_rebind(struct rift_output *, struct wl_display *, struct wlr_output *);
+struct wl_signal *rift_output_destroy_signal(struct wlr_output *);
+void rift_output_detach(struct rift_output *);
 bool rift_output_resize(struct rift_output *, void *event);
 void rift_output_size(struct rift_output *, int *w, int *h);
 // Position the window-geometry origin, not the wl_surface buffer origin.

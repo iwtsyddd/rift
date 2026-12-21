@@ -214,6 +214,7 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         wait(lambda: "COMMIT root" in log("behind"))
         assert "KENTER root" not in log("behind")
         chord(16); assert b.wait(timeout=3)==0
+        send(c,"quit"); assert c.wait(timeout=3)==0
         # Move to an empty workspace. The first client may recover its size,
         # but a subsequent regular tile must not be hidden behind that hint.
         chord(3)
@@ -241,7 +242,37 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         wait(lambda:"switch 2" in log("server"))
         # Exercise only the fixture's VT callback, never a kernel operation.
         assert "KEY 60 " not in log("a")[off:]
-        key(1,1); assert p.wait(timeout=3)==0 and not socket.exists()
+        key(29,0); key(56,0)
+        # Reproduce the observed KMS teardown *before* libseat announces
+        # inactivity. Existing clients, PID and WAYLAND_DISPLAY must survive.
+        off=len(log("a")); life_at=len(log("server"))
+        commands("drop-output")
+        event("KLEAVE",off); event("CAP 2",off)
+        wait(lambda: "output detached" in log("server")[life_at:])
+        assert "seat active=0" not in log("server")[life_at:]
+        tap(46); commands("warp .6 .6","button 0 272 1","button 0 272 0")
+        stat=sp.run([cli,"--stats"],env=dict(env,WAYLAND_DISPLAY=socket.name),capture_output=True,text=True,timeout=4)
+        assert f"Rift PID {p.pid} | renderer {renderer} | PSS " in stat.stdout
+        commands("active 0","new-output 960 640")
+        wait(lambda: "ack new-output 960 640" in log("server")[life_at:])
+        assert "output restored" not in log("server")[life_at:]
+        commands("active 1")
+        mode("a","952x604 max=0 full=0 active=1",off)
+        event("KENTER root",off); event("CAP 3",off)
+        assert "KEY 46 " not in log("a")[off:] and "BTN 272 " not in log("a")[off:]
+        off=len(log("a")); tap(19)
+        commands("warp .6 .6","button 0 272 1","button 0 272 0")
+        event("KEY 19 1",off); event("BTN 272 1",off)
+        print("PASS destroyed connector before VT pause preserves clients and stats; new mode and input restored")
+        # Also handle new_output arriving after active, as with a later hotplug.
+        life_at=len(log("server"))
+        commands("active 0","drop-output","active 1")
+        wait(lambda: "ack active 1" in log("server")[life_at:])
+        assert "output restored" not in log("server")[life_at:]
+        commands("new-output 800 600")
+        wait(lambda: "output restored" in log("server")[life_at:])
+        key(29,1); key(56,1); key(1,1)
+        assert p.wait(timeout=3)==0 and not socket.exists()
         life=[line for line in log("server").splitlines() if line.startswith("rift-lifecycle ")]
         assert "rift-lifecycle request-vt target=2" in life
         assert "rift-lifecycle seat active=0" in life and "rift-lifecycle seat active=1" in life
@@ -250,7 +281,11 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         wait(lambda: "WAYLAND_DISPLAY=rift-"+str(q.pid) in log("signals"), q, "signals")
         q.terminate()
         assert q.wait(timeout=3)==0 and "rift-lifecycle exit reason=sigterm" in log("signals")
-        print("PASS VT dispatch and clean exit diagnosis: shortcut vs SIGTERM, without the physical seat")
+        gone=start("backend-loss",[fixture,"--native"],dict(env,RIFT_TRACE_LIFECYCLE="1"))
+        wait(lambda: "WAYLAND_DISPLAY=rift-"+str(gone.pid) in log("backend-loss"), gone, "backend-loss")
+        gone.stdin.write(b"drop-backend\n"); gone.stdin.flush()
+        assert gone.wait(timeout=3)==1 and "exit reason=backend-destroyed" in log("backend-loss")
+        print("PASS VT dispatch and explicit termination: shortcut, SIGTERM and nonrecoverable backend destruction")
     except Exception:
         print("server:",log("server"),"client:",log("a"),"restore-second:",log("restore-second"),file=sys.stderr)
         raise

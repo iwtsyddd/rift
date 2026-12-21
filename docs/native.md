@@ -79,7 +79,12 @@ delivered its inactive notification. Rift keeps the session and clients alive,
 waits for seat activation, and fully damages the next frame. There is one
 deferred retry if the same text VT still owns the foreground; persistent
 failures remain errors. No output polling or seat-permission changes are
-needed. Unplugging the sole connector is distinct from pausing the seat.
+needed. The DRM backend may also remove the selected connector during the handoff,
+before the inactive notification. Rift detaches the old output, stops
+forwarding input and keeps the Wayland socket and clients alive. A newly
+advertised connector is modeset when the local seat and VT are active;
+the scene and focus then resume on the replacement output. This also covers
+reconnecting the sole monitor. Losing the DRM backend itself is still fatal.
 
 For an unexpected exit, start with `RIFT_TRACE_LIFECYCLE=1 rift --native`.
 The `rift-lifecycle` lines distinguish requested VT switches, seat

@@ -164,6 +164,10 @@ static void ping(void *unused, struct xdg_wm_base *a, uint32_t serial) { xdg_wm_
 #include "presentation-probe.h"
 #endif
 static const struct xdg_wm_base_listener wml = {.ping = ping};
+#ifdef RIFT_QA_CLIPBOARD
+static struct wl_output *probe_output;
+static uint32_t probe_output_name;
+#endif
 static void global(void *unused, struct wl_registry *r, uint32_t name, const char *iface, uint32_t version) {
 #ifdef RIFT_TEST_PRESENTATION
     if (!strcmp(iface, "wp_presentation")) {
@@ -175,8 +179,9 @@ static void global(void *unused, struct wl_registry *r, uint32_t name, const cha
     if (!strcmp(iface,"wl_data_device_manager"))
         manager=wl_registry_bind(r,name,&wl_data_device_manager_interface,1);
     if (!strcmp(iface,"wl_output")) {
-        struct wl_output *out=wl_registry_bind(r,name,&wl_output_interface,1);
-        wl_output_add_listener(out,&modes,NULL);
+        probe_output=wl_registry_bind(r,name,&wl_output_interface,1);
+        probe_output_name=name;
+        wl_output_add_listener(probe_output,&modes,NULL);
     }
 #endif
     if (!strcmp(iface, "zwp_pointer_constraints_v1"))
@@ -198,7 +203,16 @@ static void global(void *unused, struct wl_registry *r, uint32_t name, const cha
         xdg_wm_base_add_listener(wm, &wml, NULL);
     }
 }
-static const struct wl_registry_listener reg = {.global = global};
+static void global_remove(void *unused, struct wl_registry *r, uint32_t name) {
+    (void)unused; (void)r; (void)name;
+#ifdef RIFT_QA_CLIPBOARD
+    if (probe_output && probe_output_name==name) {
+        wl_output_destroy(probe_output);
+        probe_output=NULL;
+    }
+#endif
+}
+static const struct wl_registry_listener reg = {.global = global,.global_remove=global_remove};
 static void release(void *_, struct wl_buffer *b) { wl_buffer_destroy(b); }
 static const struct wl_buffer_listener bl = {.release = release};
 static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {

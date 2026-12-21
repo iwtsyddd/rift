@@ -53,20 +53,32 @@ void Session::sync_native_focus() {
     focus();
 }
 
-void Session::on_native_activation(void*) {
-    const bool active_seat = rift_native_active(&graphics);
-    rift::lifecycle(active_seat ? "seat active=1" : "seat active=0");
-    if (present_timer) wl_event_source_timer_update(present_timer,0);
-    await_seat=!active_seat; present_retry=false;
-    pointer.native_active(active_seat);
-    if (!active_seat) { lose_host_keyboard_focus(); return; }
+void Session::resume_native_output() {
+    await_seat=false;
+    present_retry=false;
+    pointer.native_active(true);
     if (kb) {
-        host_focused = true;
-        host_group = kb->modifiers.group;
+        host_focused=true;
+        host_group=kb->modifiers.group;
         refresh_host_layout();
         focus();
     }
     rift_damage_all(&graphics);
+}
+
+void Session::on_native_activation(void*) {
+    const bool active_seat = rift_native_active(&graphics);
+    rift::lifecycle(active_seat ? "seat active=1" : "seat active=0");
+    if (present_timer) wl_event_source_timer_update(present_timer,0);
+    if (!active_seat) {
+        await_seat=true;
+        present_retry=false;
+        pointer.native_active(false);
+        lose_host_keyboard_focus();
+        return;
+    }
+    if (graphics.output) resume_native_output();
+    else try_native_rebind();
 }
 
 void Session::set_selection(void* data) {
@@ -182,7 +194,7 @@ void Session::publish_for_mouse() {
 }
 
 void Session::focus() {
-    auto* surface = kb && host_focused && !host_entering && !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
+    auto* surface = graphics.output && kb && host_focused && !host_entering && !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
     if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
     else if (kb && seat->keyboard_state.focused_surface != surface) {
         std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};

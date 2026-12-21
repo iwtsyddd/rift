@@ -381,6 +381,8 @@ void Session::trace_window(const Window& win, const char* event) {
 }
 
 void Session::arrange(bool animate_layout) {
+    if (!graphics.output) return; // Last tile geometry stays valid until rebind.
+
     rift_output_wallpaper_hidden(&graphics,mode().fullscreen);
     if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
     if (mode().exclusive() || !style.animations.close || !style.animations.close->ms) remove_ghosts();

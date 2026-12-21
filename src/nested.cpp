@@ -98,19 +98,75 @@ void Session::on_resize(void* p) {
     focus();
 }
 
+void Session::bind_output_hooks() {
+    frame.connect<&Session::on_frame>(graphics.frame, this);
+    resize.connect<&Session::on_resize>(graphics.request_state, this);
+    output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
+}
+
+void Session::on_pending_output_gone(void*) {
+    pending_output_gone.reset();
+    pending_output=nullptr;
+}
+
+bool Session::try_native_rebind() {
+    if (shutting_down || !pending_output || graphics.output ||
+        !rift_native_active(&graphics) || !rift_native_owns_vt()) return false;
+    auto* out=pending_output;
+    on_pending_output_gone(nullptr);
+    if (!rift_output_rebind(&graphics,display,out)) {
+        std::fputs("rift: replacement output could not be enabled; waiting for a usable connector\n",stderr);
+        return false;
+    }
+    bind_output_hooks();
+    rift::lifecycle("output restored");
+    arrange(false);
+    resume_native_output();
+    return true;
+}
+
+void Session::on_native_output(void* data) {
+    auto* out=static_cast<wlr_output*>(data);
+    if (shutting_down || graphics.output) return;
+    if (pending_output && pending_output!=out) return;
+    pending_output=out;
+    pending_output_gone.connect<&Session::on_pending_output_gone>(rift_output_destroy_signal(out),this);
+    try_native_rebind();
+}
+
 void Session::on_output_gone(void*) {
-    if (!shutting_down) rift::lifecycle("exit reason=output-destroyed");
-    graphics.output = nullptr;
-    pointer.stop();
     frame.reset(); resize.reset(); output_gone.reset();
-    wl_display_terminate(display);
+    // Drop the output pointer first: any cancellation/overlay cleanup
+    // below must not touch the renderer's retired wlr_scene_output.
+    rift_output_detach(&graphics);
+    if (shutting_down) return;
+    if (!graphics.native) {
+        rift::lifecycle("exit reason=output-destroyed");
+        pointer.stop();
+        wl_display_terminate(display);
+        return;
+    }
+    rift::lifecycle("output detached; waiting for native connector");
+    await_seat=true;
+    present_retry=false;
+    if (present_timer) wl_event_source_timer_update(present_timer,0);
+    pointer.native_active(false);
+    lose_host_keyboard_focus();
+    cancel_drag();
+    remove_ghosts();
+    close_quick();
+    close_launcher();
 }
 
 void Session::on_backend_gone(void*) {
-    if (!shutting_down) rift::lifecycle("exit reason=backend-destroyed");
+    backend_gone.reset(); graphics.backend=nullptr;
+    native_output_added.reset();
+    on_pending_output_gone(nullptr);
+    if (shutting_down) return;
+    rift::lifecycle("exit reason=backend-destroyed");
     pointer.stop();
-    backend_gone.reset(); graphics.backend = nullptr;
-    wl_display_terminate(display);
+    if (graphics.native) fail("native graphics backend was removed");
+    else wl_display_terminate(display);
 }
 
 bool Session::run(bool native, std::string_view socket) {
@@ -156,9 +212,8 @@ bool Session::run(bool native, std::string_view socket) {
         widget_events = wl_event_loop_add_fd(wl_display_get_event_loop(display),widget_service.fd(),
                                             WL_EVENT_READABLE,widgets_ready,this);
     if (!widget_events) std::fputs("rift: status widgets unavailable\n",stderr);
-    frame.connect<&Session::on_frame>(graphics.frame, this);
-    resize.connect<&Session::on_resize>(graphics.request_state, this);
-    output_gone.connect<&Session::on_output_gone>(graphics.destroy, this);
+    bind_output_hooks();
+    if (native) native_output_added.connect<&Session::on_native_output>(graphics.output_added,this);
     if (!pointer.start(display, seat, &graphics,
                        [this](double x,double y,uint32_t b){return start_drag(x,y,b);},
                        [this](double x,double y){drag_motion(x,y);}, [this](bool commit,double x,double y){finish_drag(commit,x,y);},
@@ -206,6 +261,8 @@ Session::~Session() {
     shutting_down = true;
     if (present_timer) wl_event_source_remove(present_timer);
     device_added.reset(); seat_activation.reset(); input_gone.reset();
+    native_output_added.reset(); on_pending_output_gone(nullptr);
+    frame.reset(); resize.reset(); output_gone.reset();
     native_keys.stop();
     cancel_theme_reload();
     if (widget_events) wl_event_source_remove(widget_events);
