@@ -61,7 +61,6 @@ bool rift_output_init(struct rift_output *g, struct wl_display *d) {
     // Explicit Wayland parent. There is deliberately no auto/DRM backend.
     g->backend = wlr_wl_backend_create(wl_display_get_event_loop(d), NULL);
     if (!g->backend) return false;
-    g->input = &g->backend->events.new_input;
     g->backend_destroy = &g->backend->events.destroy;
     if (!init_renderer(g, d)) return false;
     // The scene's rectangular opaque-region optimization cannot know our

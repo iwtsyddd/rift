@@ -41,6 +41,7 @@ static struct wlr_scene *s;
 static struct wlr_output *o;
 static struct wlr_scene_output *so;
 static struct wlr_keyboard kb;
+static bool keyboard_qa;
 static struct wlr_seat *seat;
 static struct wlr_xdg_toplevel *t;
 static struct wl_listener lf, lp, lt, lc, lm, ld, lk, lmods;
@@ -71,6 +72,7 @@ static void key(struct wl_listener *l, void *x) {
 static void mods(struct wl_listener *l, void *x) {
   (void)l;
   (void)x;
+  if (keyboard_qa) printf("M %u %u %u %u\n", kb.modifiers.depressed, kb.modifiers.latched, kb.modifiers.locked, kb.modifiers.group);
   wlr_seat_keyboard_notify_modifiers(seat, &kb.modifiers);
 }
 static void commit(struct wl_listener *l, void *x) {
@@ -159,6 +161,26 @@ static int input(int fd, uint32_t mask, void *x) {
       }
       continue;
     }
+    // 0x80 is keycode zero pressed (not a real key). The keyboard test uses
+    // it for explicit host focus/capability changes, never an actual seat.
+    static bool keyboard_command;
+    if (keyboard_command || (keyboard_qa && b[i] == 128)) {
+      if (!keyboard_command) { keyboard_command = true; continue; }
+      keyboard_command = false;
+      assert(t && t->base->surface->mapped);
+      switch (b[i]) {
+      case 1: wlr_seat_keyboard_notify_clear_focus(seat); break;
+      case 2: wlr_seat_keyboard_notify_enter(seat, t->base->surface, kb.keycodes,
+                                              kb.num_keycodes, &kb.modifiers); break;
+      case 3: wlr_seat_keyboard_notify_clear_focus(seat);
+              wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_POINTER); break;
+      case 4: wlr_seat_set_capabilities(seat, WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+              wlr_seat_keyboard_notify_enter(seat, t->base->surface, kb.keycodes,
+                                              kb.num_keycodes, &kb.modifiers); break;
+      default: assert(!"unknown QA keyboard command");
+      }
+      continue;
+    }
     // 0xff reserves key 127 press for a wrapper resize in the harness.
     if (!b[i] || b[i]==255) {resize=b[i]==255;wanted=4;continue;}
     unsigned k = b[i] & 127;
@@ -228,7 +250,9 @@ int main(int argc, char **argv) {
   static const struct wlr_keyboard_impl impl = {.name = "qa-virtual"};
   wlr_keyboard_init(&kb, &impl, "private pipe keyboard");
   struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-  struct xkb_rule_names rules = {.layout = "us"};
+  keyboard_qa = getenv("RIFT_QA_KEYBOARD") != NULL;
+  struct xkb_rule_names rules = {.layout = keyboard_qa ? "us,ru" : "us",
+                                 .options = keyboard_qa ? "grp:alt_shift_toggle" : NULL};
   struct xkb_keymap *km =
       xkb_keymap_new_from_names(ctx, &rules, XKB_KEYMAP_COMPILE_NO_FLAGS);
   assert(wlr_keyboard_set_keymap(&kb, km));

@@ -1,4 +1,10 @@
 #include "nested_session.hpp"
+#include <wayland-client.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+extern "C" {
+#include <wlr/interfaces/wlr_keyboard.h>
+}
 
 namespace rift::nested {
 
@@ -52,14 +58,25 @@ std::optional<rift::Bindings::Target> Session::binding(uint32_t code, xkb_keysym
                                             WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))) return {};
     const unsigned extra = ((mods & WLR_MODIFIER_SHIFT) ? rift::shift : 0u) |
                            ((mods & WLR_MODIFIER_CTRL) ? rift::ctrl : 0u);
-    if (extra & rift::shift) {
-        // Shift+1 is configured as "Shift+1", not "Shift+exclam".
-        // Resolve level 0 of the current group, not a hardcoded US layout.
-        const auto group = xkb_state_key_get_layout(kb->xkb_state, code+8);
+    const auto group = xkb_state_key_get_layout(kb->xkb_state, code + 8);
+    auto base_sym = [&](xkb_layout_index_t layout, xkb_keysym_t fallback) {
         const xkb_keysym_t* syms{};
-        if (xkb_keymap_key_get_syms_by_level(kb->keymap,code+8,group,0,&syms)==1) sym=syms[0];
+        return xkb_keymap_key_get_syms_by_level(kb->keymap, code + 8, layout, 0, &syms) == 1
+            ? syms[0] : fallback;
+    };
+    // Shift+1 is configured as "Shift+1", not "Shift+exclam".
+    if (extra & rift::shift) sym = base_sym(group, sym);
+    if (auto match = bindings.lookup({sym, extra})) return match;
+    // Keep Latin WM shortcuts available in Cyrillic etc. Prefer the actual
+    // group (including explicit non-Latin binds); never change the client's key.
+    if (group == XKB_LAYOUT_INVALID || sym <= XKB_KEY_asciitilde) return {};
+    for (xkb_layout_index_t i = 0; i < xkb_keymap_num_layouts_for_key(kb->keymap, code + 8); ++i) {
+        if (i == group) continue;
+        const auto latin = base_sym(i, XKB_KEY_NoSymbol);
+        if ((latin >= XKB_KEY_a && latin <= XKB_KEY_z) || (latin >= XKB_KEY_A && latin <= XKB_KEY_Z))
+            if (auto match = bindings.lookup({latin, extra})) return match;
     }
-    return bindings.lookup({sym,extra});
+    return {};
 }
 
 wlr_keyboard_modifiers Session::visible_mods() const {
@@ -83,12 +100,12 @@ void Session::publish_modifier() {
 }
 
 void Session::publish_for_mouse() {
-    if (kb && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
+    if (kb && host_focused && !host_entering && !pass_modifier && (!pending_mod.empty() || (wlr_keyboard_get_modifiers(kb) & binding_mod)))
         publish_modifier();
 }
 
 void Session::focus() {
-    auto* surface = !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
+    auto* surface = kb && host_focused && !host_entering && !launcher.visible && !quick && active() && active()->mapped && active()->tile ? active()->top->base->surface : nullptr;
     if (!surface) wlr_seat_keyboard_notify_clear_focus(seat);
     else if (kb && seat->keyboard_state.focused_surface != surface) {
         std::array<uint32_t, WLR_KEYBOARD_KEYS_CAP> keys{};
@@ -100,6 +117,7 @@ void Session::focus() {
 }
 
 void Session::on_key(void* p) {
+    if (!host_focused || host_entering) return;
     auto* e = static_cast<wlr_keyboard_key_event*>(p);
     const auto code = e->keycode;
     const bool released = e->state == WL_KEYBOARD_KEY_STATE_RELEASED;
@@ -152,6 +170,7 @@ void Session::on_key(void* p) {
 }
 
 void Session::on_modifiers(void*) {
+    if (!host_focused || host_entering) return;
     if (!(wlr_keyboard_get_modifiers(kb) & binding_mod) && pending_mod.empty()) {
         modifier_used = false;
         pass_modifier = false;
@@ -160,42 +179,143 @@ void Session::on_modifiers(void*) {
     if (!launcher.visible && !quick) wlr_seat_keyboard_notify_modifiers(seat, &m);
 }
 
-void Session::on_keyboard_gone(void*) {
+void Session::lose_host_keyboard_focus() {
+    if (!host_focused) return;
+    host_focused = host_entering = false;
+    inherited_keys.clear();
+    consumed.clear();
+    pending_mod.clear();
+    modifier_used = pass_modifier = false;
     drag.reset();
-    keyboard_gone.reset(); key.reset(); mods.reset();
-    kb = nullptr;
-    consumed.clear(); pending_mod.clear(); modifier_used = pass_modifier = false;
-    close_launcher();close_quick();
-    wlr_seat_set_keyboard(seat, nullptr);
-    wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
+    // A native wl_keyboard.leave invalidates the client's depressed keys.
+    // Do not simulate taps or releases into an unfocused client or a popup.
+    wlr_seat_keyboard_end_grab(seat);
+    wlr_seat_keyboard_clear_focus(seat);
+    if (kb) {
+        while (kb->num_keycodes) {
+            wlr_keyboard_key_event e{.time_msec = 0, .keycode = kb->keycodes[kb->num_keycodes - 1],
+                .update_state = false, .state = WL_KEYBOARD_KEY_STATE_RELEASED};
+            wlr_keyboard_notify_key(kb, &e);
+        }
+        wlr_keyboard_notify_modifiers(kb, 0, 0, kb->modifiers.locked, kb->modifiers.group);
+    }
+    close_launcher();
+    close_quick();
 }
 
-void Session::on_input(void* p) {
-    auto* dev = static_cast<wlr_input_device*>(p);
-    if (dev->type != WLR_INPUT_DEVICE_KEYBOARD || kb) return;
-    kb = wlr_keyboard_from_input_device(dev);
-    // A nested seat can announce its keyboard before sending a usable map.
-    // Do not expose NO_KEYMAP to clients: install the local XKB rules default
-    // only if needed. wlroots forwards any later host keymap through the seat.
-    if (!kb->keymap) {
-        auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-        auto* keymap = context ? xkb_keymap_new_from_names(
-            context, nullptr, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
-        const bool mapped = keymap && wlr_keyboard_set_keymap(kb, keymap);
-        if (keymap) xkb_keymap_unref(keymap);
-        if (context) xkb_context_unref(context);
-        if (!mapped) {
-            kb = nullptr;
-            std::fputs("rift: unable to load a keyboard keymap\n", stderr);
-            return;
+void Session::set_host_keyboard(wl_seat* parent) {
+    if (!parent) {
+        lose_host_keyboard_focus();
+        if (host_keyboard) {
+            if (wl_keyboard_get_version(host_keyboard) >= WL_KEYBOARD_RELEASE_SINCE_VERSION)
+                wl_keyboard_release(host_keyboard);
+            else wl_keyboard_destroy(host_keyboard);
+            host_keyboard = nullptr;
         }
+        key.reset();
+        mods.reset();
+        if (kb) {
+            wlr_seat_set_keyboard(seat, nullptr);
+            wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_KEYBOARD);
+            kb = nullptr;
+        }
+        if (host_device) {
+            wlr_keyboard_finish(host_device.get());
+            host_device.reset();
+        }
+        return;
     }
-    wlr_seat_set_keyboard(seat, kb);
-    wlr_seat_set_capabilities(seat, seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
-    key.connect<&Session::on_key>(&kb->events.key, this);
-    mods.connect<&Session::on_modifiers>(&kb->events.modifiers, this);
-    keyboard_gone.connect<&Session::on_keyboard_gone>(&dev->events.destroy, this);
-    focus();
+
+    // The wlroots nested device simulates enter/leave as key presses/releases
+    // and may not use the parent's XKB map. Keep the Wayland event boundaries
+    // and the map that actually defines the parent's modifier/group indices.
+    static constexpr wlr_keyboard_impl impl{.name = "rift-parent-keyboard", .led_update = nullptr};
+    host_device = std::make_unique<wlr_keyboard>();
+    wlr_keyboard_init(host_device.get(), &impl, "Rift parent keyboard");
+    host_keyboard = wl_seat_get_keyboard(parent);
+    static constexpr wl_keyboard_listener events{
+        .keymap = [](void* data, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) {
+            auto& s = *static_cast<Session*>(data);
+            struct stat st{};
+            constexpr uint32_t map_limit = 16 * 1024 * 1024;
+            if (format != WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || size < 2 || size > map_limit ||
+                fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || st.st_size < size) {
+                close(fd);
+                return;
+            }
+            const auto* map = static_cast<const char*>(mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0));
+            close(fd);
+            if (map == MAP_FAILED) return;
+            auto* context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+            auto* keymap = context && map[size - 1] == '\0' ? xkb_keymap_new_from_buffer(
+                context, map, size - 1, XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS) : nullptr;
+            munmap(const_cast<char*>(map), size);
+            const bool installed = keymap && wlr_keyboard_set_keymap(s.host_device.get(), keymap);
+            if (keymap) xkb_keymap_unref(keymap);
+            if (context) xkb_context_unref(context);
+            if (!installed) {
+                std::fputs("rift: unable to load the parent keyboard keymap\n", stderr);
+                return;
+            }
+            if (!s.kb) {
+                s.kb = s.host_device.get();
+                s.key.connect<&Session::on_key>(&s.kb->events.key, &s);
+                s.mods.connect<&Session::on_modifiers>(&s.kb->events.modifiers, &s);
+                wlr_seat_set_keyboard(s.seat, s.kb);
+                wlr_seat_set_capabilities(s.seat, s.seat->capabilities | WL_SEAT_CAPABILITY_KEYBOARD);
+                s.focus();
+            }
+        },
+        .enter = [](void* data, wl_keyboard*, uint32_t, wl_surface* surface, wl_array* held) {
+            auto& s = *static_cast<Session*>(data);
+            if (surface != rift_parent_surface(&s.graphics)) return;
+            s.host_focused = s.host_entering = true;
+            s.inherited_keys.clear();
+            // The key list is a snapshot, not commands or presses. Keys begun
+            // outside Rift must not trigger a bind or send an unmatched release.
+            const auto* keys = static_cast<const uint32_t*>(held->data);
+            for (size_t i = 0; i < held->size / sizeof(*keys); ++i)
+                s.inherited_keys.insert(keys[i]);
+        },
+        .leave = [](void* data, wl_keyboard*, uint32_t, wl_surface*) {
+            static_cast<Session*>(data)->lose_host_keyboard_focus();
+        },
+        .key = [](void* data, wl_keyboard*, uint32_t, uint32_t time, uint32_t code, uint32_t state) {
+            auto& s = *static_cast<Session*>(data);
+            if (!s.kb || !s.host_focused || s.host_entering || code > UINT32_MAX - 8 ||
+                (state != WL_KEYBOARD_KEY_STATE_PRESSED && state != WL_KEYBOARD_KEY_STATE_RELEASED)) return;
+            const bool released = state == WL_KEYBOARD_KEY_STATE_RELEASED;
+            if (s.inherited_keys.contains(code)) {
+                if (released) s.inherited_keys.erase(code);
+                return;
+            }
+            const auto codes = std::span(s.kb->keycodes, s.kb->num_keycodes);
+            if ((std::find(codes.begin(), codes.end(), code) != codes.end()) != released) return;
+            // Do not send a down we cannot balance. A different client's
+            // focus may be selected before the corresponding release.
+            if (!released && codes.size() == WLR_KEYBOARD_KEYS_CAP) return;
+            wlr_keyboard_key_event e{.time_msec = time, .keycode = code, .update_state = false,
+                                      .state = static_cast<wl_keyboard_key_state>(state)};
+            wlr_keyboard_notify_key(s.kb, &e);
+        },
+        .modifiers = [](void* data, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t latched,
+                       uint32_t locked, uint32_t group) {
+            auto& s = *static_cast<Session*>(data);
+            if (!s.host_focused || !s.kb) return;
+            wlr_keyboard_notify_modifiers(s.kb, depressed, latched, locked, group);
+            // The protocol sends modifiers after enter. Do not send a new
+            // child's enter using the previous host focus's modifier state.
+            if (s.host_entering) {
+                s.host_entering = false;
+                s.focus();
+            }
+        },
+        .repeat_info = [](void* data, wl_keyboard*, int32_t rate, int32_t delay) {
+            auto& s = *static_cast<Session*>(data);
+            if (rate >= 0 && delay >= 0) wlr_keyboard_set_repeat_info(s.host_device.get(), rate, delay);
+        },
+    };
+    wl_keyboard_add_listener(host_keyboard, &events, this);
 }
 
 } // namespace rift::nested

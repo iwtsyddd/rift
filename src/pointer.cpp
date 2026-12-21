@@ -42,6 +42,8 @@ struct Pointer::State {
     uint32_t drag_button{};
     std::function<void()> before_press;
     std::function<void(wlr_surface*)> on_click, on_hover;
+    std::function<void(wl_seat*)> on_keyboard;
+    bool host_has_keyboard{};
     wlr_surface* target{};
     bool inside{};
     double x{}, y{};
@@ -256,7 +258,13 @@ struct Pointer::State {
             wlr_seat_set_capabilities(seat, seat->capabilities & ~WL_SEAT_CAPABILITY_POINTER);
         }
     }
+    void keyboard_capability(wl_seat* available) {
+        if (host_has_keyboard == bool(available)) return;
+        host_has_keyboard = available;
+        on_keyboard(available);
+    }
     void remove_seat() {
+        keyboard_capability(nullptr);
         remove_pointer();
         if (host_seat) {
             if (wl_seat_get_version(host_seat) >= WL_SEAT_RELEASE_SINCE_VERSION) wl_seat_release(host_seat);
@@ -268,6 +276,7 @@ struct Pointer::State {
     static constexpr wl_seat_listener seat_events{
         .capabilities = [](void* d, wl_seat* s, uint32_t caps) {
             auto& p = *static_cast<State*>(d);
+            p.keyboard_capability((caps & WL_SEAT_CAPABILITY_KEYBOARD) ? s : nullptr);
             if (!(caps & WL_SEAT_CAPABILITY_POINTER)) { p.remove_pointer(); return; }
             if (p.host_pointer) return;
             p.host_pointer = wl_seat_get_pointer(s);
@@ -319,13 +328,15 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
                     std::function<void(double,double)> drag_motion, std::function<void()> end_drag,
                     std::function<bool(double,double,uint32_t)> shell_press,
                     std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
-                    std::function<void(wlr_surface*)> on_hover) {
+                    std::function<void(wlr_surface*)> on_hover,
+                    std::function<void(wl_seat*)> on_keyboard) {
     auto& p = *(state = std::make_unique<State>());
     p.begin_drag=std::move(begin_drag); p.drag_motion=std::move(drag_motion); p.end_drag=std::move(end_drag);
     p.shell_press = std::move(shell_press);
     p.before_press = std::move(before_press);
     p.on_click = std::move(on_click);
     p.on_hover = std::move(on_hover);
+    p.on_keyboard = std::move(on_keyboard);
     p.display = d; p.seat = seat; p.g = output; p.wrapper = rift_parent_surface(output);
     auto* shapes = wlr_cursor_shape_manager_v1_create(d, 1);
     p.image = rift_cursor_create(output);

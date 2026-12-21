@@ -63,3 +63,14 @@ alternate binaries and do not leave other Rift instances running for A/B.
 The timing sample measures a pipe write to a new wrapper buffer and the next
 **virtual** presentation notification during launcher open. It is not a GPU
 frame time, hardware FPS, physical input-to-photon time, or a leak proof.
+
+
+### Keyboard layout and focus
+
+Using the headless parent built above, run
+`python3 tests/soak/keyboard.py /path/to/parent-build /path/to/rift`.
+The harness drives a private `us,ru` XKB map through real host Alt+Shift and
+verifies the raw child Wayland events and decoded Cyrillic/Latin keysyms.
+It also covers ordinary and consumed Super chords, focus changes with held
+keys, inherited keys, capability removal/restoration, and launcher dismissal.
+It does not connect to a live desktop or a hardware input device.

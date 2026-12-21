@@ -131,7 +131,12 @@ struct Session {
     wl_display* display;
     rift_output graphics{};
     wlr_seat* seat{};
-    wlr_keyboard* kb{};
+    // The host's keyboard on the same seat as Pointer, and its child-seat adapter.
+    wl_keyboard* host_keyboard{};
+    std::unique_ptr<wlr_keyboard> host_device;
+    wlr_keyboard* kb{}; // installed only after receiving a valid XKB map
+    bool host_focused{}, host_entering{};
+    std::set<uint32_t> inherited_keys;
     rift::Pointer pointer;
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
     std::list<Popup> popups;
@@ -184,7 +189,7 @@ struct Session {
     static int widgets_ready(int, uint32_t, void* data);
     // Update the pixels and their exclusive area in the same event-loop turn.
     bool update_panel(const rift::eidos::Style& candidate);
-    Hook input, keyboard_gone, key, mods;
+    Hook key, mods;
     Hook new_top, new_popup, new_decoration, request_selection;
     void set_selection(void* data);
     Hook frame, resize, output_gone, backend_gone;
@@ -246,8 +251,8 @@ struct Session {
     void focus();
     void on_key(void* p);
     void on_modifiers(void*);
-    void on_keyboard_gone(void*);
-    void on_input(void* p);
+    void set_host_keyboard(wl_seat*);
+    void lose_host_keyboard_focus();
     // A first configure can offer a tile, but cannot take space/focus from a
     // real client until the newcomer commits content and maps.
     std::vector<rift::Placement> placements(Window* preview, Modes view);

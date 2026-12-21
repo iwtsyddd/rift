@@ -75,7 +75,7 @@ void Session::on_output_gone(void*) {
 
 void Session::on_backend_gone(void*) {
     pointer.stop();
-    input.reset(); backend_gone.reset(); graphics.backend = nullptr;
+    backend_gone.reset(); graphics.backend = nullptr;
     wl_display_terminate(display);
 }
 
@@ -100,7 +100,6 @@ bool Session::run(std::string_view socket) {
     new_decoration.connect<&Session::on_decoration>(&dm->events.new_toplevel_decoration, this);
     new_top.connect<&Session::on_top>(&shell->events.new_toplevel, this);
     new_popup.connect<&Session::on_popup>(&shell->events.new_popup, this);
-    input.connect<&Session::on_input>(graphics.input, this);
     if (!rift_output_start(&graphics, display)) return false;
     if (!update_panel(style)) return false;
     reload_theme(true);
@@ -120,7 +119,8 @@ bool Session::run(std::string_view socket) {
                        [this](wlr_surface* s){ if (!launcher.visible && !quick) select_surface(s); },
                        [this](wlr_surface* s){
                            if (bindings.focus_follows_mouse && focus_available()) select_surface(s);
-                       })) return false;
+                       },
+                       [this](wl_seat* parent_seat){ set_host_keyboard(parent_seat); })) return false;
     std::printf("WAYLAND_DISPLAY=%.*s\n", static_cast<int>(socket.size()), socket.data());
     std::fflush(stdout);
     wl_display_run(display);

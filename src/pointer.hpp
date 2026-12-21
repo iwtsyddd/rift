@@ -4,6 +4,7 @@
 #include <functional>
 
 struct wl_display;
+struct wl_seat;
 struct wlr_seat;
 struct wlr_surface;
 struct rift_output;
@@ -19,7 +20,8 @@ public:
                std::function<void(double,double)> drag_motion, std::function<void()> end_drag,
                std::function<bool(double,double,uint32_t)> shell_press,
                std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
-               std::function<void(wlr_surface*)> on_hover);
+               std::function<void(wlr_surface*)> on_hover,
+               std::function<void(wl_seat*)> on_keyboard);
     void stop();
     void refresh();
 };

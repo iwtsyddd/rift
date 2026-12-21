@@ -180,7 +180,7 @@ try:
     for xml, stem, header in [(xdg, 'xdg', 'xdg-shell-client-protocol.h'), (rel, 'relative', 'relative-pointer-client.h')]:
         for mode, dest in [('client-header', header), ('private-code', stem + '.c')]:
             sp.run(['wayland-scanner', mode, xml, tmp / dest], check=True)
-    sp.run(['cc', '-std=c11', QA / 'probe.c', tmp / 'xdg.c', tmp / 'relative.c', '-I', tmp, '-lwayland-client', '-o', tmp / 'client'], check=True)
+    sp.run(['cc', '-std=c11', QA / 'probe.c', tmp / 'xdg.c', tmp / 'relative.c', '-I', tmp, '-lwayland-client', '-lxkbcommon', '-o', tmp / 'client'], check=True)
     # Compare panel captures with the exact reference image generated for each
     # mapped count by the unit-test renderer. Capture only our private wrapper.
     def check_strip(tag, count, bottom=False, height=28, bg='171a21ff', fg='e9edf2ff'):

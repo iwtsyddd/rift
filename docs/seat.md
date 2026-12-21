@@ -50,11 +50,16 @@ with Mod+J / Mod+K to return to tiling. Closing or unmapping the fullscreen
 client restores tiling and hands focus to its next mapped neighbor.
 
 Set `RIFT_MOD=alt` **on the Rift process** for Alt instead of Super if the host
-intercepts Super. This does not change the host's shortcuts. Letters follow
-the current XKB layout. Chords match exactly: for example `Mod+Ctrl+j` does
+intercepts Super. This does not change the host's shortcuts. Rift uses the
+parent Wayland keyboard's XKB map and active layout, including layout switches.
+Text always uses the active layout. For Rift shortcuts, a binding in the active
+layout wins; a different host layout can supply a Latin letter when the active
+key has no match. Chords match exactly: for example `Mod+Ctrl+j` does
 not match `Mod+j`. Caps Lock and Num Lock are ignored for modifier matching.
 A shortcut is handled once per press, not repeated. The selected modifier is
 held back until an unbound key, mouse press or standalone tap needs it.
+Leaving the Rift window in the host clears nested keyboard focus and the held
+shortcut state. Coming back does not replay keys that were pressed outside.
 Explicit popup grabs retain their ordinary keyboard stream. The launcher
 accepts only modal input and the configured reload chord; hover, terminal
 shortcuts and custom commands cannot steal its focus.

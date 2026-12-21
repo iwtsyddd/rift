@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
+#include <xkbcommon/xkbcommon.h>
 
 static struct wl_compositor *com;
 static struct wl_shm *shm;
@@ -70,7 +71,25 @@ static const struct wl_pointer_listener ptr = {.enter = enter,
                                                .axis_discrete = step,
                                                .axis_value120 = step};
 static struct wl_keyboard *keyboard;
-static void keymap(void *d, struct wl_keyboard *k, uint32_t f, int fd, uint32_t n) { close(fd); }
+static struct xkb_state *key_state;
+static void keymap(void *d, struct wl_keyboard *k, uint32_t f, int fd, uint32_t n) {
+    if (f == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && n) {
+        char *data = mmap(NULL, n, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (data != MAP_FAILED) {
+            struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+            struct xkb_keymap *map = xkb_keymap_new_from_buffer(ctx, data, n - 1,
+                XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+            if (map) {
+                xkb_state_unref(key_state);
+                key_state = xkb_state_new(map);
+                xkb_keymap_unref(map);
+            }
+            xkb_context_unref(ctx);
+            munmap(data, n);
+        }
+    }
+    close(fd);
+}
 static void kenter(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s, struct wl_array *held) {
     printf("KENTER %s", s == root ? "root" : "other");
     uint32_t *key;
@@ -80,13 +99,24 @@ static void kenter(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_su
 static void kleave(void *d, struct wl_keyboard *k, uint32_t serial, struct wl_surface *s) { puts("KLEAVE"); }
 static void key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t time, uint32_t code, uint32_t state) {
     printf("KEY %u %u\n", code, state);
+    if (key_state && state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+        char sym[64];
+        if (xkb_keysym_get_name(xkb_state_key_get_one_sym(key_state, code + 8), sym, sizeof(sym)) > 0)
+            printf("SYM %u %s\n", code, sym);
+    }
 }
 static void mods(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) {
     printf("MOD %u %u %u %u\n", dep, lat, lock, group);
+    if (key_state) xkb_state_update_mask(key_state, dep, lat, lock, 0, 0, group);
 }
 static void repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {}
 static const struct wl_keyboard_listener kb_events = {keymap, kenter, kleave, key, mods, repeat};
 static void caps(void *d, struct wl_seat *s, uint32_t c) {
+    printf("CAP %u\n", c);
+    if (!(c & WL_SEAT_CAPABILITY_KEYBOARD) && keyboard) {
+        wl_keyboard_release(keyboard);
+        keyboard = NULL;
+    }
     if ((c & WL_SEAT_CAPABILITY_KEYBOARD) && !keyboard) {
         keyboard = wl_seat_get_keyboard(s);
         wl_keyboard_add_listener(keyboard, &kb_events, NULL);

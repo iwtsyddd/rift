@@ -29,7 +29,7 @@ struct rift_output {
     int panel_y, panel_w, panel_h;
     int overlay_x, overlay_y, overlay_w, overlay_h;
     float overlay_opacity;
-    struct wl_signal *input, *frame, *request_state, *destroy, *backend_destroy;
+    struct wl_signal *frame, *request_state, *destroy, *backend_destroy;
 };
 bool rift_output_init(struct rift_output *, struct wl_display *);
 bool rift_output_start(struct rift_output *, struct wl_display *);
