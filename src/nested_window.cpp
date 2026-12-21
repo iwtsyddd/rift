@@ -163,6 +163,36 @@ std::vector<rift::Placement> Session::placements(Window* preview, Modes view) {
     return result;
 }
 
+void Session::trace_window(const Window& win, const char* event) {
+    if (!window_trace_left) return;
+    pid_t pid{};
+    wl_client_get_credentials(wl_resource_get_client(win.top->resource), &pid, nullptr, nullptr);
+    const auto& g = win.top->base->geometry;
+    const auto& requested = win.top->requested;
+    const auto& configured = win.top->scheduled;
+    const auto& ws = desks.at(win.workspace);
+    const auto tile = win.tile.value_or(rift::Rect{});
+    const auto area = workarea();
+    const auto peers = std::count_if(windows.begin(), windows.end(), [&win](const auto& other) {
+        return other.mapped && other.workspace == win.workspace;
+    });
+    // Report sizes, flags and IDs only: clients control title/app_id and may put
+    // file names or other data in them. Don't print any client-supplied strings.
+    std::fprintf(stderr,
+        "rift-window %s id=%llu pid=%d ws=%zu current=%zu members=%zu "
+        "mapped=%d float=%d parent=%d focus_available=%d active=%d "
+        "request=%d/%d mode=%d/%d startup_max=%d configured=%dx%d/%d/%d/%d "
+        "min=%dx%d geometry=%dx%d target=%d,%d,%dx%d area=%dx%d\n",
+        event, static_cast<unsigned long long>(win.id), static_cast<int>(pid), win.workspace + 1,
+        desks.current() + 1, static_cast<std::size_t>(peers),
+        win.mapped, win.floating, win.top->parent != nullptr, focus_available(), active() == &win,
+        requested.maximized, requested.fullscreen, ws.mode.maximized, ws.mode.fullscreen, ws.mode.startup_maximize,
+        configured.width, configured.height, configured.maximized, configured.fullscreen, configured.activated,
+        win.spec.min_width, win.spec.min_height, g.width, g.height,
+        tile.x, tile.y, tile.width, tile.height, area.width, area.height);
+    if (!--window_trace_left) std::fputs("rift-window limit reached\n", stderr);
+}
+
 void Session::arrange(bool animate_layout) {
     rift_output_wallpaper_hidden(&graphics,mode().fullscreen);
     if (!update_panel(style) && graphics.output) std::fputs("rift: Eidos panel update failed\n", stderr);
@@ -176,6 +206,10 @@ void Session::arrange(bool animate_layout) {
         const auto& slot = desks.at(win.workspace);
         const bool full = slot.active == &win && slot.mode.fullscreen;
         const bool max = slot.active == &win && slot.mode.maximized && !full;
+        const bool activated = active() == &win;
+        const bool trace = window_trace_left && (next != win.tile ||
+            win.top->scheduled.maximized != max || win.top->scheduled.fullscreen != full ||
+            win.top->scheduled.activated != activated);
         if (win.top->scheduled.maximized != max)
             wlr_xdg_toplevel_set_maximized(win.top, max);
         if (win.top->scheduled.fullscreen != full)
@@ -194,7 +228,6 @@ void Session::arrange(bool animate_layout) {
                          next->height != win.top->scheduled.height))
                 wlr_xdg_toplevel_set_size(win.top, next->width, next->height);
         }
-        const bool activated = active() == &win;
         rift_window_style(&win.scene, full || max, style.border_width, activated ? style.border_active : style.border_inactive);
         if (win.top->scheduled.activated != activated) {
             wlr_xdg_toplevel_set_activated(win.top, activated);
@@ -207,6 +240,7 @@ void Session::arrange(bool animate_layout) {
                 win.animate(now);
             }
         }
+        if (trace) trace_window(win, "layout");
     }
 }
 
@@ -377,6 +411,7 @@ void Window::request_mode(bool fullscreen) {
             session.pointer.refresh();
         }
     }
+    session.trace_window(*this, fullscreen ? "request-fullscreen" : "request-maximize");
     // Even a duplicate or denied request is acknowledged with the actual state.
     wlr_xdg_surface_schedule_configure(top->base);
 }
@@ -388,6 +423,7 @@ void Window::on_commit(void*) {
     max_size={top->current.max_width,top->current.max_height};
     if (top->base->initial_commit) {
         configure_preview();
+        session.trace_window(*this, "initial");
         // Also send an initial configure for an empty work area.
         wlr_xdg_surface_schedule_configure(top->base);
     } else if (mapped) {
@@ -395,6 +431,13 @@ void Window::on_commit(void*) {
         // Window geometry may change on commit even when tile size did not.
         // ACK alone does not reach this path or replace the displayed buffer.
         place();
+        if (session.window_trace_left) {
+            const auto& g=top->base->geometry;
+            const rift::Rect current{g.x,g.y,g.width,g.height};
+            if (current != traced_geometry || min_changed || max_changed)
+                session.trace_window(*this, "commit");
+            traced_geometry=current;
+        }
     }
 }
 void Window::on_map(void*) {
@@ -432,9 +475,11 @@ void Window::on_map(void*) {
     }
     session.arrange(true);
     session.focus();
+    session.trace_window(*this, "map");
 }
 void Window::on_unmap(void*) {
     if (session.drag && session.drag->win==this) session.drag.reset();
+    session.trace_window(*this, "unmap");
     session.close_image(*this);
     rift_ghost_enable(&scene,false);
     focusing.reset();

@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         assert blocked.wait(timeout=3)==1 and "no usable keyboard" in log("no-keyboard")
         assert not (run/f"rift-{blocked.pid}").exists()
         print("PASS seat without a keyboard fails cleanly and releases its socket")
-        p = start("server",[fixture,"--native"],env)
+        p = start("server",[fixture,"--native"],dict(env,RIFT_TRACE_WINDOWS="1"))
         socket=run/f"rift-{p.pid}"
         wait(lambda: socket.is_socket() and "WAYLAND_DISPLAY="+socket.name in log("server"))
         app=start("a",[run/"client","probe","990000"],dict(env,WAYLAND_DISPLAY=str(socket)))
@@ -133,6 +133,13 @@ with tempfile.TemporaryDirectory(prefix="rift-native-test-") as tmp:
         chord(16); assert first.wait(timeout=3)==0
         chord(2)
         print("PASS restored maximize tiles in both opening orders; explicit maximize/fullscreen/close still work")
+        trace = [line for line in log("server").splitlines() if line.startswith("rift-window ")]
+        assert any(line.startswith("rift-window map ") and f" pid={b.pid} " in line and
+                   "target=405,32,391x564 " in line for line in trace)
+        assert any(line.startswith("rift-window wm-close ") and f" pid={b.pid} " in line for line in trace)
+        assert all("restore-second" not in line and "rift.lifecycle-probe" not in line for line in trace)
+        assert len(trace) <= 257
+        print("PASS opt-in window trace identifies layout and shortcuts without title or app ID")
         off=len(log("a")); key(29,1); key(56,1); tap(60)
         wait(lambda:"switch 2" in log("server"))
         # Exercise only the fixture's VT callback, never a kernel operation.

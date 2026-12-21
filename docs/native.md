@@ -45,6 +45,18 @@ permissions to make a failing run succeed.
   Omitted settings use XKB defaults. This does not change the UI language or
   the keymap in nested mode.
 
+## Diagnose a window that won't tile
+
+On the same text VT, re-run the command above with `RIFT_TRACE_WINDOWS=1`
+in the environment. Keep stderr separately if you want to send the result.
+Open the terminal and the affected app using the same launch method as before;
+check whether both appear and try Mod+J and Mod+M. Exit before sharing only
+the lines starting with `rift-window `. They contain process and window IDs,
+workspace, requested/assigned maximize and fullscreen states (in that order),
+minimum size, committed geometry, assigned tile and window-management
+actions. Unset the variable to turn logging off. The trace is capped at
+256 events and never records titles, paths, app IDs, typed keys or contents.
+
 ## What has been tested
 
 `native-cli-guard` exercises the real executable's refusal paths. The

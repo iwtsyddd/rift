@@ -75,6 +75,7 @@ struct Window {
     rift::WindowSpec spec;
     rift::Size max_size{};
     std::optional<rift::Rect> tile;
+    rift::Rect traced_geometry{};
     Hook gone, commit, map, unmap, set_title, set_app_id, maximize, fullscreen;
 
     Window(Session& session, rift::WindowId id, std::size_t workspace, wlr_xdg_toplevel* top)
@@ -156,6 +157,9 @@ struct Session {
     std::list<Popup> popups;
     std::list<Decoration> decorations;
     rift::WindowId next_id = 1;
+    // Counts bounded diagnostic events, not frames. Zero is also the normal off state.
+    unsigned window_trace_left{};
+    void trace_window(const Window& win, const char* event);
     rift::Workspaces<Window> desks;
     using Modes = rift::WindowModes;
     Window*& active() { return desks.here().active; }

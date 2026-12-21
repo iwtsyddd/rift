@@ -86,12 +86,19 @@ void Session::load_bindings(bool startup) {
 void Session::perform(Action cmd) {
     if (drag) return;
     switch (cmd) {
-    case Action::next: case Action::previous: select(neighbor(active(), cmd == Action::next)); break;
+    case Action::next: case Action::previous:
+        if (auto* target = neighbor(active(), cmd == Action::next)) {
+            trace_window(*target, "wm-cycle");
+            select(target);
+        }
+        break;
     case Action::reload: load_bindings(false); reload_theme(); widget_service.reload(); break;
     case Action::toggle_floating: toggle_floating(); break;
     case Action::quick_settings: open_quick(); break;
     case Action::launcher: open_launcher(); break;
     case Action::toggle_maximize: case Action::fullscreen:
+        if (active())
+            trace_window(*active(), cmd == Action::fullscreen ? "wm-fullscreen" : "wm-maximize");
         if (active() && focus_available()) {
             mode().startup_maximize = false;
             if (cmd == Action::fullscreen) mode().fullscreen = !mode().fullscreen;
@@ -105,7 +112,12 @@ void Session::perform(Action cmd) {
         break;
     case Action::count: break;
     case Action::terminal: spawn_command(bindings.terminal_argv()); break;
-    case Action::close: if (active() && active()->mapped) wlr_xdg_toplevel_send_close(active()->top); break;
+    case Action::close:
+        if (active() && active()->mapped) {
+            trace_window(*active(), "wm-close");
+            wlr_xdg_toplevel_send_close(active()->top);
+        }
+        break;
     }
 }
 
