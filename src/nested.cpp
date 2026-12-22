@@ -281,6 +281,8 @@ Session::~Session() {
     native_keys.stop();
     cancel_theme_reload();
     notices.stop();tray.stop();desktop_bus.close();
+    if (launcher_events) wl_event_source_remove(launcher_events);
+    launcher.cancel_snapshot();
     if (widget_events) wl_event_source_remove(widget_events);
     if (child_signal) wl_event_source_remove(child_signal);
     pointer.stop();

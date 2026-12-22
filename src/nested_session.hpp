@@ -268,6 +268,8 @@ struct Session {
     std::vector<pid_t> children;
     rift::Bindings bindings;
     rift::eidos::Launcher launcher;
+    wl_event_source* launcher_events{};
+    static int launcher_ready(int, uint32_t, void*);
     bool launch_failed = false;
     uint32_t binding_mod = WLR_MODIFIER_LOGO;
     std::set<uint32_t> consumed;

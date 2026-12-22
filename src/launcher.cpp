@@ -9,6 +9,12 @@
 #include <map>
 #include <set>
 #include <unistd.h>
+#include <sys/eventfd.h>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <cerrno>
 
 namespace rift::eidos {
 namespace {
@@ -60,19 +66,18 @@ struct Launcher::Catalog {
     std::vector<Entry> entries;
     std::map<std::size_t,AppIcon> icons;
 };
-Launcher::Launcher() : catalog(std::make_unique<Catalog>()) {}
-Launcher::~Launcher() = default;
-void Launcher::snapshot() {
+std::unique_ptr<Launcher::Catalog> Launcher::scan(const std::function<bool()>& cancelled) {
     namespace fs=std::filesystem;
-    catalog->entries.clear();
-    catalog->icons.clear();
+    auto catalog=std::make_unique<Catalog>();
     std::set<std::string> seen;
     std::size_t visited=0;
     for (auto& root:catalog->roots) {
+        if (cancelled()) return {};
         const auto dir=root.data/"applications";
         std::error_code ec;
         for (fs::recursive_directory_iterator it(dir,fs::directory_options::skip_permission_denied,ec),end;
              it!=end && !ec && visited<32768 && catalog->entries.size()<4096; it.increment(ec)) {
+            if (cancelled()) return {};
             ++visited;
             if (it.depth()>=8) it.disable_recursion_pending();
             const auto& file=it->path();
@@ -99,12 +104,127 @@ void Launcher::snapshot() {
         }
     }
     std::ranges::sort(catalog->entries,[](auto& a,auto& b){ return std::tie(a.normalized,a.id)<std::tie(b.normalized,b.id); });
+    return cancelled() ? nullptr : std::move(catalog);
+}
+struct Launcher::Worker {
+    int fd = eventfd(0,EFD_NONBLOCK|EFD_CLOEXEC);
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::atomic<uint64_t> generation{0};
+    std::atomic<bool> stop{false};
+    uint64_t requested=0, completed=0;
+    std::unique_ptr<Catalog> result;
+    std::thread thread;
+
+    ~Worker() {
+        {
+            std::lock_guard lock(mutex);
+            stop=true;
+        }
+        changed.notify_one();
+        if (thread.joinable()) thread.join();
+        if (fd>=0) close(fd);
+    }
+    void run() {
+        for (;;) {
+            uint64_t id;
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock,[&]{return stop || requested;});
+                if (stop) return;
+                id=requested;
+                requested=0;
+            }
+            auto cancelled=[&]{return stop || generation.load()!=id;};
+            std::unique_ptr<Catalog> next;
+            try { next=Launcher::scan(cancelled); }
+            catch (const std::exception&) { /* an unavailable catalog is empty */ }
+            {
+                std::lock_guard lock(mutex);
+                if (cancelled()) continue;
+                result=std::move(next);
+                completed=id;
+                const uint64_t one=1;
+                while (write(fd,&one,sizeof one)<0 && errno==EINTR) {}
+            }
+        }
+    }
+};
+Launcher::Launcher() = default;
+Launcher::~Launcher() = default;
+void Launcher::snapshot() {
+    cancel_snapshot();
+    catalog=scan([]{return false;});
     reset();
 }
+int Launcher::completion_fd() {
+    if (!worker) {
+        try {
+            auto next=std::make_unique<Worker>();
+            if (next->fd<0) return -1;
+            next->thread=std::thread([raw=next.get()]{raw->run();});
+            worker=std::move(next);
+        } catch (const std::exception&) { return -1; }
+    }
+    return worker->fd;
+}
+bool Launcher::begin_snapshot() {
+    cancel_snapshot();
+    if (completion_fd()<0) return false;
+    pending=true;
+    {
+        std::lock_guard lock(worker->mutex);
+        worker->requested=++worker->generation;
+    }
+    worker->changed.notify_one();
+    return true;
+}
+bool Launcher::consume_snapshot() {
+    if (!worker) return false;
+    uint64_t count;
+    while (read(worker->fd,&count,sizeof count)<0 && errno==EINTR) {}
+    {
+        std::lock_guard lock(worker->mutex);
+        if (!pending || worker->completed!=worker->generation) return false;
+        catalog=std::move(worker->result);
+        worker->completed=0;
+    }
+    pending=false;
+    // Keep typed text and calculator/emoji selection during loading.
+    if (mode()==SearchMode::apps) {
+        auto navigation=std::move(queued_nav);
+        filter();
+        for (auto action:navigation) switch(action) {
+        case Nav::previous: step(-1); break;
+        case Nav::next: step(1); break;
+        case Nav::page_up: page(-1); break;
+        case Nav::page_down: page(1); break;
+        case Nav::first: jump(false); break;
+        case Nav::last: jump(true); break;
+        }
+    }
+    return true;
+}
+void Launcher::cancel_snapshot() {
+    std::unique_ptr<Catalog> discarded;
+    if (worker) {
+        std::lock_guard lock(worker->mutex);
+        ++worker->generation;
+        worker->requested=worker->completed=0;
+        discarded=std::move(worker->result);
+    }
+    pending=false;
+    queued_nav.clear();
+    catalog.reset();
+    std::vector<std::size_t>().swap(matches);
+    tools={};
+    query.clear();
+    first_row=selected=0;
+}
 void Launcher::filter() {
-    matches.clear(); first_row=selected=0;
+    matches.clear(); queued_nav.clear(); first_row=selected=0;
     tools=search_tools(query);
-    if (mode()!=SearchMode::apps) return;
+    if (mode()!=SearchMode::apps || !catalog) return;
     const auto text=fold(query.c_str());
     std::array<std::vector<std::size_t>,3> ranks;
     for (std::size_t i=0;i<catalog->entries.size();++i) {
@@ -129,10 +249,18 @@ void Launcher::backspace() {
         filter();
     }
 }
+bool Launcher::queue(Nav action) {
+    if (!pending || mode()!=SearchMode::apps) return false;
+    // Preserve navigation typed during indexing, but never queue a launch.
+    if (queued_nav.size()<128) queued_nav.push_back(action);
+    return true;
+}
 void Launcher::step(int direction) {
+    if (queue(direction<0?Nav::previous:Nav::next)) return;
     if (auto n=count()) selected = (selected+n+direction) % n;
 }
 void Launcher::page(int direction) {
+    if (queue(direction>0?Nav::page_down:Nav::page_up)) return;
     const auto n=count();
     if (!n) return;
     auto shift=[&](std::size_t i) {
@@ -142,6 +270,7 @@ void Launcher::page(int direction) {
     first_row=shift(first_row);
 }
 void Launcher::jump(bool last) {
+    if (queue(last?Nav::last:Nav::first)) return;
     selected=last && count() ? count()-1 : 0;
 }
 std::size_t Launcher::viewport(std::size_t rows) {

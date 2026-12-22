@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <sys/stat.h>
+#include <poll.h>
 #include <unistd.h>
 using rift::eidos::Launcher;
 namespace fs = std::filesystem;
@@ -112,6 +113,24 @@ int main(int argc,char** argv) {
     entry(user/"new.desktop","Name=Installed later\n");
     l.reset();l.append("later");CHECK(!l.count());
     l.snapshot();l.append("later");CHECK(l.count()==1);
+    // A real worker publishes through eventfd; rapid cancel/reopen must
+    // neither republish a closed snapshot nor erase text typed while scanning.
+    CHECK(l.begin_snapshot()); CHECK(l.loading() && !l.count());
+    l.append("later"); l.cancel_snapshot();
+    CHECK(!l.loading() && !l.count() && !l.consume_snapshot());
+    entry(user/"new.desktop","Name=Installed again\n");
+    CHECK(l.begin_snapshot()); l.append("number"); l.step(1); l.step(1);
+    auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while (l.loading() && std::chrono::steady_clock::now()<until) {
+        pollfd event{l.completion_fd(),POLLIN,0};
+        if (poll(&event,1,25)>0) l.consume_snapshot();
+    }
+    CHECK(!l.loading() && l.count()==12 && l.selected==2 && l.title(2)=="Number 10" && l.query=="number");
+    l.reset(); l.append("again");
+    CHECK(l.count()==1 && l.title(0)=="Installed again");
+    entry(user/"new.desktop","Name=Changed while visible\n");
+    err.clear(); CHECK(!l.launch("nonexistent-rift",false,err) && !err.empty());
+    l.cancel_snapshot(); CHECK(!l.count() && !l.loading());
     auto png=data/"icons/hicolor/32x32/apps/qa.png";
     fs::create_directories(png.parent_path());
     auto* sample=cairo_image_surface_create(CAIRO_FORMAT_ARGB32,16,16);

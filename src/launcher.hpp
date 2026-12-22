@@ -2,6 +2,7 @@
 #include "eidos.hpp"
 #include "launcher_tools.hpp"
 #include <memory>
+#include <functional>
 #include <cairo.h>
 #include <string>
 #include <string_view>
@@ -10,7 +11,14 @@ namespace rift { struct UiLocale; }
 namespace rift::eidos {
 class Launcher {
     struct Catalog;
+    struct Worker;
     std::unique_ptr<Catalog> catalog;
+    std::unique_ptr<Worker> worker;
+    bool pending = false;
+    enum class Nav { previous, next, page_up, page_down, first, last };
+    std::vector<Nav> queued_nav;
+    bool queue(Nav);
+    static std::unique_ptr<Catalog> scan(const std::function<bool()>& cancelled);
     std::vector<std::size_t> matches;
     ToolResults tools;
     std::size_t first_row = 0, page_size = 1;
@@ -21,7 +29,12 @@ public:
     std::size_t selected = 0;
     Launcher();
     ~Launcher();
-    void snapshot();
+    void snapshot(); // synchronous standalone use/tests
+    int completion_fd();
+    bool begin_snapshot();
+    bool consume_snapshot();
+    void cancel_snapshot();
+    [[nodiscard]] bool loading() const { return pending; }
     void reset();
     void append(std::string_view text);
     void backspace();

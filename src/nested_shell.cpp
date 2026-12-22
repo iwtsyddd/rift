@@ -188,12 +188,25 @@ bool Session::animate_launcher(Window::Clock::time_point now) {
     return launcher_opened.has_value();
 }
 
+int Session::launcher_ready(int, uint32_t, void* data) {
+    auto& self=*static_cast<Session*>(data);
+    if (self.launcher.consume_snapshot() && self.launcher.visible) {
+        if (!self.paint_launcher()) self.close_launcher();
+    }
+    return 0;
+}
 void Session::open_launcher() {
     tray.close_menu();
     if (seat->pointer_state.button_count || wlr_seat_pointer_has_grab(seat)) return;
-    launcher.snapshot();
+    if (!launcher_events) {
+        const int fd=launcher.completion_fd();
+        if (fd<0) return;
+        launcher_events=wl_event_loop_add_fd(wl_display_get_event_loop(display),fd,WL_EVENT_READABLE,launcher_ready,this);
+        if (!launcher_events) return;
+    }
+    if (!launcher.begin_snapshot()) return;
     launch_failed = false;
-    if (!paint_launcher()) return;
+    if (!paint_launcher()) {launcher.cancel_snapshot();return;}
     launcher.visible = true;
     launcher_opened = Window::Clock::now();
     animate_launcher(*launcher_opened);
@@ -208,6 +221,7 @@ void Session::close_launcher() {
     if (!launcher.visible) return;
     cancel_key_repeat();
     launcher.visible = false;
+    launcher.cancel_snapshot();
     launcher_opened.reset();
     if (graphics.output) rift_output_overlay(&graphics,nullptr,0,0,0,0);
     focus();

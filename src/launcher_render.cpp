@@ -84,7 +84,8 @@ Panel render_launcher(int width, int height, const Style& style, Launcher& list,
     }
     if (!list.count()) {
         auto hint=list.empty_hint();
-        if (list.mode()==SearchMode::apps) hint=fitting({locale.get(UiText::NoApplications),
+        if (list.loading() && list.mode()==SearchMode::apps) hint=locale.get(UiText::Updating);
+        else if (list.mode()==SearchMode::apps) hint=fitting({locale.get(UiText::NoApplications),
             locale.get(UiText::NoApps), locale.get(UiText::NoMatches)});
         text.label(hint,{label_x,rows_y,label_w,row},fg);
     }
