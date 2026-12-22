@@ -18,8 +18,12 @@ ap.add_argument("fixture", type=Path)
 ap.add_argument("rift", type=Path)
 ap.add_argument("--parent", type=Path)
 ap.add_argument("--render-node", type=Path)
+ap.add_argument("--native-render-node", type=Path, help="also test headless Vulkan directly on this render node")
 ap.add_argument("--workload", action="store_true", help="four clients, 120 partial-damage bursts at 25ms intervals")
 args=ap.parse_args()
+if args.native_render_node:
+    import re
+    assert re.fullmatch(r"/dev/dri/renderD[0-9]{3}", str(args.native_render_node))
 qa=Path(__file__).resolve().parents[1]
 # Each tuple: timestamp, axis, signed wl_fixed_t delta, value120, direction.
 expected=[
@@ -72,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
         trace_dir.mkdir(exist_ok=True)
         env["RIFT_FRAME_TRACE"]="1"
     else: trace_dir=None
-    def case(name, nested, gpu=False):
+    def case(name, nested, gpu=False, native_gpu=False):
         ps=[]; logs=[]
         def start(role,cmd,e):
             f=run/(name+role); logs.append(f)
@@ -97,7 +101,9 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
                 wait(lambda:"READY" in olog.read_text())
                 out_socket=run/"qa-outer"
             else:
-                e=env
+                e=dict(env,RIFT_QA_RENDER_NODE=str(args.native_render_node),
+                        RIFT_RENDERER="vulkan",MESA_SHADER_CACHE_DISABLE="true",
+                        VK_DRIVER_FILES=":".join(str(p) for p in Path("/usr/share/vulkan/icd.d").glob("radeon_icd*.json"))) if native_gpu else env
                 outer,olog=start("outer",[args.fixture.resolve(),"--native"],e)
                 out_socket=run/f"rift-{outer.pid}"
                 wait(lambda:"WAYLAND_DISPLAY="+out_socket.name in olog.read_text())
@@ -195,3 +201,4 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
     case("native-fixture",False)
     case("nested-pixman",True)
     if args.render_node: case("nested-vulkan",True,True)
+    if args.native_render_node: case("native-vulkan",False,native_gpu=True)
