@@ -2,7 +2,7 @@
 
 Eidos provides the app launcher and status panel inside Rift. Press
 **Mod+Space** to search installed apps. The panel includes a workspace strip,
-[status widgets](widgets.md) and [quick settings](quick-settings.md).
+[status widgets](widgets.md), [tray and notification cards](eidos-desktop.md) and [quick settings](quick-settings.md).
 
 ## Styling the shell
 

@@ -55,6 +55,12 @@ struct LauncherStyle {
     Ease ease = Ease::OutCubic;
     bool operator==(const LauncherStyle&) const = default;
 };
+struct ToastStyle {
+    int width=340, margin=10, visible=3;
+    Align anchor=Align::End;
+    std::optional<std::uint32_t> background, foreground;
+    bool operator==(const ToastStyle&) const = default;
+};
 struct Style {
     PanelEdge edge = PanelEdge::Top;
     int height = 28;
@@ -69,6 +75,7 @@ struct Style {
     WallpaperStyle wallpaper;
     PanelStyle panel;
     LauncherStyle launcher;
+    ToastStyle notifications;
     bool operator==(const Style&) const = default;
 };
 constexpr int max_width = 16384, min_height = 18, max_height = 80;
@@ -83,6 +90,7 @@ struct DeskState {
 };
 struct PanelTargets {
     int status_left{};
+    std::vector<std::pair<Rect,std::string>> tray;
     std::array<Rect,2> extra_widgets{}; // actual left and center strip hit regions
     bool status_at(double x,double y) const {
         if (x>=status_left) return true;

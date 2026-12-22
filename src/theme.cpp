@@ -235,6 +235,23 @@ int decode(lua_State* l) {
     while (lua_next(l,1)) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
+        else if (key == "notifications") {
+            if(!lua_istable(l,-1))return luaL_error(l,"notifications must be a table");
+            const int table=lua_absindex(l,-1);
+            auto& t=c.style.notifications;
+            lua_pushnil(l);
+            while(lua_next(l,table)) {
+                auto k=string_at(l,-2);
+                if(k=="width")t.width=number(l,"notifications.width",120,720);
+                else if(k=="margin")t.margin=number(l,"notifications.margin",0,64);
+                else if(k=="visible")t.visible=number(l,"notifications.visible",1,5);
+                else if(k=="anchor")t.anchor=alignment(l);
+                else if(k=="background")t.background=parse_color(l);
+                else if(k=="foreground")t.foreground=parse_color(l);
+                else return luaL_error(l,"unknown notifications field");
+                lua_pop(l,1);
+            }
+        }
         else if (key == "animations") motion::decode_tracks(l,c.style.animations);
         else if (key == "keyboard") keyboard(l,c.style.keyboard);
         else if (key == "wallpaper") wallpaper(l,c.style.wallpaper);

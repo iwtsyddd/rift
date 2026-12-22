@@ -170,6 +170,8 @@ void rift_output_detach(struct rift_output *g) {
     g->scroll_stats=NULL;
     if (g->overlay) wlr_texture_destroy(g->overlay);
     g->overlay=NULL;
+    if(g->toast) wlr_texture_destroy(g->toast);
+    g->toast=NULL;
     g->overlay_x=g->overlay_y=g->overlay_w=g->overlay_h=0;
     g->transformed_popup=false;
     g->present_rejected=false;
@@ -453,6 +455,7 @@ static unsigned float_edges(const struct rift_window_scene *win, double x, doubl
 
 static struct wlr_surface *scene_hit(struct rift_output *g, double x, double y,
         struct rift_window_scene **frame, unsigned *edges) {
+    if (g->toast && x>=g->toast_x && y>=g->toast_y && x<g->toast_x+g->toast_w && y<g->toast_y+g->toast_h) return NULL;
     if (g->overlay) return NULL; // Eidos overlays are modal; no hit-through into clients.
     if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
         return NULL; // The strip belongs to Eidos, never a protruding client popup.
@@ -712,6 +715,12 @@ bool rift_output_panel(struct rift_output *g, const uint32_t *argb, int w, int h
     g->panel_y = y; g->panel_w = w; g->panel_h = h;
     return true;
 }
+bool rift_output_toast(struct rift_output *g,const uint32_t *argb,int w,int h,int x,int y) {
+    if (!replace_strip(g,&g->toast,argb,(struct wlr_box){g->toast_x,g->toast_y,g->toast_w,g->toast_h},
+                       (struct wlr_box){x,y,w,h})) return false;
+    g->toast_x=x;g->toast_y=y;g->toast_w=w;g->toast_h=h;
+    return true;
+}
 bool rift_output_overlay(struct rift_output *g, const uint32_t *argb, int w, int h, int x, int y) {
     if (!replace_strip(g, &g->overlay, argb, (struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},
             (struct wlr_box){x,y,w,h})) return false;
@@ -873,6 +882,9 @@ static bool paint_output(struct rift_output *g) {
         if (g->overlay) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->overlay, .alpha = &g->overlay_opacity, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
         });
+        if (g->toast) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
+            .texture=g->toast,.dst_box={g->toast_x,g->toast_y,g->toast_w,g->toast_h},.clip=&damage,
+        });
         rift_shot_paint(g,pass,&damage);
         if (!rift_shot_hide_cursor(g))
             wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
@@ -954,6 +966,7 @@ void rift_output_finish(struct rift_output *g) {
     if (g->effect) wlr_texture_destroy(g->effect);
     free(g->effect_source);
     if (g->panel) wlr_texture_destroy(g->panel);
+    if (g->toast) wlr_texture_destroy(g->toast);
     if (g->overlay) wlr_texture_destroy(g->overlay);
     if (g->scene) wlr_scene_node_destroy(&g->scene->tree.node);
     if (g->layout) wlr_output_layout_destroy(g->layout);

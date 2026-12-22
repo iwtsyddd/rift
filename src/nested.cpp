@@ -214,6 +214,15 @@ bool Session::run(bool native, std::string_view socket) {
         widget_events = wl_event_loop_add_fd(wl_display_get_event_loop(display),widget_service.fd(),
                                             WL_EVENT_READABLE,widgets_ready,this);
     if (!widget_events) std::fputs("rift: status widgets unavailable\n",stderr);
+    const char* bus_mode=std::getenv("RIFT_EIDOS_BUS");
+    if (bus_mode ? std::string_view(bus_mode)=="1" : native) {
+        auto* loop=wl_display_get_event_loop(display);
+        if(auto* bus=desktop_bus.open(loop)) {
+            tray.start(bus,[this]{refresh_status();paint_notices();});
+            notices.start(bus,loop,[this]{toast_dirty=true;paint_notices();});
+            desktop_bus.arm();
+        }
+    }
     bind_output_hooks();
     if (native) native_output_added.connect<&Session::on_native_output>(graphics.output_added,this);
     if (!pointer.start(display, seat, &graphics,
@@ -270,6 +279,7 @@ Session::~Session() {
     frame.reset(); resize.reset(); output_gone.reset();
     native_keys.stop();
     cancel_theme_reload();
+    notices.stop();tray.stop();desktop_bus.close();
     if (widget_events) wl_event_source_remove(widget_events);
     if (child_signal) wl_event_source_remove(child_signal);
     pointer.stop();

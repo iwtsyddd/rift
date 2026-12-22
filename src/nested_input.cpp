@@ -311,6 +311,11 @@ void Session::on_key(void* p) {
         if (code == KEY_ESC) { rift_shot_cancel_pending(&graphics); pointer.refresh(); }
         return;
     }
+    if(!released && code==KEY_ESC) {
+        const bool menu_escape=!tray.menu().empty();
+        tray.close_menu();
+        if(menu_escape){consumed.insert(code);return;}
+    }
     if (!released && code==KEY_ESC && graphics.drag_source) {
         consumed.insert(code);
         cancel_drag();
@@ -425,6 +430,7 @@ void Session::lose_host_keyboard_focus() {
         }
         wlr_keyboard_notify_modifiers(kb, 0, 0, kb->modifiers.locked, kb->modifiers.group);
     }
+    tray.close_menu();
     close_launcher();
     close_quick();
 }

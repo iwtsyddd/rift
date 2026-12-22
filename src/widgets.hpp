@@ -17,6 +17,7 @@ struct Widget {
     Signal state{Signal::On};
     std::shared_ptr<_cairo_surface> image{};
     WidgetZone zone{WidgetZone::Right};
+    std::string tray_id{}; // server-issued identity; never a shell action
     bool operator==(const Widget&) const = default;
 };
 enum class Transport { None, Ethernet, Wifi, Other };

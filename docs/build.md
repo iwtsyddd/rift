@@ -11,7 +11,7 @@ to use another one.
 - wlroots 0.20.2 or newer in the 0.20 series (pkg-config module `wlroots-0.20`).
 - Wayland server and client libraries (client 1.24+), Wayland protocols and
   `wayland-scanner`.
-- Lua 5.4 or 5.5, PangoCairo, GIO (module `gio-unix-2.0`), Pixman and xkbcommon.
+- Lua 5.4 or 5.5, PangoCairo, libsystemd (sd-bus), GIO (module `gio-unix-2.0`), Pixman and xkbcommon.
 
 Optional: EGL and GLES2 enable [GLSL overlays](glsl-effects.md); librsvg 2.52+
 and libxml2 enable SVG launcher icons. The `gbm` development module enables

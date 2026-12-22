@@ -22,6 +22,7 @@ void Session::close_quick() {
 }
 
 void Session::open_quick() {
+    tray.close_menu();
     if(quick || launcher.visible || !widget_events || !graphics.panel || seat->pointer_state.button_count ||
        wlr_seat_pointer_has_grab(seat) || wlr_seat_keyboard_has_grab(seat))return;
     outputs=false;quick_page=0;selected_hit=-1;card_ready=false;feedback.clear();cards.clear();
@@ -51,6 +52,13 @@ void Session::quick_action(rift::eidos::Hit hit) {
 }
 
 bool Session::shell_press(double x,double y,uint32_t b) {
+    if (notice_press(x,y,b)) return true;
+    if (!quick && !launcher.visible && graphics.panel && y>=graphics.panel_y && y<graphics.panel_y+graphics.panel_h) {
+        for(const auto& [r,id]:panel_targets.tray) if(x>=r.x && x<r.x+r.width) {
+            if(b==BTN_LEFT || b==BTN_RIGHT) {tray_menu_x=int(x);tray.click(id,b==BTN_RIGHT,int(x),int(y)); desktop_bus.arm();}
+            return true;
+        }
+    }
     if(!quick) {
         if(b!=BTN_LEFT || launcher.visible || !graphics.panel || x<0 || x>=graphics.panel_w ||
            y<graphics.panel_y || y>=graphics.panel_y+graphics.panel_h)return false;
@@ -89,8 +97,8 @@ void Session::quick_key(xkb_keysym_t sym) {
 
 int Session::widgets_ready(int, uint32_t, void* data) {
     auto& self = *static_cast<Session*>(data);
-    self.widgets = self.widget_service.consume();
-    self.update_panel(self.style);
+    self.status_widgets = self.widget_service.consume();
+    self.refresh_status();
     if(self.quick){
         std::vector<rift::eidos::Card> now;bool ready;std::string note;
         rift::eidos::QuickStyle presentation;
@@ -107,6 +115,11 @@ int Session::widgets_ready(int, uint32_t, void* data) {
     return 0;
 }
 
+void Session::refresh_status() {
+    widgets=tray.widgets();
+    widgets.insert(widgets.end(),status_widgets.begin(),status_widgets.end());
+    update_panel(style);
+}
 bool Session::update_panel(const rift::eidos::Style& candidate) {
     // wl_display_destroy_clients emits unmaps synchronously after the event
     // loop has stopped. No frame can submit a new per-window-count upload.
@@ -120,9 +133,11 @@ bool Session::update_panel(const rift::eidos::Style& candidate) {
     const int y = candidate.edge == rift::PanelEdge::Top ? 0 : h - ph;
     if (mode().fullscreen || w <= 0 || w > rift::eidos::max_width || ph <= 0) {
         if (graphics.panel) rift_output_panel(&graphics, nullptr, 0, 0, 0);
-        close_quick(); reserve = {}; style = candidate;
+        if(candidate!=style)toast_dirty=true;
+        close_quick(); reserve = {}; style = candidate; paint_notices();
         return true;
     }
+    if(candidate!=style)toast_dirty=true;
     const auto* focused = active();
     const auto title = candidate.panel.focus_header && focused && focused->mapped
         ? std::string_view(focused->title) : std::string_view{};
@@ -142,6 +157,7 @@ bool Session::update_panel(const rift::eidos::Style& candidate) {
     painted_widgets = widgets;
     painted_keyboard_layout = keyboard_layout;
     painted_title = title;
+    if (!notices.list().empty() || !tray.menu().empty()) paint_notices();
     return true;
 }
 
@@ -173,6 +189,7 @@ bool Session::animate_launcher(Window::Clock::time_point now) {
 }
 
 void Session::open_launcher() {
+    tray.close_menu();
     if (seat->pointer_state.button_count || wlr_seat_pointer_has_grab(seat)) return;
     launcher.snapshot();
     launch_failed = false;

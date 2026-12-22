@@ -8,6 +8,9 @@
 #include "layout.hpp"
 #include "theme.hpp"
 #include "widget_service.hpp"
+#include "desktop_bus.hpp"
+#include "eidos_tray.hpp"
+#include "eidos_notices.hpp"
 #include "quick_view.hpp"
 #include "config_file.hpp"
 #include "runtime_config.hpp"
@@ -204,6 +207,19 @@ struct Session {
     rift::eidos::WidgetService widget_service;
     std::vector<rift::eidos::Widget> widgets, painted_widgets;
     wl_event_source* widget_events{};
+    eidos::DesktopBus desktop_bus;
+    eidos::Tray tray;
+    eidos::Notices notices;
+    std::vector<eidos::Widget> status_widgets;
+    void refresh_status();
+    struct ToastHit { Rect area; uint32_t id; std::string action; };
+    std::vector<ToastHit> toast_hits;
+    std::vector<std::pair<Rect,int32_t>> tray_menu_hits;
+    int tray_menu_x{};
+    void paint_tray_menu();
+    bool toast_dirty=true;
+    void paint_notices();
+    bool notice_press(double,double,uint32_t);
     bool quick{},outputs{},card_ready{};
     int quick_page{}, selected_hit=-1;
     std::string feedback;

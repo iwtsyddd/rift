@@ -40,6 +40,8 @@ struct rift_output {
     int panel_y, panel_w, panel_h;
     int overlay_x, overlay_y, overlay_w, overlay_h;
     float overlay_opacity;
+    struct wlr_texture *toast;
+    int toast_x, toast_y, toast_w, toast_h;
     struct wl_signal *frame, *request_state, *destroy, *backend_destroy, *output_added;
 };
 bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer, bool native);
@@ -96,6 +98,7 @@ struct rift_window_scene *rift_float_edge_at(struct rift_output *, double x, dou
 bool rift_surface_coords(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
+bool rift_output_toast(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 void rift_overlay_opacity(struct rift_output *, float opacity);
 // Prepare without changing the current wallpaper; publish it only on a valid reload.
 struct _cairo_surface;

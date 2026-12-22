@@ -204,6 +204,7 @@ Panel render(int width, int height, const Style& style, const DeskState& state,
       int x=at;
       for (const auto& slot : strip.slots) {
         const auto& item = *slot.widget;
+        if (!item.tray_id.empty()) layout.tray.push_back({{x,0,slot.width,height},item.tray_id});
         auto rgba = style.foreground;
         if (item.state != Signal::On) rgba=draw::subdued(rgba,item.state == Signal::Off ? 68 : 48);
         if (item.image) {

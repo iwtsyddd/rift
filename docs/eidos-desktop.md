@@ -1,0 +1,46 @@
+# Eidos tray and notifications
+
+Native Rift uses the supplied session D-Bus. For a separate VT while Hyprland is
+still running, start **a new session bus**, then launch your apps from Rift:
+
+```sh
+dbus-run-session -- rift --native
+# Personal ~/rift/try wrapper already selects native mode:
+dbus-run-session -- ~/rift/try
+# From the repository with its private dependencies / built binary:
+dbus-run-session -- env LD_LIBRARY_PATH="$PWD/.deps/wlroots/usr/lib" "$PWD/.deps/build/rift" --native
+```
+
+Nested Rift defaults to **no** desktop bus integration: it won't touch the host's tray
+or claim host notifications. To test it use `dbus-run-session -- env RIFT_EIDOS_BUS=1 rift`.
+`RIFT_EIDOS_BUS=0` disables the integration on native too. Without a usable session
+bus, other compositor functions still work. An already-running single-instance
+app stays on its original bus; portals, DND providers and service activation may work
+differently on a separate bus. Nothing installs, stops or replaces a host service.
+
+**Tray:** KDE StatusNotifierItem/AppIndicator icons sit before the right-hand status widgets.
+Rift provides a watcher if there isn't one, otherwise it registers as a host.
+Left click requests Activate, right click requests ContextMenu; Eidos renders top-level actions from an exported DBusMenu when available. Nested submenus are not supported. Without that interface the app must implement ContextMenu itself.
+Legacy XEmbed is not supported. Passive items are hidden. Waking and repainting
+are driven by bus events; there is no per-frame item scan.
+
+**Notifications:** applications using org.freedesktop.Notifications get plain-text
+nonmodal cards. Click the card for its default action or to dismiss; × and right click
+always dismiss. Labeled action buttons send ActionInvoked. Explicit timeout 0
+persists; the normal default is five seconds and the critical default is persistent.
+Up to 16 entries / four actions per entry. Replacement and programmatic close require
+the same D-Bus sender. No history, sound, HTML/markup or image hints. If another
+daemon owns the name, that daemon keeps it and Eidos won't show duplicate toasts.
+
+Add to the table returned by `style.lua` and reload with your usual binding:
+
+```lua
+notifications = {
+  width = 340, margin = 10, visible = 3, anchor = "end",
+  -- Optional: otherwise use panel colors, type and corner radius.
+  -- background = "#171a21", foreground = "#e9edf2",
+},
+```
+
+Cards grow inward from the panel edge. Horizontal anchor accepts start, center or end.
+This is an unreleased change; no new public tag or release is implied.
