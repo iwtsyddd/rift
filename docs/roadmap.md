@@ -40,14 +40,21 @@ Hyprland specifically.
   nested sessions keep it off unless `RIFT_EIDOS_BUS=1` is set. Legacy XEmbed
   tray icons, notification history, sound and rich markup are not supported.
   On bus loss Eidos clears stale state and reconnects with backoff; old actions
-  are not replayed.
+  are not replayed. Menus honor application-provided separators and highlight
+  enabled rows on hover; these visuals are [themeable](eidos-desktop.md).
 - **Notification themes.** Lua themes can resolve bounded application icons,
   style urgency, arrange decorative card layers and animate entry/exit. See
   [tray and notifications](eidos-desktop.md), [theme fields](notifications-style.md)
   and [icon resolution](notice-icons.md).
 - **Keyboard and capture.** `style.lua` configures repeat rate and initial
-  delay, while window shortcuts stay one-shot. `Ctrl+Shift+S` selects a region
-  for PNG clipboard capture; selection requires a normal, scale-1 output.
+  delay, while window shortcuts stay one-shot. `Ctrl+Shift+S` freezes one
+  cursor-free frame at activation and selects a region for PNG clipboard capture
+  without suspending clients; selection requires a normal, scale-1 output.
+- **Window state.** Manually adjusted floating mode and geometry survive
+  eligible single-window role recreation within the same Wayland connection.
+  Tiled state and supported WM capabilities are advertised to clients; an
+  opt-in Qt Wayland decoration setting applies only to child launches.
+  See [floating windows](floating.md) and [runtime settings](config.md).
 - **Trusted widget adapters.** Python adapters receive the non-empty session
   bus address when configured, allowing reviewed MPRIS widgets to see players
   on the same bus. They remain opt-in and run with the user's permissions.
@@ -57,8 +64,7 @@ Hyprland specifically.
 - **Presentation feedback.** Transparent or uncertain overlays no longer
   erase client presentation coverage; only pixels proven opaque do.
 
-Validation: 30/30 CTest checks passed in 34.19 seconds across nested and native
-fixtures. Separate checks used native headless Vulkan on RX 6800 XT / RADV and
+Validation: 32/32 combined CTest checks passed across nested and native fixtures. Separate checks used native headless Vulkan on RX 6800 XT / RADV and
 nested/native Pixman; ARGB, opaque and toast feedback plus precise axis groups
 were exercised. These fixture tests do not qualify the new features on a
 physical TTY or establish broad hardware support.

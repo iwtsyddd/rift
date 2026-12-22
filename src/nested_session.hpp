@@ -244,6 +244,9 @@ struct Session {
     bool tick_notices(Window::Clock::time_point now);
     std::vector<std::pair<Rect,int32_t>> tray_menu_hits;
     int tray_menu_x{};
+    Rect tray_menu_box{};
+    std::optional<int32_t> tray_menu_hover;
+    bool notice_hover(double,double);
     void paint_tray_menu();
     bool toast_dirty=true;
     void paint_notices();

@@ -138,6 +138,7 @@ void Session::on_output_gone(void*) {
     rift_output_detach(&graphics);
     toast_dirty=true;toast_animating=false;
     toast_ids.clear();toast_cards.clear();toast_radii.clear();toast_hits.clear();tray_menu_hits.clear();
+    tray_menu_box={};tray_menu_hover.reset();
     std::erase_if(toast_models,[&](auto& n){
         return std::ranges::find(notices.list(),n.id,&eidos::Notice::id)==notices.list().end();
     });
@@ -229,6 +230,7 @@ bool Session::run(bool native, std::string_view socket) {
             // from the old broker may remain visible or clickable.
             toast_models.clear();toast_periods.clear();toast_ids.clear();
             toast_cards.clear();toast_radii.clear();toast_hits.clear();tray_menu_hits.clear();
+            tray_menu_box={};tray_menu_hover.reset();
             toast_animating=false;toast_dirty=true;panel_targets.tray.clear();
             if(shutting_down)return;
             if(graphics.toast)rift_output_toast(&graphics,nullptr,0,0,0,0);
@@ -242,6 +244,7 @@ bool Session::run(bool native, std::string_view socket) {
                        [this](double x,double y){drag_motion(x,y);}, [this](bool commit,double x,double y){finish_drag(commit,x,y);},
                        [this](double x,double y){return resize_cursor(x,y);},
                        [this](double x,double y,uint32_t b){return shell_press(x,y,b);},
+                       [this](double x,double y){return notice_hover(x,y);},
                        [this]{ publish_for_mouse(); },
                        [this](wlr_surface* s){ if (!launcher.visible && !quick) select_surface(s); },
                        [this](wlr_surface* s){

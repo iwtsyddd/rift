@@ -45,12 +45,13 @@ static int layout(sd_bus_message* request,void*,sd_bus_error*) {
     assert(sd_bus_message_open_container(m,'a',"{sv}")>=0);
     assert(sd_bus_message_close_container(m)>=0);
     assert(sd_bus_message_open_container(m,'a',"v")>=0);
-    for(int id=1;id<=3;++id){
+    for(int id:{1,4,2,3}){
         assert(sd_bus_message_open_container(m,'v',"(ia{sv}av)")>=0);
         assert(sd_bus_message_open_container(m,'r',"ia{sv}av")>=0);
         assert(sd_bus_message_append(m,"i",id)>=0);
         assert(sd_bus_message_open_container(m,'a',"{sv}")>=0);
-        assert(sd_bus_message_append(m,"{sv}","label","s",id==1?"_Open":id==2?"Disabled":"Hidden")>=0);
+        if(id==4)assert(sd_bus_message_append(m,"{sv}","type","s","separator")>=0);
+        else assert(sd_bus_message_append(m,"{sv}","label","s",id==1?"_Open":id==2?"Disabled":"Hidden")>=0);
         assert(sd_bus_message_append(m,"{sv}","enabled","b",id!=2)>=0);
         assert(sd_bus_message_append(m,"{sv}","visible","b",id!=3)>=0);
         assert(sd_bus_message_close_container(m)>=0);
@@ -132,7 +133,8 @@ int main() {
     assert(sd_bus_emit_properties_changed(client,path,item,"Menu",nullptr)>=0);
     pump(server,client,second);
     tray.click(id,true,10,20);pump(server,client,second);
-    assert(tray.menu().size()==2&&tray.menu()[0].label=="Open"&&tray.menu()[0].enabled&&!tray.menu()[1].enabled);
+    assert(tray.menu().size()==3&&tray.menu()[0].label=="Open"&&tray.menu()[0].enabled&&tray.menu()[1].separator&&!tray.menu()[1].enabled&&!tray.menu()[2].enabled);
+    tray.choose(4);pump(server,client,second);assert(app.chosen==0);
     tray.choose(2);pump(server,client,second);assert(app.chosen==0);
     tray.choose(1);pump(server,client,second);assert(app.chosen==1&&tray.menu().empty());
     // Existing watcher must remain on the first connection; second host imports items.

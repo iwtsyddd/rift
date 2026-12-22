@@ -28,7 +28,19 @@ replayed on a new bus.
 
 **Tray:** KDE StatusNotifierItem/AppIndicator icons sit before the right-hand status widgets.
 Rift provides a watcher if there isn't one, otherwise it registers as a host.
-Left click requests Activate, right click requests ContextMenu; Eidos renders top-level actions from an exported DBusMenu when available. Nested submenus are not supported. Without that interface the app must implement ContextMenu itself.
+Left click requests Activate, right click requests ContextMenu; Eidos renders top-level actions from an exported DBusMenu when available. Nested submenus are not supported. Application-provided DBusMenu separators
+are drawn between visible rows. Hovering an enabled row highlights it, while
+separators and disabled rows never send actions. Optional Lua theme fields:
+
+```lua
+tray_menu = {
+  hover = "#49302d", separator = "#6b4943", disabled = "#c5a6a2",
+  row_radius = 7, inset = 4, separator_height = 9, separator_width = 1,
+},
+```
+
+Omit colors to inherit the active palette. Dimensions are in pixels.
+Set separator_width to zero to leave a gap without drawing a line. Without that interface the app must implement ContextMenu itself.
 Legacy XEmbed is not supported. Passive items are hidden. Waking and repainting
 are driven by bus events; there is no per-frame item scan.
 

@@ -68,13 +68,15 @@ static int layout(sd_bus_message*m,void*d,sd_bus_error*e) {
     OK(sd_bus_message_open_container(reply,'a',"{sv}"));
     OK(sd_bus_message_close_container(reply));
     OK(sd_bus_message_open_container(reply,'a',"v"));
-    for(int id=101;id<=102;++id) {
+    for(int n=0;n<3;++n) {
+        int id=n==0?101:n==1?103:102;
         OK(sd_bus_message_open_container(reply,'v',"(ia{sv}av)"));
         OK(sd_bus_message_open_container(reply,'r',"ia{sv}av"));
         OK(sd_bus_message_append(reply,"i",id));
         OK(sd_bus_message_open_container(reply,'a',"{sv}"));
         OK(sd_bus_message_open_container(reply,'e',"sv"));
-        OK(sd_bus_message_append(reply,"sv","label","s",id==101?"First entry":"Disabled entry"));
+        if(id==103) OK(sd_bus_message_append(reply,"sv","type","s","separator"));
+        else OK(sd_bus_message_append(reply,"sv","label","s",id==101?"First entry":"Disabled entry"));
         OK(sd_bus_message_close_container(reply));
         OK(sd_bus_message_open_container(reply,'e',"sv"));
         OK(sd_bus_message_append(reply,"sv","enabled","b",id==101));
@@ -190,7 +192,7 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
             env.update(RIFT_QA_RENDER_NODE=node,RIFT_RENDERER="vulkan",MESA_SHADER_CACHE_DISABLE="true",
                 VK_DRIVER_FILES=":".join(str(p) for p in Path("/usr/share/vulkan/icd.d").glob("radeon_icd*.json")))
         cfg=run/"cfg/rift";cfg.mkdir(parents=True)
-        (cfg/"style.lua").write_text('return {open_duration_ms=0,layout_duration_ms=0,notifications={width=240,margin=8,anchor="end",background="#1133dd"}}')
+        (cfg/"style.lua").write_text('return {open_duration_ms=0,layout_duration_ms=0,notifications={width=240,margin=8,anchor="end",background="#1133dd"},tray_menu={hover="#224466",separator="#557788"}}')
         if rich:
             shutil.copyfile(qa.parent/"themes/rosewood.lua",cfg/"style.lua")
             # A local, trusted theme basename with known pixels. No real app icon or
@@ -441,6 +443,12 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
             menu_x=max(0,min(w-240,tx-120))
             assert popup[32][menu_x+4]==0x171a21
             assert popup[y+2][x+2]!=0x1133dd
+            assert popup[67][menu_x+100]==0x557788
+            warp(menu_x+20,50);time.sleep(.12)
+            hovered=snap();assert hovered[50][menu_x+220]==0x224466
+            warp(menu_x+20,75);time.sleep(.12)
+            unhovered=snap();assert unhovered[50][menu_x+220]==0x171a21
+            assert unhovered[75][menu_x+220]!=0x224466
             key(1);time.sleep(.12)
             restored=snap()
             assert restored[y+2][x+2]==0x1133dd

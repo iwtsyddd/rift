@@ -53,6 +53,7 @@ struct Pointer::State {
     const char* hover_seam{};
     std::function<void()> before_press;
     std::function<void(wlr_surface*)> on_click, on_hover;
+    std::function<bool(double,double)> shell_hover;
     std::function<void(wl_seat*)> on_keyboard;
     bool host_has_keyboard{};
     wlr_surface* target{};
@@ -142,6 +143,7 @@ struct Pointer::State {
         if (rift_shot_selecting(g)) rift_shot_cancel_pending(g);
         frame();
         inside = false; hover_seam=nullptr;
+        shell_hover(-1,-1);
         if (drag_button) { drag_button=0; end_drag(false,x,y); }
         lost_target(nullptr);
         rift_cursor_shape(image, "default");
@@ -152,6 +154,11 @@ struct Pointer::State {
             // Keep the client's cursor/focus intact. A procedural reticle
             // supplies our own feedback without allocating Xcursor buffers.
             rift_shot_motion(g,x,y);
+            return;
+        }
+        if (!target && !seat->pointer_state.button_count && !wlr_seat_pointer_has_grab(seat) && shell_hover(x,y)) {
+            wlr_seat_pointer_notify_clear_focus(seat);
+            if(hover_seam){hover_seam=nullptr;rift_cursor_shape(image,"default");}
             return;
         }
         const char* seam=(!target && !seat->pointer_state.button_count && !wlr_seat_pointer_has_grab(seat)) ? seam_cursor(x,y) : nullptr;
@@ -478,6 +485,7 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
                     std::function<bool(double,double,uint32_t)> begin_drag,
                     std::function<void(double,double)> drag_motion, std::function<void(bool,double,double)> end_drag,
                     std::function<const char*(double,double)> seam_cursor, std::function<bool(double,double,uint32_t)> shell_press,
+                    std::function<bool(double,double)> shell_hover,
                     std::function<void()> before_press, std::function<void(wlr_surface*)> on_click,
                     std::function<void(wlr_surface*)> on_hover,
                     std::function<void(wl_seat*)> on_keyboard) {
@@ -485,6 +493,7 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
     p.seam_cursor=std::move(seam_cursor);
     p.begin_drag=std::move(begin_drag); p.drag_motion=std::move(drag_motion); p.end_drag=std::move(end_drag);
     p.shell_press = std::move(shell_press);
+    p.shell_hover = std::move(shell_hover);
     p.before_press = std::move(before_press);
     p.on_click = std::move(on_click);
     p.on_hover = std::move(on_hover);

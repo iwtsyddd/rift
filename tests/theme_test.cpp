@@ -88,6 +88,12 @@ int main() {
        low.layers[0]!=ToastLayer{100,15,-5,6,8,0x11223366,Align::End,Align::Start}||
        critical.layers.size()!=1||critical.layers[0].fill!=0xff0000aa||critical.layers[0].width!=0||
        critical.layers[0].height!=0||critical.layers[0].align!=Align::Center) return 1;
+    if(!parse_theme("return {tray_menu={hover='#224466',separator='#557788',disabled='#aabbcc',row_radius=9,separator_width=2,separator_height=11,inset=6}}",current,err)||
+       current.tray_menu.hover!=0x224466ff||current.tray_menu.separator!=0x557788ff||
+       current.tray_menu.disabled!=0xaabbccff||current.tray_menu.row_radius!=9||
+       current.tray_menu.separator_width!=2||current.tray_menu.separator_height!=11||current.tray_menu.inset!=6)return 1;
+    const auto menu_style=current;
+    if(parse_theme("return {tray_menu={separator_width=5}}",current,err)||current!=menu_style)return 1;
     const auto good_toast=current;
     for(const char* bad : {
         "return {notifications=false}", "return {notifications={width=119}}",

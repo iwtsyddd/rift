@@ -435,9 +435,15 @@ struct Tray::State {
             }
             if(sd_bus_message_exit_container(m)<0||sd_bus_message_skip(m,"av")<0||
                sd_bus_message_exit_container(m)<0||sd_bus_message_exit_container(m)<0)return 0;
-            if(visible&&!separator&&!entry.label.empty()&&entry.id!=0&&seen.insert(entry.id).second)
-                entries.push_back(std::move(entry));
+            if(!visible || entry.id==0 || !seen.insert(entry.id).second)continue;
+            if(separator) {
+                if(!entries.empty() && !entries.back().separator) {
+                    entry.separator=true;entry.enabled=false;entry.label.clear();
+                    entries.push_back(std::move(entry));
+                }
+            } else if(!entry.label.empty())entries.push_back(std::move(entry));
         }
+        if(!entries.empty() && entries.back().separator)entries.pop_back();
         if(!entries.empty()){self.menu_entries=std::move(entries);if(self.changed)self.changed();}
         return 0;
     }

@@ -170,6 +170,11 @@ struct ToastStyle {
     ToastAnimation enter,exit{0,0,0,1.,0.,Ease::OutCubic};
     bool operator==(const ToastStyle&) const = default;
 };
+struct TrayMenuStyle {
+    std::optional<std::uint32_t> hover, separator, disabled;
+    int row_radius=7, separator_height=9, separator_width=1, inset=4;
+    bool operator==(const TrayMenuStyle&) const = default;
+};
 struct Style {
     PanelEdge edge = PanelEdge::Top;
     int height = 28;
@@ -185,6 +190,7 @@ struct Style {
     PanelStyle panel;
     LauncherStyle launcher;
     ToastStyle notifications;
+    TrayMenuStyle tray_menu;
     ToastVisual toast_visual(int urgency) const {
         const auto& t=notifications;
         const auto& patch=urgency==0?t.low:urgency==2?t.critical:t.normal;

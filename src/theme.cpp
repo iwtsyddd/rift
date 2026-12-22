@@ -392,6 +392,23 @@ void wallpaper(lua_State* l, WallpaperStyle& style) {
         lua_pop(l,1);
     }
 }
+void tray_menu(lua_State* l,TrayMenuStyle& s) {
+    const int table=lua_gettop(l);
+    if(!lua_istable(l,table))luaL_error(l,"tray_menu must be a table");
+    lua_pushnil(l);
+    while(lua_next(l,table)) {
+        const auto key=string_at(l,-2);
+        if(key=="hover")s.hover=parse_color(l);
+        else if(key=="separator")s.separator=parse_color(l);
+        else if(key=="disabled")s.disabled=parse_color(l);
+        else if(key=="row_radius")s.row_radius=number(l,"tray_menu.row_radius",0,32);
+        else if(key=="separator_height")s.separator_height=number(l,"tray_menu.separator_height",1,32);
+        else if(key=="separator_width")s.separator_width=number(l,"tray_menu.separator_width",0,4);
+        else if(key=="inset")s.inset=number(l,"tray_menu.inset",2,16);
+        else luaL_error(l,"unknown tray_menu field");
+        lua_pop(l,1);
+    }
+}
 // Runs inside lua_pcall. Do not keep nontrivial C++ locals across Lua errors.
 int decode(lua_State* l) {
     auto& c = *static_cast<Context*>(lua_touserdata(l,1));
@@ -407,6 +424,7 @@ int decode(lua_State* l) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
         else if (key == "notifications") notifications(l,c.style.notifications);
+        else if (key == "tray_menu") tray_menu(l,c.style.tray_menu);
         else if (key == "animations") motion::decode_tracks(l,c.style.animations);
         else if (key == "keyboard") keyboard(l,c.style.keyboard);
         else if (key == "wallpaper") wallpaper(l,c.style.wallpaper);

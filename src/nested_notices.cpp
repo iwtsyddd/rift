@@ -10,9 +10,15 @@ void Session::paint_tray_menu() {
     const int pad=std::clamp(style.panel.padding,4,16);
     const int row=std::clamp(style.panel.font_size+12,22,58);
     const int width=std::min(w,std::clamp(style.notifications.width,120,360));
-    const int count=std::min<int>(menu.size(),(h-edge-2*pad)/row);
+    const auto& m=style.tray_menu;
+    int count=0, content=0;
+    for(const auto& item:menu) {
+        const int size=item.separator?m.separator_height:row;
+        if(content+size>h-edge-2*pad)break;
+        content+=size;++count;
+    }
     if(width<=0 || count<=0)return;
-    const int height=count*row+2*pad, x=std::clamp(tray_menu_x-width/2,0,w-width);
+    const int height=content+2*pad, x=std::clamp(tray_menu_x-width/2,0,w-width);
     const int y=style.edge==PanelEdge::Top?edge:h-edge-height;
     try {
         eidos::draw::Canvas canvas(width,height);
@@ -20,18 +26,43 @@ void Session::paint_tray_menu() {
         eidos::draw::frame(cr,{0,0,width,height},style.panel.radius,1,style.background,style.border_inactive);
         eidos::draw::Text label(cr,style.panel.font,style.panel.font_size);
         std::vector<std::pair<Rect,int32_t>> hits;
+        int top=pad;
+        auto hover=m.hover.value_or((style.border_active&0xffffff00u)|0x38u);
+        auto separator=m.separator.value_or(style.border_inactive);
+        auto disabled=m.disabled.value_or((style.foreground&0xffffff00u)|0x88u);
         for(int i=0;i<count;++i) {
             const auto& item=menu[i];
-            const int top=pad+i*row;
+            if(item.separator) {
+                const int line=std::min(m.separator_height,m.separator_width);
+                if(line && width>2*pad)
+                    eidos::draw::box(cr,{pad,top+(m.separator_height-line)/2,width-2*pad,line},0,separator);
+                top+=m.separator_height;continue;
+            }
+            if(item.enabled && tray_menu_hover==item.id && width>2*m.inset)
+                eidos::draw::box(cr,{m.inset,top,width-2*m.inset,row},m.row_radius,hover);
             label.label(item.label,{pad,top,width-2*pad,row},
-                        item.enabled?style.foreground:style.border_inactive);
+                        item.enabled?style.foreground:disabled);
             if(item.enabled)hits.push_back({{x,y+top,width,row},item.id});
+            top+=row;
         }
         auto px=canvas.finish();
         if(rift_output_toast(&graphics,px.argb.data(),width,height,x,y)){
-            toast_hits.clear();tray_menu_hits=std::move(hits);toast_dirty=true;
+            toast_hits.clear();tray_menu_hits=std::move(hits);tray_menu_box={x,y,width,height};toast_dirty=true;
         }
     } catch(const std::exception&){ }
+}
+bool Session::notice_hover(double x,double y) {
+    if(tray.menu().empty())return false;
+    const auto& box=tray_menu_box;
+    const bool inside=box.width>0 && box.height>0 && x>=box.x && x<box.x+box.width &&
+                       y>=box.y && y<box.y+box.height;
+    std::optional<int32_t> next;
+    if(inside) for(const auto& [r,id]:tray_menu_hits)
+        if(x>=r.x && x<r.x+r.width && y>=r.y && y<r.y+r.height){next=id;break;}
+    if(next!=tray_menu_hover) {
+        tray_menu_hover=next;paint_tray_menu();
+    }
+    return inside;
 }
 void Session::sync_notices() {
     const auto now=Window::Clock::now();
@@ -115,7 +146,7 @@ void Session::paint_notices() {
     const auto& t=style.notifications;
     notices.set_defaults(t.low_ms,t.normal_ms,t.critical_ms);
     if(!tray.menu().empty()){toast_animating=false;paint_tray_menu();return;}
-    tray_menu_hits.clear();
+    tray_menu_hits.clear();tray_menu_box={};tray_menu_hover.reset();
     int w{},h{}; rift_output_size(&graphics,&w,&h);
     const int panel=graphics.panel?graphics.panel_h:0;
     if(!toast_dirty && graphics.toast && w==toast_w && h==toast_h && panel==toast_panel)return;

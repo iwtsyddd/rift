@@ -15,7 +15,7 @@ public:
     struct MenuEntry {
         int32_t id{};
         std::string label;
-        bool enabled{};
+        bool enabled{}, separator{};
     };
     const std::vector<MenuEntry>& menu() const;
     void choose(int32_t id);
