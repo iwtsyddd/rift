@@ -4,6 +4,9 @@ import ctypes.util
 import os
 from pathlib import Path
 import re
+import shutil
+import struct
+import zlib
 import subprocess as sp
 import sys
 import tempfile
@@ -14,6 +17,8 @@ if "--private-bus-child" not in sys.argv:
     os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable,
               __file__, *sys.argv[1:], "--private-bus-child"])
 fixture, rift = map(lambda p: Path(p).resolve(),sys.argv[1:3])
+node=sys.argv[sys.argv.index("--node")+1] if "--node" in sys.argv else None
+assert node is None or re.fullmatch(r"/dev/dri/renderD[0-9]{3}",node)
 assert __debug__ and os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 qa=Path(__file__).resolve().parent
 TRAY = r"""
@@ -161,8 +166,8 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
     (root/"tray.c").write_text(TRAY)
     sp.run(["cc","-std=c11",root/"tray.c","-lsystemd","-o",root/"tray"],check=True)
 
-    def case(nested):
-        run=root/("nested" if nested else "native");run.mkdir(mode=0o700)
+    def case(nested, rich=False):
+        run=root/(("nested" if nested else "native")+("-rosewood" if rich else ""));run.mkdir(mode=0o700)
         env=dict(PATH=os.environ["PATH"],LANG="C.UTF-8",HOME=str(run),XDG_RUNTIME_DIR=str(run),
             XDG_CONFIG_HOME=str(run/"cfg"),XDG_CACHE_HOME=str(run/"cache"),
             XDG_DATA_HOME=str(run/"data"),XDG_DATA_DIRS=str(run/"empty"),RIFT_RENDERER="pixman",
@@ -170,8 +175,21 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
             DBUS_SESSION_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
             RIFT_QA_DUMP=str(run/"out.png"),RIFT_EIDOS_BUS="1")
         if "LD_LIBRARY_PATH" in os.environ:env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
+        if node:
+            env.update(RIFT_QA_RENDER_NODE=node,RIFT_RENDERER="vulkan",MESA_SHADER_CACHE_DISABLE="true",
+                VK_DRIVER_FILES=":".join(str(p) for p in Path("/usr/share/vulkan/icd.d").glob("radeon_icd*.json")))
         cfg=run/"cfg/rift";cfg.mkdir(parents=True)
         (cfg/"style.lua").write_text('return {open_duration_ms=0,layout_duration_ms=0,notifications={width=240,margin=8,anchor="end",background="#1133dd"}}')
+        if rich:
+            shutil.copyfile(qa.parent/"themes/rosewood.lua",cfg/"style.lua")
+            # A local, trusted theme basename with known pixels. No real app icon or
+            # personal data is used. RGB PNG written with stdlib only.
+            icons=run/"data/icons/hicolor/32x32/apps";icons.mkdir(parents=True)
+            def chunk(kind,data):
+                return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+            (icons/"rift-eidos-fixture.png").write_bytes(b"\x89PNG\r\n\x1a\n"+
+                chunk(b"IHDR",struct.pack(">IIBBBBB",32,32,8,2,0,0,0))+
+                chunk(b"IDAT",zlib.compress((b"\0"+b"\x1d\x7d\xe3"*32)*32))+chunk(b"IEND",b""))
         alt=run/"outer-cfg/rift";alt.mkdir(parents=True)
         (alt/"keys.conf").write_text("screenshot=none\n")
         (alt/"style.lua").write_text("return {open_duration_ms=0,layout_duration_ms=0}")
@@ -191,8 +209,9 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
         def bus(method,*args):
             return sp.check_output(["gdbus","call","--session","--dest","org.freedesktop.Notifications","--object-path",
                 "/org/freedesktop/Notifications","--method","org.freedesktop.Notifications."+method,*args],env=env,text=True,timeout=4)
-        def notify():
-            reply=bus("Notify","Fixture","0","","Eidos smoke","Real D-Bus toast","['default','Open']","{}","0")
+        def notify(app="Fixture", icon="", summary="Eidos smoke", body="Real D-Bus toast",
+                   actions="['default','Open']", hints="{}", timeout="0"):
+            reply=bus("Notify",app,"0",icon,summary,body,actions,hints,timeout)
             return int(re.search(r"uint32 (\d+)",reply)[1])
         try:
             e=dict(env,RIFT_EIDOS_BUS="0",XDG_CONFIG_HOME=str(alt.parent)) if nested else env
@@ -229,6 +248,67 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
                 return rgb
             tray,tlog=start("tray",[root/"tray"],env);wait(lambda:"READY" in tlog.read_text())
             time.sleep(.35)
+            if rich:
+                # Toasts in this phase are real notifications with an icon theme
+                # lookup and raw image-data. Use unmistakable synthetic icon colors.
+                regular=notify("Example messenger","rift-eidos-fixture","Build complete",
+                    "The test finished successfully. All artifacts are ready to inspect.",
+                    "['default','Open','details','View details']")
+                raw="[byte 0x46, 0xE2, 0xA1, 0xFF, 0x46, 0xE2, 0xA1, 0xFF, 0x46, 0xE2, 0xA1, 0xFF, 0x46, 0xE2, 0xA1, 0xFF]"
+                critical=notify("Example monitor","","System alert","A synthetic critical notification.",
+                    "['default','Open']","{'urgency': <byte 2>, 'image-data': <(2, 2, 8, true, 8, 4, "+raw+")>}")
+                time.sleep(.3);shot=snap()
+                preview=os.environ.get("RIFT_QA_ROSEWOOD_PREVIEW")
+                if preview and not nested:
+                    shutil.copyfile(run/"out.png",preview)
+                def palette(color):
+                    # The probe stipples its right edge so a lone matching pixel
+                    # cannot be treated as part of a card or button.
+                    result=[]
+                    for yy in range(49,h):
+                        xs=[xx for xx in range(w) if shot[yy][xx]==color]
+                        if len(xs)>6:result.extend((xx,yy) for xx in xs)
+                    return result
+                first,second=palette(0x402624),palette(0x2b1d1b)
+                assert len(first)>1500 and len(second)>1500,(len(first),len(second))
+                assert len(palette(0x1d7de3))>200,"theme icon missing"
+                assert len(palette(0x46e2a1))>200,"image-data icon missing"
+                bottom=max(yy for xx,yy in first);top=min(yy for xx,yy in second)
+                assert top-bottom>=8,(bottom,top)
+                # Transparent stack gap must preserve the window's pointer click.
+                mid_x=w-12-356//2;gap_y=(bottom+top)//2
+                off=len(log.read_text());click(mid_x,gap_y)
+                wait(lambda:"BTN 272 1" in log.read_text()[off:])
+                assert f"CLOSED {critical} " not in tlog.read_text()
+                assert f"CLOSED {regular} " not in tlog.read_text()
+                if not nested:
+                    # Physical output replacement with identical size must recreate
+                    # the toast textures/hit maps, not just keep the logical list.
+                    off=len(log.read_text());life=len(plog.read_text())
+                    send(parent,b"drop-output\nactive 0\nactive 1\nnew-output 800 600\n")
+                    wait(lambda:"ack new-output 800 600" in plog.read_text()[life:])
+                    wait(lambda:"KENTER root" in log.read_text()[off:])
+                    time.sleep(.25);warp(w//2,h//2);shot=snap()
+                    assert len(palette(0x402624))>1500 and len(palette(0x2b1d1b))>1500
+                    assert len(palette(0x1d7de3))>200 and len(palette(0x46e2a1))>200
+                # Close critical by right click; normal card slides into its place.
+                click(mid_x,(min(yy for xx,yy in first)+bottom)//2,273)
+                wait(lambda:f"CLOSED {critical} 2" in tlog.read_text())
+                time.sleep(.28);warp(w//2,h//2);shot=snap()
+                assert not palette(0x402624) and not palette(0x46e2a1)
+                card=palette(0x2b1d1b)
+                assert card,"remaining notification missing after removal"
+                card_bottom=max(yy for xx,yy in card)
+                action_pixels=[(xx,yy) for xx,yy in palette(0xffb4a9)
+                               if xx>w-12-356+40 and xx<w-12-40 and 49<=yy<=card_bottom]
+                assert len(action_pixels)>200,"action button background missing"
+                action_y=max(yy for xx,yy in action_pixels)-6
+                click(mid_x,action_y)
+                wait(lambda:f"INVOKED {regular} details" in tlog.read_text() and f"CLOSED {regular} 2" in tlog.read_text())
+                time.sleep(.25);warp(w//2,h//2);shot=snap()
+                assert not palette(0x1d7de3) and not palette(0x2b1d1b)
+                print("PASS",run.name,dims,"Rosewood urgency colors, app-icon + image-data, gap click-through, action and animated dismissal",flush=True)
+                return
             before=snap()
             coords=[(x,y) for y in range(28) for x in range(w) if before[y][x]==0x17ed43]
             assert len(coords)>100,len(coords)
@@ -306,5 +386,6 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
                 if p.poll() is None:p.terminate()
                 try:p.wait(timeout=2)
                 except sp.TimeoutExpired:p.kill();p.wait()
-    case(False)
-    case(True)
+    rich="--rich" in sys.argv
+    case(False,rich)
+    if not node:case(True,rich) # Vulkan nested needs an external GPU-capable parent.

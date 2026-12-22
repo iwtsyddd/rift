@@ -1,4 +1,6 @@
 #pragma once
+#include "notice_icons.hpp"
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -19,6 +21,8 @@ struct Notice {
     std::uint32_t id{};
     std::string app, summary, body;
     std::vector<std::pair<std::string,std::string>> actions;
+    AppIcon image;
+    int urgency{1};
     // Internal source ownership and absolute monotonic deadline.
     std::string sender;
     std::chrono::steady_clock::time_point deadline{};
@@ -32,6 +36,7 @@ public:
     Notices& operator=(const Notices&) = delete;
     bool start(sd_bus*, wl_event_loop*, std::function<void()> changed);
     void stop();
+    void set_defaults(int low,int normal,int critical);
     const std::vector<Notice>& list() const { return notices_; }
     void click(std::uint32_t id, std::string_view action = {});
 private:
@@ -51,5 +56,7 @@ private:
     std::function<void()> changed_;
     std::vector<Notice> notices_;
     std::uint32_t next_{};
+    std::array<int,3> defaults_{5000,5000,0};
+    NoticeIcons icons_;
 };
 }

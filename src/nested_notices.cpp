@@ -33,76 +33,111 @@ void Session::paint_tray_menu() {
         }
     } catch(const std::exception&){ }
 }
+void Session::sync_notices() {
+    const auto now=Window::Clock::now();
+    const auto& live=notices.list();
+    // Bound retirement storage to previously visible cards. An unseen, expired or
+    // evicted item never consumes another slot or delays a newly arrived notice.
+    std::erase_if(toast_models,[&](auto& n){
+        if(std::ranges::find(live,n.id,&eidos::Notice::id)!=live.end())return false;
+        auto at=toast_periods.find(n.id);
+        if(at!=toast_periods.end() && at->second.exit)return false;
+        if(std::ranges::find(toast_ids,n.id)==toast_ids.end() || !style.notifications.exit.duration_ms ||
+           !graphics.toast || !tray.menu().empty()){
+            toast_periods.erase(n.id);return true;
+        }
+        toast_periods[n.id]={now,style.notifications.exit,true};
+        return false;
+    });
+    for(const auto& n:live) {
+        auto prev=std::ranges::find(toast_models,n.id,&eidos::Notice::id);
+        if(prev==toast_models.end()) {
+            toast_models.push_back(n);
+            if(style.notifications.enter.duration_ms)
+                toast_periods[n.id]={now,style.notifications.enter,false};
+        } else *prev=n; // replacement retains its place and does not replay entry.
+    }
+    toast_dirty=true;paint_notices();desktop_bus.arm();
+}
+
+bool Session::tick_notices(Window::Clock::time_point now) {
+    if(!toast_animating || !graphics.toast || !tray.menu().empty())return false;
+    // At most five source slices of one cached texture. No layout, Lua, text
+    // shaping, icon decoding or texture allocation while sampling a transition.
+    const auto before=toast_models.size();
+    std::erase_if(toast_models,[&](const auto& n) {
+        auto it=toast_periods.find(n.id);
+        if(it==toast_periods.end() || !it->second.exit)return false;
+        if(now-it->second.start<std::chrono::milliseconds(it->second.spec.duration_ms))return false;
+        toast_periods.erase(it);return true;
+    });
+    if(before!=toast_models.size()) {
+        toast_dirty=true;paint_notices();return toast_animating;
+    }
+    std::array<rift_toast_part,RIFT_TOAST_PARTS> parts{};
+    bool again=false;
+    for(std::size_t k=0;k<toast_ids.size();++k) {
+        const auto& r=toast_cards[k];
+        auto& p=parts[k];
+        p={r.x-graphics.toast_x,r.y-graphics.toast_y,r.width,r.height,r.x,r.y,toast_radii[k],1.f};
+        auto it=toast_periods.find(toast_ids[k]);
+        if(it==toast_periods.end())continue;
+        const auto& a=it->second.spec;
+        const double t=std::clamp(std::chrono::duration<double,std::milli>(now-it->second.start).count()/std::max(1,a.duration_ms),0.,1.);
+        const auto eased=motion::curve(a.ease==eidos::Ease::Linear?motion::Ease::Linear:
+            a.ease==eidos::Ease::OutCubic?motion::Ease::Out:motion::Ease::Smooth,t);
+        const double offset=it->second.exit?eased:1-eased;
+        p.x+=int(std::lround(offset*a.offset_x));p.y+=int(std::lround(offset*a.offset_y));
+        p.alpha=static_cast<float>(std::lerp(a.alpha_from,a.alpha_to,eased));
+        if(t<1)again=true;
+        else {p.alpha=1;toast_periods.erase(it);}
+    }
+    // Hidden cards do not keep the output awake, including items queued behind
+    // the visible stack. Discard invisible retirements immediately.
+    bool removed=false;
+    for(auto it=toast_periods.begin();it!=toast_periods.end();) {
+        if(std::ranges::find(toast_ids,it->first)==toast_ids.end()) {
+            if(it->second.exit){
+                auto id=it->first;
+                std::erase_if(toast_models,[id](auto& n){return n.id==id;});
+                removed=true;
+            }
+            it=toast_periods.erase(it);
+        } else ++it;
+    }
+    if(removed){toast_dirty=true;paint_notices();return toast_animating;}
+    rift_output_toast_parts(&graphics,parts.data(),static_cast<unsigned>(toast_ids.size()));
+    toast_animating=again;return again;
+}
+
 void Session::paint_notices() {
     if(shutting_down || !graphics.output || !graphics.viewport)return;
-    if(!tray.menu().empty()){paint_tray_menu();return;}
-    tray_menu_hits.clear();
-    const auto& list=notices.list();
-    int w{},h{}; rift_output_size(&graphics,&w,&h);
-    if(list.empty() || w<60 || h<48) {
-        if(graphics.toast) rift_output_toast(&graphics,nullptr,0,0,0,0);
-        toast_hits.clear(); return;
-    }
     const auto& t=style.notifications;
-    const int margin=std::min({t.margin,w/6,h/6});
-    const int width=std::min(t.width,w-2*margin);
-    const int used=graphics.panel?graphics.panel_h:0;
-    const int space=h-used-2*margin;
-    const int line=std::clamp(style.panel.font_size+7,17,46);
-    const int pad=std::clamp(style.panel.padding,4,16);
-    struct Row { const eidos::Notice* n; int height; bool actions; };
-    std::vector<Row> rows;
-    int height=0;
-    for(auto i=list.rbegin();i!=list.rend() && int(rows.size())<t.visible;++i) {
-        const bool actions=std::any_of(i->actions.begin(),i->actions.end(),[](auto& a){return a.first!="default";});
-        const int row=2*pad+line+(!i->body.empty()?line:0)+(actions?line:0);
-        if(height+row>space)break;
-        rows.push_back({&*i,row,actions});height+=row;
-    }
-    if(!height){
-        if(graphics.toast)rift_output_toast(&graphics,nullptr,0,0,0,0);
-        toast_hits.clear();return;
-    }
-    const int x=t.anchor==eidos::Align::Start?margin:t.anchor==eidos::Align::Center?(w-width)/2:w-width-margin;
-    const int y=style.edge==PanelEdge::Top?used+margin:h-used-margin-height;
-    if(!toast_dirty && graphics.toast && graphics.toast_x==x && graphics.toast_y==y &&
-       graphics.toast_h==height && graphics.toast_w==width)return;
+    notices.set_defaults(t.low_ms,t.normal_ms,t.critical_ms);
+    if(!tray.menu().empty()){toast_animating=false;paint_tray_menu();return;}
+    tray_menu_hits.clear();
+    int w{},h{}; rift_output_size(&graphics,&w,&h);
+    const int panel=graphics.panel?graphics.panel_h:0;
+    if(!toast_dirty && graphics.toast && w==toast_w && h==toast_h && panel==toast_panel)return;
     try {
-        eidos::draw::Canvas canvas(width,height);
-        auto* cr=canvas.cr.get();
-        eidos::draw::Text label(cr,style.panel.font,style.panel.font_size);
-        const auto bg=t.background.value_or(style.background), fg=t.foreground.value_or(style.foreground);
-        std::vector<ToastHit> hits;
-        int top=0;
-        for(auto row:rows) {
-            const auto& n=*row.n;
-            eidos::draw::frame(cr,{0,top,width,row.height},style.panel.radius,1,bg,style.border_inactive);
-            const auto& summary=n.summary.empty()?n.app:n.summary;
-            label.label(summary,{pad,top+pad,width-line-2*pad,line},fg);
-            label.label("×",{width-line-pad,top+pad,line,line},fg,eidos::Align::Center);
-            hits.push_back({{x+width-line-pad,y+top+pad,line,line},n.id,{}});
-            int cursor=top+pad+line;
-            if(!n.body.empty()){
-                label.label(n.body,{pad,cursor,width-pad*2,line},fg);
-                cursor+=line;
-            }
-            if(row.actions) {
-                int count=int(std::count_if(n.actions.begin(),n.actions.end(),[](auto& a){return a.first!="default";}));
-                int pos=pad, cell=(width-2*pad)/count;
-                for(const auto& [key,name]:n.actions)if(key!="default"){
-                    label.label(name,{pos,cursor,cell-2,line},style.border_active);
-                    hits.push_back({{x+pos,y+cursor,cell,line},n.id,key});pos+=cell;
-                }
-            }
-            const auto def=std::find_if(n.actions.begin(),n.actions.end(),[](auto& a){return a.first=="default";});
-            hits.push_back({{x,y+top,width,row.height},n.id,def==n.actions.end()?"":"default"});
-            top+=row.height;
+        auto next=eidos::render_notices(w,h,panel,style,toast_models);
+        if(!next) {
+            if(graphics.toast)rift_output_toast(&graphics,nullptr,0,0,0,0);
+            toast_hits.clear();toast_cards.clear();toast_ids.clear();toast_radii.clear();
+            std::erase_if(toast_models,[&](auto& n){
+                auto it=toast_periods.find(n.id);return it!=toast_periods.end() && it->second.exit;
+            });
+            toast_periods.clear();toast_animating=false;toast_dirty=false;return;
         }
-        auto pixels=canvas.finish();
-        if(rift_output_toast(&graphics,pixels.argb.data(),width,height,x,y)){
-            toast_hits=std::move(hits);toast_dirty=false;
-        }
-    } catch(const std::exception&){ /* retain old pixels and corresponding hit map */ }
+        const auto& r=next->box;
+        if(next->cards.size()>RIFT_TOAST_PARTS || next->cards.size()!=next->ids.size() ||
+           next->radii.size()!=next->ids.size() ||
+           !rift_output_toast(&graphics,next->pixels.argb.data(),r.width,r.height,r.x,r.y))return;
+        toast_hits=std::move(next->hits);toast_cards=std::move(next->cards);
+        toast_radii=std::move(next->radii);toast_ids=std::move(next->ids);
+        toast_dirty=false;toast_w=w;toast_h=h;toast_panel=panel;
+        toast_animating=true;tick_notices(Window::Clock::now());
+    } catch(const std::exception&){ /* retain previous pixels and hit map on failed layout/upload */ }
 }
 
 bool Session::notice_press(double x,double y,uint32_t b) {
@@ -115,8 +150,14 @@ bool Session::notice_press(double x,double y,uint32_t b) {
         tray.close_menu();return true;
     }
     tray.close_menu();
-    if(!graphics.toast)return false;
+    const int part=rift_toast_at(&graphics,x,y);
+    if(part<0 || static_cast<std::size_t>(part)>=toast_ids.size())return false;
+    const auto id=toast_ids[part];
+    if(std::ranges::find(notices.list(),id,&eidos::Notice::id)==notices.list().end())return true;
+    x-=graphics.toast_parts[part].x-toast_cards[part].x;
+    y-=graphics.toast_parts[part].y-toast_cards[part].y;
     for(const auto& hit:toast_hits) {
+        if(hit.id!=id)continue;
         const auto& r=hit.area;
         if(x<r.x || x>=r.x+r.width || y<r.y || y>=r.y+r.height)continue;
         if(b==BTN_LEFT || b==BTN_RIGHT) {

@@ -5,6 +5,7 @@
 #include "wallpaper_style.hpp"
 #include "workspaces.hpp"
 #include "motion.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -55,10 +56,118 @@ struct LauncherStyle {
     Ease ease = Ease::OutCubic;
     bool operator==(const LauncherStyle&) const = default;
 };
+enum class ToastEdge { Panel, Top, Bottom };
+
+struct ToastAnimation {
+    int duration_ms=0, offset_x=0, offset_y=0;
+    double alpha_from=0., alpha_to=1.;
+    Ease ease=Ease::OutCubic;
+    bool operator==(const ToastAnimation&) const = default;
+};
+struct ToastTextStyle {
+    std::string font;
+    int font_size=13;
+    std::uint32_t color{};
+    Align align=Align::Start;
+    bool operator==(const ToastTextStyle&) const = default;
+};
+struct ToastActionStyle {
+    std::string font;
+    int font_size=13;
+    std::uint32_t color{}, background{};
+    Align align=Align::Start;
+    int radius=0,gap=2,height=20;
+    bool operator==(const ToastActionStyle&) const = default;
+};
+// Paint-only decorations clipped to the notification card; never interactive.
+struct ToastLayer {
+    int width=0,height=0,x=0,y=0,radius=0;
+    std::uint32_t fill=0;
+    Align align=Align::Center,valign=Align::Center;
+    bool operator==(const ToastLayer&) const = default;
+};
+struct ToastVisual {
+    std::uint32_t background{},foreground{},border{},accent{},close_color{};
+    int padding=10,radius=0,border_width=1,accent_width=0,body_lines=1,icon_size=32;
+    Align accent_side=Align::Start,icon_side=Align::Start;
+    bool show_app=false,show_icon=true,icon_fallback=false,show_close=true;
+    std::string close_glyph="×";
+    ToastTextStyle title,body,app;
+    ToastActionStyle actions;
+    std::vector<ToastLayer> layers;
+    bool operator==(const ToastVisual&) const = default;
+};
+// An omitted override inherits the preceding style, not a hardcoded theme.
+// Nested patches are independent of Lua table iteration order.
+struct ToastTextPatch {
+    std::optional<std::string> font;
+    std::optional<int> font_size;
+    std::optional<std::uint32_t> color;
+    std::optional<Align> align;
+    bool operator==(const ToastTextPatch&) const = default;
+    template<class T> void apply(T& t) const {
+        if(font)t.font=*font;
+        if(font_size)t.font_size=*font_size;
+        if(color)t.color=*color;
+        if(align)t.align=*align;
+    }
+};
+struct ToastActionPatch : ToastTextPatch {
+    std::optional<std::uint32_t> background;
+    std::optional<int> radius,gap,height;
+    bool operator==(const ToastActionPatch&) const = default;
+    void apply(ToastActionStyle& t) const {
+        ToastTextPatch::apply(t);
+        if(background)t.background=*background;
+        if(radius)t.radius=*radius;
+        if(gap)t.gap=*gap;
+        if(height)t.height=*height;
+    }
+};
+struct ToastPatch {
+    std::optional<std::uint32_t> background,foreground,border,accent,close_color;
+    std::optional<int> padding,radius,border_width,accent_width,body_lines,icon_size;
+    std::optional<Align> accent_side,icon_side;
+    std::optional<bool> show_app,show_icon,icon_fallback,show_close;
+    std::optional<std::string> close_glyph;
+    ToastTextPatch title,body,app;
+    ToastActionPatch actions;
+    std::optional<std::vector<ToastLayer>> layers;
+    bool operator==(const ToastPatch&) const = default;
+    void apply(ToastVisual& t) const {
+        if(background)t.background=*background;
+        // Foreground changes apply to text only when no specific color has
+        // been declared. Resolution of this inheritance is handled below.
+        if(foreground)t.foreground=*foreground;
+        if(border)t.border=*border;
+        if(accent)t.accent=*accent;
+        if(close_color)t.close_color=*close_color;
+        if(padding)t.padding=*padding;
+        if(radius)t.radius=*radius;
+        if(border_width)t.border_width=*border_width;
+        if(accent_width)t.accent_width=*accent_width;
+        if(body_lines)t.body_lines=*body_lines;
+        if(icon_size)t.icon_size=*icon_size;
+        if(accent_side)t.accent_side=*accent_side;
+        if(icon_side)t.icon_side=*icon_side;
+        if(show_app)t.show_app=*show_app;
+        if(show_icon)t.show_icon=*show_icon;
+        if(icon_fallback)t.icon_fallback=*icon_fallback;
+        if(show_close)t.show_close=*show_close;
+        if(close_glyph)t.close_glyph=*close_glyph;
+        if(layers)t.layers=*layers;
+        title.apply(t.title);body.apply(t.body);app.apply(t.app);actions.apply(t.actions);
+    }
+};
 struct ToastStyle {
-    int width=340, margin=10, visible=3;
+    int width=340, margin=10, visible=3, gap=0;
     Align anchor=Align::End;
+    ToastEdge edge=ToastEdge::Panel;
+    bool newest_first=true;
     std::optional<std::uint32_t> background, foreground;
+    ToastPatch appearance,low,normal,critical;
+    int low_ms=5000,normal_ms=5000,critical_ms=0;
+    ToastAnimation enter,exit{0,0,0,1.,0.,Ease::OutCubic};
     bool operator==(const ToastStyle&) const = default;
 };
 struct Style {
@@ -76,6 +185,24 @@ struct Style {
     PanelStyle panel;
     LauncherStyle launcher;
     ToastStyle notifications;
+    ToastVisual toast_visual(int urgency) const {
+        const auto& t=notifications;
+        const auto& patch=urgency==0?t.low:urgency==2?t.critical:t.normal;
+        ToastVisual result;
+        result.background=t.background.value_or(background);
+        result.foreground=t.foreground.value_or(foreground);
+        result.border=border_inactive;result.accent=border_active;
+        result.padding=std::clamp(panel.padding,4,16);
+        result.radius=panel.radius;
+        const auto fg=patch.foreground.value_or(t.appearance.foreground.value_or(result.foreground));
+        result.title=result.body=result.app={panel.font,panel.font_size,fg,Align::Start};
+        result.close_color=fg;
+        result.actions={panel.font,panel.font_size,border_active,0,Align::Start,0,2,
+                        std::clamp(panel.font_size+7,17,46)};
+        t.appearance.apply(result);
+        patch.apply(result);
+        return result;
+    }
     bool operator==(const Style&) const = default;
 };
 constexpr int max_width = 16384, min_height = 18, max_height = 80;

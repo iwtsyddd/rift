@@ -12,7 +12,7 @@ namespace {
 constexpr char name[] = "org.freedesktop.Notifications";
 constexpr char path[] = "/org/freedesktop/Notifications";
 constexpr std::size_t queue_limit = 16, action_limit = 4;
-constexpr int default_timeout = 5000, max_timeout = 3600000;
+constexpr int max_timeout = 3600000;
 using Clock = std::chrono::steady_clock;
 
 // D-Bus messages contain UTF-8 but are not trusted markup. Bound shaping
@@ -72,6 +72,10 @@ void Notices::stop() {
     owns_ = false;
     bus_ = nullptr;
     notices_.clear();
+    icons_.clear();
+}
+void Notices::set_defaults(int low,int normal,int critical) {
+    defaults_={std::clamp(low,0,max_timeout),std::clamp(normal,0,max_timeout),std::clamp(critical,0,max_timeout)};
 }
 void Notices::changed() {
     schedule();
@@ -124,7 +128,7 @@ void Notices::click(std::uint32_t id, std::string_view key) {
     changed();
 }
 int Notices::capabilities(sd_bus_message* m, void*, sd_bus_error*) {
-    return sd_bus_reply_method_return(m,"as",2,"body","actions");
+    return sd_bus_reply_method_return(m,"as",3,"body","actions","icon-static");
 }
 int Notices::information(sd_bus_message* m, void*, sd_bus_error*) {
     return sd_bus_reply_method_return(m,"ssss","Eidos","Rift","1.0","1.2");
@@ -154,7 +158,6 @@ int Notices::receive(sd_bus_message* m) {
     std::uint32_t replaces{};
     int r = sd_bus_message_read(m,"susss",&app,&replaces,&icon,&summary,&body);
     if (r <= 0) return r < 0 ? r : -EINVAL;
-    (void)icon; // Image hints / arbitrary local paths are never opened.
     Notice item;
     item.app = plain(app,128); item.summary = plain(summary,256); item.body = plain(body,1024);
     if (const char* sender = sd_bus_message_get_sender(m)) item.sender = sender;
@@ -173,7 +176,7 @@ int Notices::receive(sd_bus_message* m) {
         if (!visible.empty()) item.actions.emplace_back(key,std::move(visible));
     }
     if ((r=sd_bus_message_exit_container(m)) < 0) return r;
-    bool critical = false;
+    std::string desktop;
     if ((r=sd_bus_message_enter_container(m,'a',"{sv}")) <= 0) return r < 0 ? r : -EINVAL;
     while ((r=sd_bus_message_enter_container(m,'e',"sv")) > 0) {
         const char* key{};
@@ -185,8 +188,19 @@ int Notices::receive(sd_bus_message* m) {
             std::uint8_t urgency{};
             if ((r=sd_bus_message_enter_container(m,'v',"y")) <= 0) return r < 0 ? r : -EINVAL;
             if ((r=sd_bus_message_read(m,"y",&urgency)) <= 0) return r < 0 ? r : -EINVAL;
-            critical = urgency == 2;
+            item.urgency = std::min(int(urgency),2);
             if ((r=sd_bus_message_exit_container(m)) < 0) return r;
+        } else if (std::string_view(key)=="desktop-entry" && type=='v' && std::string_view(sig)=="s") {
+            const char* value{};
+            if ((r=sd_bus_message_enter_container(m,'v',"s"))<=0) return r<0?r:-EINVAL;
+            if ((r=sd_bus_message_read(m,"s",&value))<=0) return r<0?r:-EINVAL;
+            if(value && std::string_view(value).size()<=128)desktop=value;
+            if ((r=sd_bus_message_exit_container(m))<0)return r;
+        } else if ((std::string_view(key)=="image-data" || std::string_view(key)=="image_data") &&
+                   type=='v' && std::string_view(sig)=="(iiibiiay)") {
+            if ((r=sd_bus_message_enter_container(m,'v',"(iiibiiay)"))<=0)return r<0?r:-EINVAL;
+            if ((r=notice_image_data(m,item.image))<0)return r;
+            if ((r=sd_bus_message_exit_container(m))<0)return r;
         } else if ((r=sd_bus_message_skip(m,"v")) <= 0) return r < 0 ? r : -EINVAL;
         if ((r=sd_bus_message_exit_container(m)) < 0) return r;
     }
@@ -194,7 +208,8 @@ int Notices::receive(sd_bus_message* m) {
     if ((r=sd_bus_message_exit_container(m)) < 0) return r;
     std::int32_t timeout{};
     if ((r=sd_bus_message_read(m,"i",&timeout)) <= 0) return r < 0 ? r : -EINVAL;
-    timeout = timeout < 0 ? (critical ? 0 : default_timeout) : std::min(timeout,max_timeout);
+    if(!item.image)item.image=icons_.resolve(icon,desktop,item.app);
+    timeout = timeout < 0 ? defaults_[item.urgency] : std::min(timeout,max_timeout);
     if (timeout) item.deadline = Clock::now()+std::chrono::milliseconds(timeout);
     auto previous = std::ranges::find(notices_,replaces,&Notice::id);
     if (previous != notices_.end() && previous->sender == item.sender) item.id = replaces;

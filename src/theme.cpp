@@ -3,6 +3,7 @@
 #include "config_file.hpp"
 #include <lua.hpp>
 #include <charconv>
+#include <cmath>
 #include <cstdlib>
 #include <cerrno>
 #include <sys/stat.h>
@@ -184,6 +185,176 @@ void section(lua_State* l, Style& s, bool panel) {
         lua_pop(l,1);
     }
 }
+bool toast_bool(lua_State* l) {
+    if(!lua_isboolean(l,-1))luaL_error(l,"notification setting must be a boolean");
+    return lua_toboolean(l,-1);
+}
+Align toast_side(lua_State* l) {
+    auto v=alignment(l);
+    if(v==Align::Center)luaL_error(l,"expected start or end");
+    return v;
+}
+bool text_patch_field(lua_State* l,std::string_view k,ToastTextPatch& p) {
+    if(k=="font")font(l,p.font.emplace());
+    else if(k=="font_size")p.font_size=number(l,"notifications.font_size",8,48);
+    else if(k=="color")p.color=parse_color(l);
+    else if(k=="align")p.align=alignment(l);
+    else return false;
+    return true;
+}
+void text_patch(lua_State* l,ToastTextPatch& p,ToastActionPatch* a=nullptr) {
+    const int table=lua_gettop(l);
+    if(!lua_istable(l,table))luaL_error(l,"notification text style must be a table");
+    lua_pushnil(l);
+    while(lua_next(l,table)) {
+        auto k=string_at(l,-2);
+        if(!text_patch_field(l,k,p)) {
+            if(a && k=="background")a->background=parse_color(l);
+            else if(a && k=="radius")a->radius=number(l,"notifications.actions.radius",0,40);
+            else if(a && k=="gap")a->gap=number(l,"notifications.actions.gap",0,24);
+            else if(a && k=="height")a->height=number(l,"notifications.actions.height",12,80);
+            else luaL_error(l,"unknown notification text style field");
+        }
+        lua_pop(l,1);
+    }
+}
+void toast_layers(lua_State* l,ToastPatch& p) {
+    const auto list=lua_gettop(l);
+    if(!lua_istable(l,list))luaL_error(l,"notifications.layers must be an array");
+    const auto count=lua_rawlen(l,list);
+    if(count>8)luaL_error(l,"notifications.layers limit is 8");
+    lua_pushnil(l);
+    while(lua_next(l,list)) {
+        const auto i=lua_tointeger(l,-2);
+        if(!lua_isinteger(l,-2)||i<1||static_cast<std::size_t>(i)>count)
+            luaL_error(l,"notifications.layers must be a dense array");
+        lua_pop(l,1);
+    }
+    auto& layers=p.layers.emplace();
+    for(std::size_t i=1;i<=count;++i) {
+        lua_rawgeti(l,list,static_cast<lua_Integer>(i));
+        const auto node=lua_gettop(l);
+        if(!lua_istable(l,node))luaL_error(l,"notification layer must be a table");
+        auto& layer=layers.emplace_back();
+        lua_pushnil(l);
+        while(lua_next(l,node)) {
+            auto k=string_at(l,-2);
+            if(k=="width")layer.width=number(l,"notifications.layer.width",0,720);
+            else if(k=="height")layer.height=number(l,"notifications.layer.height",0,1024);
+            else if(k=="x")layer.x=number(l,"notifications.layer.x",-720,720);
+            else if(k=="y")layer.y=number(l,"notifications.layer.y",-1024,1024);
+            else if(k=="radius")layer.radius=number(l,"notifications.layer.radius",0,96);
+            else if(k=="fill")layer.fill=parse_color(l);
+            else if(k=="align")layer.align=alignment(l);
+            else if(k=="valign")layer.valign=alignment(l);
+            else luaL_error(l,"unknown notification layer field");
+            lua_pop(l,1);
+        }
+        lua_pop(l,1);
+    }
+}
+void toast_patch(lua_State* l,ToastPatch& p) {
+    const int table=lua_gettop(l);
+    if(!lua_istable(l,table))luaL_error(l,"notification appearance must be a table");
+    lua_pushnil(l);
+    while(lua_next(l,table)) {
+        auto k=string_at(l,-2);
+        if(k=="background")p.background=parse_color(l);
+        else if(k=="foreground")p.foreground=parse_color(l);
+        else if(k=="border")p.border=parse_color(l);
+        else if(k=="accent")p.accent=parse_color(l);
+        else if(k=="close_color")p.close_color=parse_color(l);
+        else if(k=="padding")p.padding=number(l,"notifications.padding",0,40);
+        else if(k=="radius")p.radius=number(l,"notifications.radius",0,64);
+        else if(k=="border_width")p.border_width=number(l,"notifications.border_width",0,8);
+        else if(k=="accent_width")p.accent_width=number(l,"notifications.accent_width",0,16);
+        else if(k=="body_lines")p.body_lines=number(l,"notifications.body_lines",1,5);
+        else if(k=="icon_size")p.icon_size=number(l,"notifications.icon_size",8,96);
+        else if(k=="accent_side")p.accent_side=toast_side(l);
+        else if(k=="icon_side")p.icon_side=toast_side(l);
+        else if(k=="show_app")p.show_app=toast_bool(l);
+        else if(k=="show_icon")p.show_icon=toast_bool(l);
+        else if(k=="icon_fallback")p.icon_fallback=toast_bool(l);
+        else if(k=="show_close")p.show_close=toast_bool(l);
+        else if(k=="close_glyph") {
+            auto v=string_at(l,-1);
+            if(v.empty()||v.size()>24||v.find(char(0))!=v.npos||!g_utf8_validate(v.data(),v.size(),nullptr)||
+                v.find_first_of("\t\r\n")!=v.npos||v.find_first_not_of(' ')==v.npos)
+                luaL_error(l,"notifications.close_glyph must be 1..24 bytes of visible UTF-8");
+            p.close_glyph.emplace(v);
+        } else if(k=="layers")toast_layers(l,p);
+        else if(k=="title")text_patch(l,p.title);
+        else if(k=="body")text_patch(l,p.body);
+        else if(k=="app")text_patch(l,p.app);
+        else if(k=="actions")text_patch(l,p.actions,&p.actions);
+        else luaL_error(l,"unknown notification appearance field");
+        lua_pop(l,1);
+    }
+}
+double toast_alpha(lua_State* l) {
+    const double v=lua_tonumber(l,-1);
+    if(lua_type(l,-1)!=LUA_TNUMBER||!std::isfinite(v)||v<0||v>1)
+        luaL_error(l,"notification alpha must be a number in 0..1");
+    return v;
+}
+void toast_animation(lua_State* l,ToastAnimation& a) {
+    const int table=lua_gettop(l);
+    if(!lua_istable(l,table))luaL_error(l,"notification animation must be a table");
+    lua_pushnil(l);
+    while(lua_next(l,table)) {
+        auto k=string_at(l,-2);
+        if(k=="duration_ms")a.duration_ms=number(l,"notifications.animation.duration_ms",0,1000);
+        else if(k=="offset_x")a.offset_x=number(l,"notifications.animation.offset_x",-256,256);
+        else if(k=="offset_y")a.offset_y=number(l,"notifications.animation.offset_y",-256,256);
+        else if(k=="alpha_from")a.alpha_from=toast_alpha(l);
+        else if(k=="alpha_to")a.alpha_to=toast_alpha(l);
+        else if(k=="ease"){
+            auto v=string_at(l,-1);
+            if(v=="linear")a.ease=Ease::Linear;
+            else if(v=="out-cubic")a.ease=Ease::OutCubic;
+            else if(v=="in-out")a.ease=Ease::InOut;
+            else luaL_error(l,"notification ease must be linear, out-cubic or in-out");
+        } else luaL_error(l,"unknown notification animation field");
+        lua_pop(l,1);
+    }
+}
+void notifications(lua_State* l,ToastStyle& t) {
+    if(!lua_istable(l,-1))luaL_error(l,"notifications must be a table");
+    const int table=lua_gettop(l);
+    lua_pushnil(l);
+    while(lua_next(l,table)){
+        auto k=string_at(l,-2);
+        if(k=="width")t.width=number(l,"notifications.width",120,720);
+        else if(k=="margin")t.margin=number(l,"notifications.margin",0,64);
+        else if(k=="visible")t.visible=number(l,"notifications.visible",1,5);
+        else if(k=="gap")t.gap=number(l,"notifications.gap",0,32);
+        else if(k=="anchor")t.anchor=alignment(l);
+        else if(k=="edge"){
+            auto v=string_at(l,-1);
+            if(v=="panel")t.edge=ToastEdge::Panel;
+            else if(v=="top")t.edge=ToastEdge::Top;
+            else if(v=="bottom")t.edge=ToastEdge::Bottom;
+            else luaL_error(l,"notifications.edge must be panel, top or bottom");
+        } else if(k=="order"){
+            auto v=string_at(l,-1);
+            if(v=="newest")t.newest_first=true;
+            else if(v=="oldest")t.newest_first=false;
+            else luaL_error(l,"notifications.order must be newest or oldest");
+        } else if(k=="background")t.background=parse_color(l);
+        else if(k=="foreground")t.foreground=parse_color(l);
+        else if(k=="appearance")toast_patch(l,t.appearance);
+        else if(k=="low")toast_patch(l,t.low);
+        else if(k=="normal")toast_patch(l,t.normal);
+        else if(k=="critical")toast_patch(l,t.critical);
+        else if(k=="low_ms")t.low_ms=number(l,"notifications.low_ms",0,3600000);
+        else if(k=="normal_ms")t.normal_ms=number(l,"notifications.normal_ms",0,3600000);
+        else if(k=="critical_ms")t.critical_ms=number(l,"notifications.critical_ms",0,3600000);
+        else if(k=="enter")toast_animation(l,t.enter);
+        else if(k=="exit")toast_animation(l,t.exit);
+        else luaL_error(l,"unknown notifications field");
+        lua_pop(l,1);
+    }
+}
 void keyboard(lua_State* l, KeyRepeatSettings& settings) {
     const int table = lua_gettop(l);
     if (!lua_istable(l,table)) luaL_error(l,"keyboard must be a table");
@@ -235,23 +406,7 @@ int decode(lua_State* l) {
     while (lua_next(l,1)) {
         auto key = string_at(l,-2);
         if (key == "panel" || key == "launcher") section(l,c.style,key == "panel");
-        else if (key == "notifications") {
-            if(!lua_istable(l,-1))return luaL_error(l,"notifications must be a table");
-            const int table=lua_absindex(l,-1);
-            auto& t=c.style.notifications;
-            lua_pushnil(l);
-            while(lua_next(l,table)) {
-                auto k=string_at(l,-2);
-                if(k=="width")t.width=number(l,"notifications.width",120,720);
-                else if(k=="margin")t.margin=number(l,"notifications.margin",0,64);
-                else if(k=="visible")t.visible=number(l,"notifications.visible",1,5);
-                else if(k=="anchor")t.anchor=alignment(l);
-                else if(k=="background")t.background=parse_color(l);
-                else if(k=="foreground")t.foreground=parse_color(l);
-                else return luaL_error(l,"unknown notifications field");
-                lua_pop(l,1);
-            }
-        }
+        else if (key == "notifications") notifications(l,c.style.notifications);
         else if (key == "animations") motion::decode_tracks(l,c.style.animations);
         else if (key == "keyboard") keyboard(l,c.style.keyboard);
         else if (key == "wallpaper") wallpaper(l,c.style.wallpaper);

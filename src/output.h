@@ -13,6 +13,11 @@ struct wlr_output;
 struct wlr_surface;
 struct wl_surface;
 struct wlr_output_layout;
+#define RIFT_TOAST_PARTS 5
+struct rift_toast_part {
+    int sx,sy,w,h,x,y,radius;
+    float alpha;
+};
 struct rift_output {
     struct rift_screenshot *shot;
     struct rift_ghost *ghosts;
@@ -42,6 +47,8 @@ struct rift_output {
     float overlay_opacity;
     struct wlr_texture *toast;
     int toast_x, toast_y, toast_w, toast_h;
+    unsigned toast_count;
+    struct rift_toast_part toast_parts[RIFT_TOAST_PARTS];
     struct wl_signal *frame, *request_state, *destroy, *backend_destroy, *output_added;
 };
 bool rift_output_init(struct rift_output *, struct wl_display *, const char *renderer, bool native);
@@ -98,6 +105,8 @@ struct rift_window_scene *rift_float_edge_at(struct rift_output *, double x, dou
 bool rift_surface_coords(struct wlr_surface *, double *x, double *y);
 bool rift_output_panel(struct rift_output *, const uint32_t *argb, int w, int h, int y);
 bool rift_output_overlay(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
+void rift_output_toast_parts(struct rift_output *,const struct rift_toast_part *,unsigned count);
+int rift_toast_at(const struct rift_output *,double x,double y);
 bool rift_output_toast(struct rift_output *, const uint32_t *argb, int w, int h, int x, int y);
 void rift_overlay_opacity(struct rift_output *, float opacity);
 // Prepare without changing the current wallpaper; publish it only on a valid reload.

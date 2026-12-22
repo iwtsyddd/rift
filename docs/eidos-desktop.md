@@ -29,7 +29,7 @@ nonmodal cards. Click the card for its default action or to dismiss; × and righ
 always dismiss. Labeled action buttons send ActionInvoked. Explicit timeout 0
 persists; the normal default is five seconds and the critical default is persistent.
 Up to 16 entries / four actions per entry. Replacement and programmatic close require
-the same D-Bus sender. No history, sound, HTML/markup or image hints. If another
+the same D-Bus sender. No history, sound or HTML/markup. Bounded app icons and validated raw image hints are supported; see [icon sources](notice-icons.md). If another
 daemon owns the name, that daemon keeps it and Eidos won't show duplicate toasts.
 
 Add to the table returned by `style.lua` and reload with your usual binding:
@@ -42,5 +42,7 @@ notifications = {
 },
 ```
 
-Cards grow inward from the panel edge. Horizontal anchor accepts start, center or end.
+See [the full notification style API](notifications-style.md) and [the Rosewood preset](../themes/rosewood.lua) for app icons, urgency overrides, colored layers, typography and transitions.
+
+Cards grow inward from the selected edge. Horizontal anchor accepts start, center or end.
 This is an unreleased change; no new public tag or release is implied.

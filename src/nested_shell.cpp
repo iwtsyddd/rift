@@ -157,7 +157,7 @@ bool Session::update_panel(const rift::eidos::Style& candidate) {
     painted_widgets = widgets;
     painted_keyboard_layout = keyboard_layout;
     painted_title = title;
-    if (!notices.list().empty() || !tray.menu().empty()) paint_notices();
+    if (!toast_models.empty() || !tray.menu().empty()) paint_notices();
     return true;
 }
 

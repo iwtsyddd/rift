@@ -41,6 +41,91 @@ int main() {
         current.keyboard != rift::KeyRepeatSettings{37,230}) return 1;
     if (!parse_theme("return {keyboard={repeat_rate=0,repeat_delay_ms=0}}",current,err) ||
         current.keyboard != rift::KeyRepeatSettings{0,0}) return 1;
+    if(!parse_theme(R"lua(return {
+        background='#202122',foreground='#dedede',
+        panel={font='Monospace',font_size=15,padding=13,radius=9},
+        notifications={width=420,margin=14,visible=4,gap=6,edge='bottom',anchor='start',order='oldest',
+          background='#112233',foreground='#abcdef',
+          low_ms=1200,normal_ms=4000,critical_ms=0,
+          appearance={padding=18,border_width=2,accent_width=3,accent='#1111aa',accent_side='end',
+            body_lines=4,icon_size=36,icon_side='end',show_app=true,show_icon=false,icon_fallback=true,
+            show_close=false,close_glyph='x',close_color='#aa2222',
+            title={font='Serif Bold',font_size=24,align='center',color='#bbccdd'},
+            body={align='end'}, layers={{width=100,height=15,x=-5,y=6,radius=8,fill='#11223366',align='end',valign='start'}},
+            app={font_size=11},
+            actions={font='Sans',font_size=12,color='#ffeedd',background='#102030',radius=6,gap=4,height=28,align='center'}},
+          low={foreground='#224466',body={font_size=10}},
+          normal={radius=11,layers={}},
+          critical={foreground='#aa2233',accent='#ff0000',radius=20,show_icon=true,
+            title={font_size=26},actions={height=44},layers={{fill='#ff0000aa'}}},
+          enter={duration_ms=80,offset_x=-20,offset_y=9,alpha_from=0.2,alpha_to=0.9,ease='linear'},
+          exit={duration_ms=100,offset_x=14,alpha_from=1,alpha_to=0,ease='in-out'}
+        }
+    })lua",current,err)) {std::cerr<<err;return 1;}
+    const auto& toast=current.notifications;
+    const auto low=current.toast_visual(0), normal=current.toast_visual(1), critical=current.toast_visual(2);
+    if(toast.width!=420||toast.margin!=14||toast.visible!=4||toast.gap!=6||
+       toast.edge!=ToastEdge::Bottom||toast.anchor!=Align::Start||toast.newest_first||
+       toast.low_ms!=1200||toast.normal_ms!=4000||toast.critical_ms||
+       toast.enter.duration_ms!=80||toast.enter.offset_x!=-20||toast.enter.offset_y!=9||
+       toast.enter.alpha_from!=0.2||toast.enter.alpha_to!=0.9||toast.enter.ease!=Ease::Linear||
+       toast.exit.duration_ms!=100||toast.exit.offset_x!=14||toast.exit.alpha_to!=0||toast.exit.ease!=Ease::InOut||
+       normal.background!=0x112233ff||normal.foreground!=0xabcdefff||normal.body.color!=0xabcdefff||
+       normal.padding!=18||normal.radius!=11||normal.border_width!=2||normal.accent_width!=3||normal.accent!=0x1111aaff||
+       normal.accent_side!=Align::End||normal.body_lines!=4||normal.icon_size!=36||normal.icon_side!=Align::End||
+       !normal.show_app||normal.show_icon||!normal.icon_fallback||normal.show_close||normal.close_glyph!="x"||
+       normal.close_color!=0xaa2222ff||normal.title.font!="Serif Bold"||normal.title.font_size!=24||
+       normal.title.align!=Align::Center||normal.title.color!=0xbbccddff||normal.body.font!="Monospace"||
+       normal.body.font_size!=15||normal.body.align!=Align::End||normal.app.font_size!=11||
+       normal.actions.font!="Sans"||normal.actions.font_size!=12||normal.actions.radius!=6||
+       normal.actions.gap!=4||normal.actions.height!=28||normal.actions.background!=0x102030ff||
+       normal.actions.color!=0xffeeddff||normal.actions.align!=Align::Center||
+       low.radius!=9||low.foreground!=0x224466ff||low.body.color!=0x224466ff||low.body.font_size!=10||
+       critical.foreground!=0xaa2233ff||critical.body.color!=0xaa2233ff||critical.accent!=0xff0000ff||
+       critical.radius!=20||!critical.show_icon||critical.title.font_size!=26||
+       critical.title.font!="Serif Bold"||critical.title.color!=0xbbccddff||critical.actions.height!=44||
+       critical.actions.radius!=6||!normal.layers.empty()||low.layers.size()!=1||
+       low.layers[0]!=ToastLayer{100,15,-5,6,8,0x11223366,Align::End,Align::Start}||
+       critical.layers.size()!=1||critical.layers[0].fill!=0xff0000aa||critical.layers[0].width!=0||
+       critical.layers[0].height!=0||critical.layers[0].align!=Align::Center) return 1;
+    const auto good_toast=current;
+    for(const char* bad : {
+        "return {notifications=false}", "return {notifications={width=119}}",
+        "return {notifications={visible=6}}","return {notifications={edge='left'}}",
+        "return {notifications={gap=33}}","return {notifications={order='random'}}",
+        "return {notifications={low_ms=-1}}","return {notifications={critical_ms=3600001}}",
+        "return {notifications={appearance={layers=false}}}",
+        "return {notifications={appearance={layers={[2]={}}}}}",
+        "return {notifications={appearance={layers={{width=721}}}}}",
+        "return {notifications={appearance={layers={{height=1025}}}}}",
+        "return {notifications={appearance={layers={{radius=97}}}}}",
+        "return {notifications={appearance={layers={{fill='red'}}}}}",
+        "return {notifications={appearance={layers={{align='left'}}}}}",
+        "return {notifications={appearance={layers={{valign='bottom'}}}}}",
+        "return {notifications={appearance={layers={{unknown=true}}}}}",
+        "local t={} for i=1,9 do t[i]={} end return {notifications={appearance={layers=t}}}",
+        "return {notifications={appearance={unknown=1}}}",
+        "return {notifications={appearance={icon_side='center'}}}",
+        "return {notifications={normal={title={font_size=49}}}}",
+        "return {notifications={critical={body_lines=6}}}",
+        "return {notifications={appearance={show_close=0}}}",
+        "return {notifications={appearance={close_glyph=''}}}",
+        "return {notifications={appearance={actions={background='#z00000'}}}}",
+        "return {notifications={appearance={actions={height=81}}}}",
+        "return {notifications={appearance={actions={gap=-1}}}}",
+        "return {notifications={enter={ease='spring'}}}",
+        "return {notifications={exit={offset_x=257}}}",
+        "return {notifications={enter={duration_ms=1001}}}",
+        "return {notifications={exit={alpha_from='0.5'}}}",
+        "return {notifications={exit={alpha_to=0/0}}}"
+    }) if(parse_theme(bad,current,err)||current!=good_toast||err.empty()){std::cerr<<bad;return 1;}
+    // Old themes inherit the panel and continue to specify only flat colors.
+    if(!parse_theme("return {panel={font='Serif',font_size=18,padding=20,radius=7},notifications={width=300,anchor='center',background='#123456',foreground='#eeeeee'}}",current,err))return 1;
+    auto legacy=current.toast_visual(1);
+    if(current.notifications.width!=300||current.notifications.anchor!=Align::Center||
+       legacy.background!=0x123456ff||legacy.title.color!=0xeeeeeeff||legacy.title.font!="Serif"||
+       legacy.title.font_size!=18||legacy.padding!=16||legacy.radius!=7||legacy.body_lines!=1||
+       legacy.show_app||legacy.icon_fallback) return 1;
     auto old = current;
     for (auto bad : {"return {", "while true do end", "local s='xxxxxxxx'; while true do s=s..s end",
          "return {panel={layers={[2]={}}}}","return {panel={layers={[1]={},label={}}}}",

@@ -71,6 +71,7 @@ void Session::on_frame(void*) {
     if (graphics.scroll_stats) rift_trace(graphics.scroll_stats,RIFT_T_FRAME,0,0,0,0);
     const auto now = Window::Clock::now();
     bool again = animate_launcher(now);
+    if(toast_animating)again |= tick_notices(now);
     again |= animate_ghosts(now);
     for (auto& win : windows) again |= win.animate(now);
     refresh_tile_drop();
@@ -95,6 +96,7 @@ void Session::on_resize(void* p) {
     cancel_drag();
     if (!rift_output_resize(&graphics, p)) { fail("output state change failed"); return; }
     arrange();
+    paint_notices();
     if(quick && !paint_quick())close_quick();
     if (launcher.visible && !paint_launcher()) close_launcher();
     focus();
@@ -123,6 +125,10 @@ bool Session::try_native_rebind() {
     bind_output_hooks();
     rift::lifecycle("output restored");
     arrange(false);
+    // Panel pixels can survive detach, but the notification texture cannot.
+    // Rebuild its geometry and hit map even for an identically sized connector.
+    toast_dirty=true;
+    paint_notices();
     resume_native_output();
     return true;
 }
@@ -141,6 +147,12 @@ void Session::on_output_gone(void*) {
     // Drop the output pointer first: any cancellation/overlay cleanup
     // below must not touch the renderer's retired wlr_scene_output.
     rift_output_detach(&graphics);
+    toast_dirty=true;toast_animating=false;
+    toast_ids.clear();toast_cards.clear();toast_radii.clear();toast_hits.clear();tray_menu_hits.clear();
+    std::erase_if(toast_models,[&](auto& n){
+        return std::ranges::find(notices.list(),n.id,&eidos::Notice::id)==notices.list().end();
+    });
+    toast_periods.clear();
     if (shutting_down) return;
     if (!graphics.native) {
         rift::lifecycle("exit reason=output-destroyed");
@@ -219,7 +231,7 @@ bool Session::run(bool native, std::string_view socket) {
         auto* loop=wl_display_get_event_loop(display);
         if(auto* bus=desktop_bus.open(loop)) {
             tray.start(bus,[this]{refresh_status();paint_notices();});
-            notices.start(bus,loop,[this]{toast_dirty=true;paint_notices();});
+            notices.start(bus,loop,[this]{sync_notices();});
             desktop_bus.arm();
         }
     }

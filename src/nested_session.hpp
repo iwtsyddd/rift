@@ -11,6 +11,7 @@
 #include "desktop_bus.hpp"
 #include "eidos_tray.hpp"
 #include "eidos_notices.hpp"
+#include "notice_render.hpp"
 #include "quick_view.hpp"
 #include "config_file.hpp"
 #include "runtime_config.hpp"
@@ -212,8 +213,17 @@ struct Session {
     eidos::Notices notices;
     std::vector<eidos::Widget> status_widgets;
     void refresh_status();
-    struct ToastHit { Rect area; uint32_t id; std::string action; };
-    std::vector<ToastHit> toast_hits;
+    struct ToastPeriod { Window::Clock::time_point start; eidos::ToastAnimation spec; bool exit; };
+    std::map<uint32_t,ToastPeriod> toast_periods;
+    std::vector<eidos::Notice> toast_models;
+    std::vector<eidos::NoticeHit> toast_hits;
+    std::vector<Rect> toast_cards;
+    std::vector<int> toast_radii;
+    std::vector<uint32_t> toast_ids;
+    bool toast_animating=false;
+    int toast_w{},toast_h{},toast_panel{};
+    void sync_notices();
+    bool tick_notices(Window::Clock::time_point now);
     std::vector<std::pair<Rect,int32_t>> tray_menu_hits;
     int tray_menu_x{};
     void paint_tray_menu();

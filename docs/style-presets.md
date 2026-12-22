@@ -1,4 +1,4 @@
-# Two Eidos presets
+# Eidos presets
 
 These are optional styles for the nested compositor. They don't install
 anything, change your desktop, or style applications' own widgets.
@@ -48,3 +48,21 @@ Every palette, curve and shader shipped here lives in the two [Lua
 presets](../themes) and their [GLSL snippets](../themes/effects). See
 [window motion](window-motion.md) and [the effect ABI](glsl-effects.md) for
 limits and customization.
+
+## Rosewood · warm charcoal
+
+[Rosewood](../themes/rosewood.lua) pairs dark wine surfaces with a peach
+accent, compact rounded controls, and a right-aligned notification stack. Its
+notification cards use themed application icons, a small source label, a
+short severity stripe, and pill-shaped action buttons. Critical notifications
+have a warmer surface and a brighter outline. No image or effect is required.
+
+For nested notification previews on a separate D-Bus session:
+
+```sh
+dbus-run-session -- env RIFT_EIDOS_BUS=1 RIFT_STYLE="$PWD/themes/rosewood.lua" ./build/rift
+```
+
+Launch your applications (or a notification test client) inside that session.
+Use `reduced_motion = true` for instant notification, launcher and window
+transitions. See [notification style](notifications-style.md) for all fields.

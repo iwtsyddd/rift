@@ -171,7 +171,7 @@ void rift_output_detach(struct rift_output *g) {
     if (g->overlay) wlr_texture_destroy(g->overlay);
     g->overlay=NULL;
     if(g->toast) wlr_texture_destroy(g->toast);
-    g->toast=NULL;
+    g->toast=NULL;g->toast_count=0;
     g->overlay_x=g->overlay_y=g->overlay_w=g->overlay_h=0;
     g->transformed_popup=false;
     g->present_rejected=false;
@@ -455,7 +455,7 @@ static unsigned float_edges(const struct rift_window_scene *win, double x, doubl
 
 static struct wlr_surface *scene_hit(struct rift_output *g, double x, double y,
         struct rift_window_scene **frame, unsigned *edges) {
-    if (g->toast && x>=g->toast_x && y>=g->toast_y && x<g->toast_x+g->toast_w && y<g->toast_y+g->toast_h) return NULL;
+    if (rift_toast_at(g,x,y)>=0) return NULL;
     if (g->overlay) return NULL; // Eidos overlays are modal; no hit-through into clients.
     if (g->panel && x >= 0 && x < g->panel_w && y >= g->panel_y && y < g->panel_y + g->panel_h)
         return NULL; // The strip belongs to Eidos, never a protruding client popup.
@@ -715,10 +715,48 @@ bool rift_output_panel(struct rift_output *g, const uint32_t *argb, int w, int h
     g->panel_y = y; g->panel_w = w; g->panel_h = h;
     return true;
 }
+static void damage_toast_parts(struct rift_output *g) {
+    if(!g->viewport)return;
+    for(unsigned i=0;i<g->toast_count;++i) {
+        const struct rift_toast_part *p=&g->toast_parts[i];
+        if(p->alpha>0)wlr_damage_ring_add_box(&g->viewport->damage_ring,&(struct wlr_box){p->x,p->y,p->w,p->h});
+    }
+}
+void rift_output_toast_parts(struct rift_output *g,const struct rift_toast_part *parts,unsigned count) {
+    if(!g->toast || !g->viewport || count>RIFT_TOAST_PARTS)return;
+    bool same=count==g->toast_count;
+    for(unsigned i=0;i<count;++i) {
+        const struct rift_toast_part *q=&parts[i],*p=&g->toast_parts[i];
+        if(q->sx<0||q->sy<0||q->w<1||q->h<1||q->sx>g->toast_w-q->w||q->sy>g->toast_h-q->h)return;
+        if(p->sx!=q->sx||p->sy!=q->sy||p->x!=q->x||p->y!=q->y||p->w!=q->w||p->h!=q->h||
+           p->radius!=q->radius||p->alpha!=q->alpha)same=false;
+    }
+    if(same)return;
+    damage_toast_parts(g);
+    for(unsigned i=0;i<count;++i)g->toast_parts[i]=parts[i];
+    g->toast_count=count;damage_toast_parts(g);wlr_output_schedule_frame(g->output);
+}
+int rift_toast_at(const struct rift_output *g,double x,double y) {
+    if(!g->toast)return -1;
+    // Last-painted card is topmost when two moving card boxes overlap.
+    for(int i=(int)g->toast_count-1;i>=0;--i) {
+        const struct rift_toast_part *p=&g->toast_parts[i];
+        const double xx=x-p->x,yy=y-p->y;
+        if(p->alpha<=0 || xx<0 || xx>=p->w || yy<0 || yy>=p->h)continue;
+        const double r=fmin(p->radius,fmin(p->w,p->h)*.5);
+        const double dx=fmax(fmax(r-xx,xx-(p->w-r)),0);
+        const double dy=fmax(fmax(r-yy,yy-(p->h-r)),0);
+        if(dx*dx+dy*dy<=r*r)return i;
+    }
+    return -1;
+}
 bool rift_output_toast(struct rift_output *g,const uint32_t *argb,int w,int h,int x,int y) {
+    damage_toast_parts(g);
     if (!replace_strip(g,&g->toast,argb,(struct wlr_box){g->toast_x,g->toast_y,g->toast_w,g->toast_h},
                        (struct wlr_box){x,y,w,h})) return false;
     g->toast_x=x;g->toast_y=y;g->toast_w=w;g->toast_h=h;
+    g->toast_count=argb?1:0;
+    if(argb)g->toast_parts[0]=(struct rift_toast_part){0,0,w,h,x,y,0,1.f};
     return true;
 }
 bool rift_output_overlay(struct rift_output *g, const uint32_t *argb, int w, int h, int x, int y) {
@@ -882,9 +920,14 @@ static bool paint_output(struct rift_output *g) {
         if (g->overlay) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->overlay, .alpha = &g->overlay_opacity, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
         });
-        if (g->toast) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
-            .texture=g->toast,.dst_box={g->toast_x,g->toast_y,g->toast_w,g->toast_h},.clip=&damage,
-        });
+        if (g->toast) for(unsigned i=0;i<g->toast_count;++i) {
+            const struct rift_toast_part *t=&g->toast_parts[i];
+            if(t->alpha<=0)continue;
+            wlr_render_pass_add_texture(pass,&(struct wlr_render_texture_options){
+                .texture=g->toast,.alpha=&t->alpha,.src_box={t->sx,t->sy,t->w,t->h},
+                .dst_box={t->x,t->y,t->w,t->h},.clip=&damage,
+            });
+        }
         rift_shot_paint(g,pass,&damage);
         if (!rift_shot_hide_cursor(g))
             wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
