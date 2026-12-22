@@ -198,7 +198,7 @@ bool Session::run(bool native, std::string_view socket) {
     backend_gone.connect<&Session::on_backend_gone>(graphics.backend_destroy, this);
     if (const char* trace = std::getenv("RIFT_TRACE_WINDOWS"); trace && std::string_view(trace) == "1")
         window_trace_left = 256;
-    auto* shell = wlr_xdg_shell_create(display, 3);
+    auto* shell = wlr_xdg_shell_create(display, 5);
     seat = wlr_seat_create(display, "rift-seat");
     auto* dm = wlr_xdg_decoration_manager_v1_create(display);
     if (!shell || !seat || !dm || !wlr_compositor_create(display, 6, graphics.renderer) ||

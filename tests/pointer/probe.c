@@ -201,7 +201,10 @@ static void global(void *unused, struct wl_registry *r, uint32_t name, const cha
     if (!strcmp(iface, "wl_shm"))
         shm = wl_registry_bind(r, name, &wl_shm_interface, 1);
     if (!strcmp(iface, "xdg_wm_base")) {
-        wm = wl_registry_bind(r, name, &xdg_wm_base_interface, 2);
+        const char *asked = getenv("RIFT_QA_XDG_VERSION");
+        uint32_t wanted = asked ? strtoul(asked, NULL, 10) : 2;
+        assert(wanted >= 1 && wanted <= version);
+        wm = wl_registry_bind(r, name, &xdg_wm_base_interface, wanted);
         xdg_wm_base_add_listener(wm, &wml, NULL);
     }
 }
@@ -265,24 +268,38 @@ static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
 }
 static const struct xdg_surface_listener xsl = {.configure = cfg};
 static void tcfg(void *unused, struct xdg_toplevel *t, int width, int height, struct wl_array *states) {
-    int fullscreen = 0, active = 0, maximized = 0, resizing = 0;
+    int fullscreen = 0, active = 0, maximized = 0, resizing = 0, tiled = 0;
     uint32_t *state;
     wl_array_for_each(state, states) {
         fullscreen |= *state == XDG_TOPLEVEL_STATE_FULLSCREEN;
         maximized |= *state == XDG_TOPLEVEL_STATE_MAXIMIZED;
         active |= *state == XDG_TOPLEVEL_STATE_ACTIVATED;
         resizing |= *state == XDG_TOPLEVEL_STATE_RESIZING;
+        if (*state >= XDG_TOPLEVEL_STATE_TILED_LEFT && *state <= XDG_TOPLEVEL_STATE_TILED_BOTTOM)
+            tiled |= 1 << (*state-XDG_TOPLEVEL_STATE_TILED_LEFT);
     }
     printf("TOP %dx%d fullscreen=%d active=%d\n", width, height, fullscreen, active);
     printf("MODE %dx%d max=%d full=%d active=%d\n", width, height, maximized, fullscreen, active);
     printf("RESIZING %d %dx%d\n", resizing, width, height);
+    printf("TILED %d max=%d full=%d\n", tiled, maximized, fullscreen);
     if (width > 0)
         w = width;
     if (height > 0)
         h = height;
 }
 static void closed(void *unused, struct xdg_toplevel *t) { exit(0); }
-static const struct xdg_toplevel_listener tl = {.configure = tcfg, .close = closed};
+static void bounds(void *unused, struct xdg_toplevel *t, int width, int height) {}
+static void wm_caps(void *unused, struct xdg_toplevel *t, struct wl_array *caps) {
+    unsigned mask = 0; uint32_t *cap;
+    wl_array_for_each(cap,caps) {
+        assert(*cap >= 1 && *cap <= 4);
+        mask |= 1U << *cap;
+    }
+    printf("WM_CAPS %u\n", mask);
+}
+static const struct xdg_toplevel_listener tl = {
+    .configure = tcfg, .close = closed, .configure_bounds = bounds, .wm_capabilities = wm_caps
+};
 static void pcfg(void *unused, struct xdg_popup *p, int x, int y, int width, int height) {
     printf("POPUP %d,%d %dx%d\n", x, y, width, height);
 }
@@ -458,6 +475,7 @@ int main(int argc, char **argv) {
                 wl_surface_commit(root);
                 puts("LIMITS");
             }
+            if (!strncmp(cmd, "minimize", 8)) xdg_toplevel_set_minimized(top);
             if (!strncmp(cmd, "maximize", 8)) xdg_toplevel_set_maximized(top);
             if (!strncmp(cmd, "unmaximize", 10)) xdg_toplevel_unset_maximized(top);
             if (!strncmp(cmd, "full", 4)) xdg_toplevel_set_fullscreen(top, NULL);

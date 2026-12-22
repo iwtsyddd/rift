@@ -383,6 +383,15 @@ void Session::trace_window(const Window& win, const char* event) {
     if (!--window_trace_left) std::fputs("rift-window limit reached\n", stderr);
 }
 
+// Every ordinary tile is constrained by Rift's grid, on every edge (even
+// where the grid ends at the output). Never synthesize maximize for legacy
+// clients that cannot receive tiled state; exclusive modes are independent.
+static void configure_tiled(wlr_xdg_toplevel* top, bool tiled) {
+    if (wl_resource_get_version(top->resource) < 2) return;
+    const uint32_t edges = tiled ? WLR_EDGE_TOP|WLR_EDGE_BOTTOM|WLR_EDGE_LEFT|WLR_EDGE_RIGHT : 0;
+    if (top->scheduled.tiled != edges) wlr_xdg_toplevel_set_tiled(top,edges);
+}
+
 void Session::arrange(bool animate_layout) {
     if (!graphics.output) return; // Last tile geometry stays valid until rebind.
 
@@ -399,6 +408,7 @@ void Session::arrange(bool animate_layout) {
         const bool full = slot.active == &win && slot.mode.fullscreen;
         const bool max = slot.active == &win && slot.mode.maximized && !full;
         const bool activated = active() == &win;
+        configure_tiled(win.top, !win.floating && !full && !max);
         const bool trace = window_trace_left && (next != win.tile ||
             win.top->scheduled.maximized != max || win.top->scheduled.fullscreen != full ||
             win.top->scheduled.activated != activated);
@@ -662,6 +672,7 @@ void Window::configure_preview() {
     const bool max = allowed && top->requested.maximized && !full && (!tiled || !session.active());
     wlr_xdg_toplevel_set_maximized(top, max);
     wlr_xdg_toplevel_set_fullscreen(top, full);
+    configure_tiled(top, !(first_map ? session.bindings.starts_floating(app_id) : floating) && !full && !max);
     if (!full && !max && first_map && session.bindings.starts_floating(app_id)) {
         // Ask for the client's own logical size instead of a tile-sized first buffer.
         wlr_xdg_toplevel_set_size(top,0,0);
@@ -701,6 +712,12 @@ void Window::on_commit(void*) {
     max_size={top->current.max_width,top->current.max_height};
     if (top->base->initial_commit) {
         session.restore_placement(*this);
+        // Version 5 requires this before the first xdg_surface.configure.
+        // Rift supports maximize/fullscreen, not client-requested minimize
+        // or a compositor window menu.
+        if (wl_resource_get_version(top->resource) >= 5)
+            wlr_xdg_toplevel_set_wm_capabilities(top, WLR_XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE |
+                                                      WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
         configure_preview();
         session.trace_window(*this, "initial");
         // Also send an initial configure for an empty work area.

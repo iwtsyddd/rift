@@ -266,6 +266,9 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME scroll-protocol COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/pointer/axis.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
         set_tests_properties(scroll-protocol PROPERTIES TIMEOUT 20)
+        add_test(NAME xdg-tiled-states COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/pointer/xdg_state.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
+        set_tests_properties(xdg-tiled-states PROPERTIES TIMEOUT 35)
     endif()
 endif()
 

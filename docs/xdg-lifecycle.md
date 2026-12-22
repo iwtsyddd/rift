@@ -14,6 +14,21 @@ origin. ACK does not submit content; the scene uses the wl_surface commit.
 A popup scene is attached to its parent's geometry origin, independently
 of the toplevel content clip. It is not a layout client.
 
+## Tiled state and capabilities
+
+Rift advertises xdg-shell version 5. Clients using version 2 or newer receive
+all four tiled-edge states when constrained by the tiling grid; floating,
+maximized and fullscreen windows clear them. This is a standard hint to
+toolkits to omit shadows or other external decorations along those edges,
+not an instruction to crop or remove a client's title bar. Version 1
+clients keep their original maximize/fullscreen semantics without fake
+maximize states.
+
+Version 5 clients are told that maximize and fullscreen are supported.
+Rift does not implement xdg-toplevel minimization or a compositor window
+menu and does not advertise those capabilities. An app's own tray/hide
+feature remains independent.
+
 ## Animated presentation
 
 Clients receive the final layout size, not a series of intermediate
