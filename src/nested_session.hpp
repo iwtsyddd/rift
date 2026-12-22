@@ -85,7 +85,7 @@ struct Window {
     Window(Session& session, rift::WindowId id, std::size_t workspace, wlr_xdg_toplevel* top)
         : session(session), id(id), workspace(workspace), top(top), spec{id} {}
     void on_title(void*);
-    void on_app_id(void*) { app_id = top->app_id ? top->app_id : ""; }
+    void on_app_id(void*);
     void request_mode(bool fullscreen);
     void on_maximize(void*) { request_mode(false); }
     bool ordinary_tile() const;
@@ -158,6 +158,24 @@ struct Session {
     void use_native_keyboard(wlr_keyboard*);
     void sync_native_focus();
     std::list<Window> windows; // Stable object addresses and opening order across unmap/remap.
+    // A one-use handoff between independent toplevels on one live connection.
+    // Allocate only for an explicitly adjusted window. No process IDs or titles.
+    struct PlacementHint {
+        Session& session;
+        wl_client* client;
+        std::string app;
+        rift::WindowId owner; // 0 while the original is gone
+        bool floating{};
+        std::optional<rift::Rect> box;
+        Hook disconnected;
+        PlacementHint(Session&, wl_client*, const std::string&, rift::WindowId);
+        void forget(void*);
+    };
+    std::list<PlacementHint> placement_hints;
+    void track_placement(Window&);
+    void restore_placement(Window&);
+    void finish_placement(Window&);
+    bool single_root(const Window&) const;
     std::list<Popup> popups;
     std::list<Decoration> decorations;
     rift::WindowId next_id = 1;

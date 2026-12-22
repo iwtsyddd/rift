@@ -304,6 +304,35 @@ static void open_menu(int grab, int seam) {
     xdg_positioner_destroy(pos);
     wl_surface_commit(menu);
 }
+// Independent second toplevel on the same connection/app ID. Never reuse
+// root's configure handler: its dimensions and role belong to a different window.
+static struct wl_surface *peer_root;
+static struct xdg_surface *peer_xs;
+static struct xdg_toplevel *peer_top;
+static void peer_configure(void *data,struct xdg_surface *s,uint32_t serial) {
+    xdg_surface_ack_configure(s,serial); draw(peer_root,64,48,color); puts("PEER_MAPPED");
+}
+static void peer_top_configure(void *data,struct xdg_toplevel *t,int width,int height,struct wl_array *states) {}
+static const struct xdg_surface_listener peer_surface_events={.configure=peer_configure};
+static const struct xdg_toplevel_listener peer_top_events={.configure=peer_top_configure,.close=closed};
+static void open_peer(const char* app_id) {
+    peer_root=wl_compositor_create_surface(com); peer_xs=xdg_wm_base_get_xdg_surface(wm,peer_root);
+    xdg_surface_add_listener(peer_xs,&peer_surface_events,NULL); peer_top=xdg_surface_get_toplevel(peer_xs);
+    xdg_toplevel_add_listener(peer_top,&peer_top_events,NULL); xdg_toplevel_set_app_id(peer_top,app_id);
+    wl_surface_commit(peer_root);
+}
+static void create_root(const char* title,const char* app_id,int max,int full) {
+    root = wl_compositor_create_surface(com);
+    xs = xdg_wm_base_get_xdg_surface(wm, root);
+    xdg_surface_add_listener(xs, &xsl, NULL);
+    top = xdg_surface_get_toplevel(xs);
+    xdg_toplevel_add_listener(top, &tl, NULL);
+    xdg_toplevel_set_title(top, title);
+    xdg_toplevel_set_app_id(top, app_id);
+    if (max) xdg_toplevel_set_maximized(top);
+    if (full) xdg_toplevel_set_fullscreen(top, NULL);
+    wl_surface_commit(root);
+}
 int main(int argc, char **argv) {
     // poll() observes the pipe fd, not lines read ahead into stdio's buffer.
     // Back-to-back fixture commands must not strand the second line.
@@ -324,16 +353,8 @@ int main(int argc, char **argv) {
     wl_data_device_add_listener(device,&offers,NULL);
 #endif
     puts(constraints ? "HAS_CONSTRAINTS" : "NO_CONSTRAINTS");
-    root = wl_compositor_create_surface(com);
-    xs = xdg_wm_base_get_xdg_surface(wm, root);
-    xdg_surface_add_listener(xs, &xsl, NULL);
-    top = xdg_surface_get_toplevel(xs);
-    xdg_toplevel_add_listener(top, &tl, NULL);
-    xdg_toplevel_set_title(top, argv[1]);
-    xdg_toplevel_set_app_id(top, argc > 4 ? argv[4] : "rift.lifecycle-probe");
-    if (initial_max) xdg_toplevel_set_maximized(top);
-    if (initial_fullscreen) xdg_toplevel_set_fullscreen(top, NULL);
-    wl_surface_commit(root);
+    const char* app_id=argc>4 ? argv[4] : "rift.lifecycle-probe";
+    create_root(argv[1],app_id,initial_max,initial_fullscreen);
     for (;;) {
         assert(wl_display_dispatch_pending(d) >= 0);
         wl_display_flush(d);
@@ -456,6 +477,18 @@ int main(int argc, char **argv) {
                 assert(wl_display_roundtrip(d) >= 0);
                 puts("SYNC");
             }
+            // Tray toolkits can release the entire role, not just its buffer.
+            if (!strncmp(cmd,"open-peer",9)) open_peer(app_id);
+            if (!strncmp(cmd,"drop-peer",9)) {
+                xdg_toplevel_destroy(peer_top); xdg_surface_destroy(peer_xs); wl_surface_destroy(peer_root);
+                puts("PEER_DROPPED");
+            }
+            if (!strncmp(cmd,"drop-role",9)) {
+                xdg_toplevel_destroy(top); xdg_surface_destroy(xs); wl_surface_destroy(root);
+                top=NULL; xs=NULL; root=NULL; configured=0;
+                puts("DROPPED");
+            }
+            if (!strncmp(cmd,"new-role",8)) create_root(argv[1],app_id,0,0);
             if (!strncmp(cmd, "quit", 4))
                 return 0;
         }

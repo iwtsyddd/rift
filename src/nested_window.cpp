@@ -50,6 +50,7 @@ bool Session::toggle_floating() {
         win->saved_float=win->centered_float(area,win->tile ? win->tile->width : 0,
                                             win->tile ? win->tile->height : 0);
     win->floating=!win->floating;
+    track_placement(*win);
     win->opening.reset(); win->retiling.reset(); win->focusing.reset();
     rift_window_stack(&win->scene,win->floating);
     arrange(); pointer.refresh();
@@ -196,6 +197,7 @@ bool Session::start_drag(double x,double y,uint32_t button) {
         auto [win,edges]=float_edge_at(x,y);
         if (win) {
             select(win);
+            track_placement(*win);
             drag=Drag{win,*win->tile,x,y,edges};
             wlr_xdg_toplevel_set_resizing(win->top,true);
             return true;
@@ -208,6 +210,7 @@ bool Session::start_drag(double x,double y,uint32_t button) {
     if (!win || !here(*win) || !win->mapped || !win->tile) return false;
     select(win);
     modifier_used=true;
+    if (win->floating) track_placement(*win);
     drag=Drag{win,*win->tile,x,y,0};
     if (!win->floating) {
         win->opening.reset(); win->retiling.reset(); win->focusing.reset();
@@ -460,6 +463,74 @@ void Decoration::destroy(void*) {
     session.decorations.remove_if([this](Decoration& other) { return &other == this; });
 }
 
+static wl_client* connection(const Window& win) {
+    return wl_resource_get_client(win.top->resource);
+}
+
+Session::PlacementHint::PlacementHint(Session& s, wl_client* c, const std::string& app_id, rift::WindowId id)
+    : session(s), client(c), app(app_id), owner(id) {
+    disconnected.on_disconnect<&PlacementHint::forget>(client,this);
+}
+void Session::PlacementHint::forget(void*) {
+    session.placement_hints.remove_if([this](auto& h) { return &h==this; });
+}
+bool Session::single_root(const Window& win) const {
+    // Count hidden peers too. A not-yet-identified root is ambiguous.
+    return !win.top->parent && !win.app_id.empty() && win.app_id.size()<=255 &&
+        std::ranges::none_of(windows,[&](const Window& other) {
+            return &other!=&win && !other.top->parent && connection(other)==connection(win) &&
+                (other.app_id.empty() || other.app_id==win.app_id);
+        });
+}
+void Session::track_placement(Window& win) {
+    if (!single_root(win)) return;
+    auto* c=connection(win);
+    const auto it=std::ranges::find_if(placement_hints,[&](const auto& h) {
+        return h.client==c && h.app==win.app_id;
+    });
+    if (it!=placement_hints.end()) {
+        it->owner=win.id;
+        placement_hints.splice(placement_hints.end(),placement_hints,it);
+        return;
+    }
+    if (placement_hints.size()>=32) placement_hints.pop_front();
+    placement_hints.emplace_back(*this,c,win.app_id,win.id);
+}
+void Session::restore_placement(Window& win) {
+    if (!win.first_map || win.top->parent) return;
+    auto it=std::ranges::find_if(placement_hints,[&](const auto& h) {
+        return h.client==connection(win) && h.app==win.app_id;
+    });
+    if (it==placement_hints.end()) return;
+    if (!single_root(win) || (it->owner && it->owner!=win.id)) {
+        placement_hints.erase(it);
+        return;
+    }
+    if (!it->owner) {
+        win.floating=it->floating;
+        win.saved_float=it->box;
+        win.first_map=false; // use this preference in the *first* configure
+        it->owner=win.id;
+    }
+}
+void Session::finish_placement(Window& win) {
+    auto it=std::ranges::find(placement_hints,win.id,&PlacementHint::owner);
+    if (it==placement_hints.end()) return;
+    if (!single_root(win) || win.app_id!=it->app) { placement_hints.erase(it); return; }
+    it->owner=0;
+    it->floating=win.floating;
+    it->box=win.saved_float;
+}
+void Window::on_app_id(void*) {
+    app_id=top->app_id ? top->app_id : "";
+    // Changing identity or opening a second same-app root invalidates the
+    // cross-role handoff, never the state of either existing window.
+    auto* client=connection(*this);
+    session.placement_hints.remove_if([&](auto& h) {
+        return h.client==client && ((h.owner==id && h.app!=app_id) ||
+            (!top->parent && h.owner && h.owner!=id && h.app==app_id));
+    });
+}
 void Window::on_title(void*) {
     title = rift::eidos::panel_title(top->title ? std::string_view(top->title,strnlen(top->title,512))
                                               : std::string_view{});
@@ -629,6 +700,7 @@ void Window::on_commit(void*) {
     const bool max_changed=max_size.width!=top->current.max_width || max_size.height!=top->current.max_height;
     max_size={top->current.max_width,top->current.max_height};
     if (top->base->initial_commit) {
+        session.restore_placement(*this);
         configure_preview();
         session.trace_window(*this, "initial");
         // Also send an initial configure for an empty work area.
@@ -705,6 +777,7 @@ void Window::on_unmap(void*) {
 }
 void Window::on_destroy(void*) {
     if (mapped) on_unmap(nullptr);
+    session.finish_placement(*this);
     top->base->data = nullptr;
     rift_window_destroy(&scene);
     for (auto& ratios:session.split_ratios) ratios.erase(id);

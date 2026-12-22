@@ -252,6 +252,9 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
             endif()
             set_tests_properties(eidos-desktop notification-rosewood PROPERTIES TIMEOUT 45)
         endif()
+        add_test(NAME window-placement-restore COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/window_restore.py" $<TARGET_FILE:rift-native-fixture>)
+        set_tests_properties(window-placement-restore PROPERTIES TIMEOUT 30)
         add_test(NAME child-launch-environment COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/child_environment.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
         set_tests_properties(child-launch-environment PROPERTIES TIMEOUT 25)

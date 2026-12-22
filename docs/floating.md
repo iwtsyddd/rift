@@ -36,3 +36,21 @@ not changed. An app launched from a terminal follows the same rule as one
 opened from the launcher. New matching windows start centered at their own
 committed size, limited by the work area and app size constraints. An
 initial maximize or fullscreen request still takes precedence.
+
+### Hiding an application to its tray
+
+Unmapping a window keeps its chosen mode and last floating box. Some toolkits
+destroy the entire Wayland toplevel instead. After a manual Mod+V, move or
+border resize, Rift can hand the placement to the next independent toplevel
+with the same exact app ID on the **same live Wayland connection**. It uses
+the saved size in the first configure and fits the box to the current work
+area and client limits. A manual switch back to tile also wins on restore.
+
+Wayland does not identify a destroyed window as a tray window. A sole
+replacement root on that connection can therefore inherit the preference
+even when the application meant to open a new window. When multiple
+same-ID roots coexist this handoff is discarded rather than guessing;
+each surviving role still retains its own placement. Nothing is written
+to disk. Disconnecting, restarting the application or restarting Rift clears
+the handoff. No process-wide or title-based matching. At most 32 handoffs
+are tracked, only for windows the user adjusted.
