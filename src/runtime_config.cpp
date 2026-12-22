@@ -113,6 +113,10 @@ RuntimeConfig load_runtime_config(std::string& warning) {
     if (!parse_lines(*raw, error, [&](std::string_view key, std::string_view value) {
         if (key == "renderer") {
             if (auto parsed = parse_renderer(value)) { config.renderer = *parsed; return true; }
+        } else if (key == "qt_disable_window_decoration") {
+            if (value != "true" && value != "false") return false;
+            config.qt_disable_window_decoration = value == "true";
+            return true;
         } else if (key == "xkb_layout" || key == "xkb_options") {
             if (value.empty() || value.size() > 256 || !std::ranges::all_of(value, [](unsigned char ch) {
                 return g_ascii_isalnum(ch) || ch == ',' || ch == ':' || ch == '-' || ch == '_'; })) return false;

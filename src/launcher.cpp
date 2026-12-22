@@ -299,7 +299,7 @@ cairo_surface_t* Launcher::icon(std::size_t row) const {
     std::unique_ptr<char,decltype(&g_free)> name(g_desktop_app_info_get_string(catalog->entries[id].app.get(),"Icon"),g_free);
     return cache.emplace(id,name ? load_app_icon(name.get(),catalog->roots) : AppIcon{}).first->second.get();
 }
-bool Launcher::launch(const std::string& display, bool native, std::string& error) const {
+bool Launcher::launch(const std::string& display, bool native, std::string& error, bool qt_disable_window_decoration) const {
     if (mode()!=SearchMode::apps || matches.empty()) return false;
     const auto& entry = catalog->entries[matches[selected]];
     auto now=files::inspect(entry.root,"applications",entry.source,desktop_limit);
@@ -308,7 +308,7 @@ bool Launcher::launch(const std::string& display, bool native, std::string& erro
         return false;
     }
     std::unique_ptr<GAppLaunchContext, decltype(&g_object_unref)> context{g_app_launch_context_new(),g_object_unref};
-    rift::child_environment(display, native, [&](const char* key, const char* value) {
+    rift::child_environment(display, native, qt_disable_window_decoration, [&](const char* key, const char* value) {
         if (value) g_app_launch_context_setenv(context.get(), key, value);
         else g_app_launch_context_unsetenv(context.get(), key);
     });

@@ -1,4 +1,5 @@
 #include "runtime_config.hpp"
+#include "child_environment.hpp"
 #include <cassert>
 #include <cstdlib>
 #include <filesystem>
@@ -32,6 +33,22 @@ int main() {
     auto config = read();
     assert(warning.empty() && config.renderer == Renderer::Pixman && config.ui.tag == "en");
     assert(config.ui.get(UiText::QuickTitle) == "Quick settings");
+    assert(!config.qt_disable_window_decoration);
+    // Prove the child-only override without mutating the local process env.
+    constexpr auto qt_key = "QT_WAYLAND_DISABLE_WINDOWDECORATION";
+    assert(setenv(qt_key, "0", 1) == 0);
+    auto enabled_env = spawn_environment("rift-test", true, true);
+    assert(std::string_view(g_environ_getenv(enabled_env.get(), qt_key)) == "1");
+    assert(std::string_view(std::getenv(qt_key)) == "0");
+    auto disabled_env = spawn_environment("rift-test", true, false);
+    assert(std::string_view(g_environ_getenv(disabled_env.get(), qt_key)) == "0");
+    assert(unsetenv(qt_key) == 0);
+    auto default_env = spawn_environment("rift-test", true, false);
+    assert(!g_environ_getenv(default_env.get(), qt_key));
+    write(config_path, "qt_disable_window_decoration=true\n");
+    assert(read().qt_disable_window_decoration && warning.empty());
+    write(config_path, "qt_disable_window_decoration=false\n");
+    assert(!read().qt_disable_window_decoration && warning.empty());
 
     write(config_path, "# local settings\r\n renderer = vulkan\r\nlocale=ru\r\n");
     config = read();
@@ -64,7 +81,8 @@ int main() {
     assert(!warning.empty() && config.renderer == Renderer::Vulkan && config.ui.tag == "en");
 
     for (const auto bad : {"renderer=vermilion", "locale=../../hidden", "locale=_xx", "locale=RU",
-         "locale=abcdefghijklmnopqrstuvwxyz", "renderer=pixman\nrenderer=vulkan", "path=/tmp/a"}) {
+         "locale=abcdefghijklmnopqrstuvwxyz", "renderer=pixman\nrenderer=vulkan", "qt_disable_window_decoration=1",
+         "qt_disable_window_decoration=true\nqt_disable_window_decoration=false", "path=/tmp/a"}) {
         write(config_path, bad);
         config = read();
         assert(!warning.empty() && config.renderer == Renderer::Pixman && config.ui.tag == "en");

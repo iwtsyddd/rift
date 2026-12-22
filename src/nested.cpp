@@ -15,7 +15,7 @@ void Session::spawn_command(const rift::Argv& command) {
     std::vector<char*> argv;
     for (const auto& a : command) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
-    auto env = rift::spawn_environment(socket_name, graphics.native);
+    auto env = rift::spawn_environment(socket_name, graphics.native, settings.qt_disable_window_decoration);
     // Wayland's signal sources block signals in the compositor thread.
     posix_spawnattr_t attr;
     int err = posix_spawnattr_init(&attr);

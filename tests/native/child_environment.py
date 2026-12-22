@@ -12,18 +12,20 @@ with tempfile.TemporaryDirectory(prefix="rift-child-env-") as tmp:
     root = Path(tmp)
     helper = root / "report.py"
     keys = ["WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "DISPLAY", "WAYLAND_SOCKET",
-            "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
+            "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "QT_WAYLAND_DISABLE_WINDOWDECORATION"]
     helper.write_text("import json,os,sys,pathlib\n"
                       f"data = [os.environ.get(k) for k in {keys!r}]\n"
                       "out=pathlib.Path(sys.argv[1]);tmp=out.with_suffix('.tmp')\n"
                       "tmp.write_text(json.dumps(data));tmp.replace(out)\n")
-    for nested in (False, True):
-        base = root / ("nested" if nested else "native")
+    for nested, qt in ((n, q) for n in (False, True) for q in (None, True, False)):
+        base = root / (("nested" if nested else "native") + "-" + str(qt))
         base.mkdir(mode=0o700)
         apps = base / "data/applications"
         apps.mkdir(parents=True)
         config = base / "cfg/rift"
         config.mkdir(parents=True)
+        if qt is not None:
+            (config / "rift.conf").write_text(f"qt_disable_window_decoration={str(qt).lower()}\n")
         (config / "keys.conf").write_text(f"terminal_command = {sys.executable} {helper} {base}/binding\n")
         (apps / "sample.desktop").write_text(
             f"[Desktop Entry]\nType=Application\nName=Environment\nExec={sys.executable} {helper} {base}/menu\n")
@@ -34,6 +36,8 @@ with tempfile.TemporaryDirectory(prefix="rift-child-env-") as tmp:
                    XDG_SESSION_TYPE="tty", DISPLAY=":unused", XDG_ACTIVATION_TOKEN="stale",
                    DESKTOP_STARTUP_ID="stale", DBUS_SESSION_BUS_ADDRESS="unix:path="+str(base/"absent"),
                    DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(base/"absent"))
+        if qt is not None:
+            env["QT_WAYLAND_DISABLE_WINDOWDECORATION"] = "0"
         if "LD_LIBRARY_PATH" in os.environ:
             env["LD_LIBRARY_PATH"] = os.environ["LD_LIBRARY_PATH"]
         with open(base/"log","wb") as log:
@@ -63,7 +67,8 @@ with tempfile.TemporaryDirectory(prefix="rift-child-env-") as tmp:
                     expected=f"rift-{child.pid}"
                     until(lambda: f"WAYLAND_DISPLAY={expected}\n" in (base/"log").read_text())
                     time.sleep(.15)
-                expected_env=[expected, "x11" if nested else "wayland", None, None, None, None]
+                expected_env=[expected, "x11" if nested else "wayland", None, None, None, None,
+                              None if qt is None else "1" if qt else "0"]
                 chord(20)  # Mod+t
                 until(lambda: (base/"binding").exists())
                 assert json.loads((base/"binding").read_text()) == expected_env

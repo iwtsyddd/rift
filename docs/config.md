@@ -20,6 +20,13 @@ locale = ru
   Wayland compositor's XKB map and active group. Configure EN/RU layouts and
   the switch shortcut on the parent in nested mode. In [native mode](native.md)
   set `xkb_layout` and `xkb_options` here instead.
+- **Qt Wayland decorations:** `qt_disable_window_decoration = true` opts into
+  setting `QT_WAYLAND_DISABLE_WINDOWDECORATION=1` for newly launched applications
+  through Rift hotkeys and the Eidos launcher. The default `false` preserves
+  the inherited environment. Restart Rift to apply configuration changes. This
+  does not alter the compositor environment, already-running clients, or
+  decorations of non-Qt applications. Clients must honor the Qt variable;
+  D-Bus-activated or pre-existing application instances may not receive it.
 
 Existing `keys.conf`, `style.lua` and `widgets.lua` stay separate and unchanged.
 An invalid runtime config is reported in the log and leaves Rift on its
