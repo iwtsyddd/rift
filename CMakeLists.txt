@@ -244,6 +244,12 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/eidos_desktop_smoke.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
             add_test(NAME notification-rosewood COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/eidos_desktop_smoke.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift> --rich)
+            find_program(DBUS_DAEMON dbus-daemon)
+            if(DBUS_DAEMON)
+                add_test(NAME eidos-bus-reconnect COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/eidos_desktop_smoke.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift> --restart-bus)
+                set_tests_properties(eidos-bus-reconnect PROPERTIES TIMEOUT 45)
+            endif()
             set_tests_properties(eidos-desktop notification-rosewood PROPERTIES TIMEOUT 45)
         endif()
         add_test(NAME child-launch-environment COMMAND "${Python3_EXECUTABLE}"

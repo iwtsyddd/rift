@@ -110,6 +110,15 @@ static int closed(sd_bus_message*m,void*d,sd_bus_error*e) {
 int main(int argc,char** argv) {
     sd_bus* bus=NULL;
     assert(sd_bus_open_user(&bus)>=0);
+    if(argc>1 && strcmp(argv[1],"compete")==0) {
+        assert(sd_bus_request_name(bus,W,0)>0);
+        assert(sd_bus_request_name(bus,N,0)>0);
+        const char* owner=NULL;
+        assert(sd_bus_get_unique_name(bus,&owner)>=0);
+        printf("OWNER %s\n",owner);fflush(stdout);
+        for(;;) {int r=sd_bus_process(bus,NULL);if(r<0)return 1;if(r==0)assert(sd_bus_wait(bus,1000000)>=0);}
+    }
+
     const sd_bus_vtable t[]={SD_BUS_VTABLE_START(0),
         SD_BUS_PROPERTY("Status","s",status,0,SD_BUS_VTABLE_PROPERTY_CONST),
         SD_BUS_PROPERTY("IconPixmap","a(iiay)",pix,0,SD_BUS_VTABLE_PROPERTY_CONST),
@@ -166,7 +175,7 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
     (root/"tray.c").write_text(TRAY)
     sp.run(["cc","-std=c11",root/"tray.c","-lsystemd","-o",root/"tray"],check=True)
 
-    def case(nested, rich=False):
+    def case(nested, rich=False, restart=False):
         run=root/(("nested" if nested else "native")+("-rosewood" if rich else ""));run.mkdir(mode=0o700)
         env=dict(PATH=os.environ["PATH"],LANG="C.UTF-8",HOME=str(run),XDG_RUNTIME_DIR=str(run),
             XDG_CONFIG_HOME=str(run/"cfg"),XDG_CACHE_HOME=str(run/"cache"),
@@ -174,6 +183,8 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
             DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-bus"),
             DBUS_SESSION_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"],
             RIFT_QA_DUMP=str(run/"out.png"),RIFT_EIDOS_BUS="1")
+        if restart:
+            env["DBUS_SESSION_BUS_ADDRESS"]="unix:path="+str(run/"restart-bus")
         if "LD_LIBRARY_PATH" in os.environ:env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
         if node:
             env.update(RIFT_QA_RENDER_NODE=node,RIFT_RENDERER="vulkan",MESA_SHADER_CACHE_DISABLE="true",
@@ -193,7 +204,7 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
         alt=run/"outer-cfg/rift";alt.mkdir(parents=True)
         (alt/"keys.conf").write_text("screenshot=none\n")
         (alt/"style.lua").write_text("return {open_duration_ms=0,layout_duration_ms=0}")
-        ps=[];logs=[]
+        ps=[];logs=[];broker=None
         def start(tag,argv,e):
             f=run/tag; logs.append(f)
             with f.open("wb") as stream:p=sp.Popen(argv,stdin=sp.PIPE,stdout=stream,stderr=stream,env=e)
@@ -209,6 +220,22 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
         def bus(method,*args):
             return sp.check_output(["gdbus","call","--session","--dest","org.freedesktop.Notifications","--object-path",
                 "/org/freedesktop/Notifications","--method","org.freedesktop.Notifications."+method,*args],env=env,text=True,timeout=4)
+        def start_broker():
+            nonlocal broker
+            broker=sp.Popen(["dbus-daemon","--session","--nofork","--address="+env["DBUS_SESSION_BUS_ADDRESS"],
+                "--print-address=1"],stdout=sp.PIPE,stderr=sp.DEVNULL,env=env)
+            assert broker.stdout.readline().startswith(b"unix:path=")
+        def stop_broker():
+            nonlocal broker
+            if broker is not None:
+                broker.terminate();broker.wait(timeout=2);broker.stdout.close();broker=None
+        def owner(name):
+            try:
+                reply=sp.check_output(["gdbus","call","--session","--dest","org.freedesktop.DBus",
+                    "--object-path","/org/freedesktop/DBus","--method","org.freedesktop.DBus.GetNameOwner",name],
+                    env=env,text=True,timeout=1,stderr=sp.DEVNULL)
+                return re.search(r"'([^']+)'",reply)[1]
+            except (sp.CalledProcessError,sp.TimeoutExpired):return None
         def notify(app="Fixture", icon="", summary="Eidos smoke", body="Real D-Bus toast",
                    actions="['default','Open']", hints="{}", timeout="0"):
             reply=bus("Notify",app,"0",icon,summary,body,actions,hints,timeout)
@@ -246,6 +273,11 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
                 ww,hh,rgb=pixels(run/"out.png")
                 assert (ww,hh)==dims
                 return rgb
+            if restart:
+                # The compositor starts with no broker at all. Keyboard/clipboard
+                # above already work; start a private daemon on its configured path.
+                start_broker()
+                wait(lambda:owner("org.freedesktop.Notifications") and owner("org.kde.StatusNotifierWatcher"))
             tray,tlog=start("tray",[root/"tray"],env);wait(lambda:"READY" in tlog.read_text())
             time.sleep(.35)
             if rich:
@@ -324,6 +356,61 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
             assert len(coords)>3000,len(coords)
             x=min(x for x,y in coords);y=min(y for x,y in coords)
             x2=max(x for x,y in coords)
+            if restart:
+                # Leave a persistent toast and registered SNI on the dead bus.
+                ps.remove(tray);stop_broker();tray.wait(timeout=2)
+                time.sleep(.45);warp(w//2,h//2);gone=snap()
+                assert not any(px==0x1133dd for row in gone[28:] for px in row)
+                assert not any(px==0x17ed43 for row in gone[:28] for px in row)
+                off=len(log.read_text());click(x+30,y+20)
+                wait(lambda:"BTN 272 1" in log.read_text()[off:])
+                # Wait offline so the next connection attempts are backoff-limited.
+                # A pending reconnect must not prevent ordinary input.
+                def cpu_time():
+                    fields=Path(f"/proc/{parent.pid}/stat").read_text().rpartition(") ")[2].split()
+                    return (int(fields[11])+int(fields[12]))/os.sysconf("SC_CLK_TCK")
+                before_cpu=cpu_time();time.sleep(2)
+                print("Offline CPU seconds over two-second idle:",cpu_time()-before_cpu,flush=True)
+                off=len(log.read_text());key(30)
+                wait(lambda:"KEY 30 1" in log.read_text()[off:])
+                # A competitor already holding both names must retain them.
+                start_broker()
+                compete,clog=start("competitor",[root/"tray","compete"],env)
+                wait(lambda:"OWNER " in clog.read_text())
+                unique=re.search(r"OWNER (:[^\s]+)",clog.read_text())[1]
+                def registered_host():
+                    names=sp.check_output(["gdbus","call","--session","--dest","org.freedesktop.DBus",
+                        "--object-path","/org/freedesktop/DBus","--method","org.freedesktop.DBus.ListNames"],
+                        env=env,text=True,timeout=1)
+                    return f"org.kde.StatusNotifierHost-{parent.pid}-" in names
+                wait(registered_host)
+                assert owner("org.freedesktop.Notifications")==unique
+                assert owner("org.kde.StatusNotifierWatcher")==unique
+                ps.remove(compete);stop_broker();compete.wait(timeout=2)
+                time.sleep(.5)
+                start_broker()
+                wait(lambda:owner("org.freedesktop.Notifications") and owner("org.kde.StatusNotifierWatcher"))
+                tray,tlog=start("new-tray",[root/"tray","menu"],env);wait(lambda:"READY" in tlog.read_text())
+                ident=notify()
+                time.sleep(.3);warp(w//2,h//2);restored=snap()
+                assert sum(px==0x17ed43 for row in restored[:28] for px in row)>100
+                assert restored[y+2][x+2]==0x1133dd
+                click(x+30,y+20)
+                wait(lambda:f"INVOKED {ident} default" in tlog.read_text() and f"CLOSED {ident} 2" in tlog.read_text())
+                # Disconnect again with a pending retry, then stop within normal
+                # teardown bounds. The same fixture must not create another bus.
+                click(tx,ty,273);wait(lambda:"LAYOUT" in tlog.read_text())
+                time.sleep(.2);menu=snap()
+                menu_x=max(0,min(w-240,tx-120))
+                assert menu[32][menu_x+4]==0x171a21
+                ps.remove(tray);stop_broker();tray.wait(timeout=2)
+                time.sleep(.3);warp(w//2,h//2);gone=snap()
+                assert gone[32][menu_x+4]!=0x171a21
+                off=len(log.read_text());click(tx-80,50)
+                wait(lambda:"BTN 272 1" in log.read_text()[off:])
+                parent.terminate();assert parent.wait(timeout=2)==0
+                print("PASS",run.name,"missing broker at startup, stale toast/menu pixels and click-through, competitor owner retained, recovered actions, shutdown offline",flush=True)
+                return
             click(x+30,y+20)
             wait(lambda:f"INVOKED {ident} default" in tlog.read_text() and f"CLOSED {ident} 2" in tlog.read_text())
             warp(w//2,h//2);assert snap()[y+2][x+2]!=0x1133dd
@@ -386,6 +473,8 @@ with tempfile.TemporaryDirectory(prefix="rift-eidos-desktop-") as tmp:
                 if p.poll() is None:p.terminate()
                 try:p.wait(timeout=2)
                 except sp.TimeoutExpired:p.kill();p.wait()
+            stop_broker()
     rich="--rich" in sys.argv
-    case(False,rich)
-    if not node:case(True,rich) # Vulkan nested needs an external GPU-capable parent.
+    restart="--restart-bus" in sys.argv
+    case(False,rich,restart)
+    if not node and not restart:case(True,rich) # Vulkan nested needs an external GPU-capable parent.

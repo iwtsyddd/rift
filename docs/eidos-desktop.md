@@ -17,6 +17,11 @@ or claim host notifications. To test it use `dbus-run-session -- env RIFT_EIDOS_
 bus, other compositor functions still work. An already-running single-instance
 app stays on its original bus; portals, DND providers and service activation may work
 differently on a separate bus. Nothing installs, stops or replaces a host service.
+If that bus disconnects, Eidos clears its old tray icons, menus and notifications
+immediately. It retries the supplied bus address with an increasing delay (up to
+eight seconds), restoring services without replacing an existing owner. Apps
+must reconnect/register their own icons again; old notification actions are never
+replayed on a new bus.
 
 **Tray:** KDE StatusNotifierItem/AppIndicator icons sit before the right-hand status widgets.
 Rift provides a watcher if there isn't one, otherwise it registers as a host.

@@ -218,11 +218,22 @@ bool Session::run(bool native, std::string_view socket) {
     const char* bus_mode=std::getenv("RIFT_EIDOS_BUS");
     if (bus_mode ? std::string_view(bus_mode)=="1" : native) {
         auto* loop=wl_display_get_event_loop(display);
-        if(auto* bus=desktop_bus.open(loop)) {
-            tray.start(bus,[this]{refresh_status();paint_notices();});
-            notices.start(bus,loop,[this]{sync_notices();});
-            desktop_bus.arm();
-        }
+        desktop_bus.start(loop,[this,loop](sd_bus* bus){
+            if(bus) {
+                tray.start(bus,[this]{refresh_status();paint_notices();});
+                notices.start(bus,loop,[this]{sync_notices();});
+                return;
+            }
+            notices.stop();tray.stop();
+            // The new broker may reuse unique names and action IDs. Nothing
+            // from the old broker may remain visible or clickable.
+            toast_models.clear();toast_periods.clear();toast_ids.clear();
+            toast_cards.clear();toast_radii.clear();toast_hits.clear();tray_menu_hits.clear();
+            toast_animating=false;toast_dirty=true;panel_targets.tray.clear();
+            if(shutting_down)return;
+            if(graphics.toast)rift_output_toast(&graphics,nullptr,0,0,0,0);
+            refresh_status();
+        });
     }
     bind_output_hooks();
     if (native) native_output_added.connect<&Session::on_native_output>(graphics.output_added,this);
@@ -280,7 +291,7 @@ Session::~Session() {
     frame.reset(); resize.reset(); output_gone.reset();
     native_keys.stop();
     cancel_theme_reload();
-    notices.stop();tray.stop();desktop_bus.close();
+    desktop_bus.close();notices.stop();tray.stop();
     if (launcher_events) wl_event_source_remove(launcher_events);
     launcher.cancel_snapshot();
     if (widget_events) wl_event_source_remove(widget_events);
