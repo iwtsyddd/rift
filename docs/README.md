@@ -19,5 +19,6 @@
 ## Develop and verify
 
 - [Nested smoke test](nested-smoke.md): verify visible client frames, keyboard input, resize and shutdown.
-- [XDG lifecycle](xdg-lifecycle.md) and [soak tests](../tests/soak/README.md): window lifecycle and longer test runs.
+- [XDG lifecycle](xdg-lifecycle.md): tiled-edge hints and the window-manager capabilities Rift advertises to clients.
+- [Soak tests](../tests/soak/README.md): window lifecycle and longer test runs.
 - [Roadmap](roadmap.md): completed milestones and remaining work for daily use.
