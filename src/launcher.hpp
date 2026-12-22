@@ -30,7 +30,7 @@ public:
     void jump(bool last);
     // Reconcile keyboard scroll position with the actual number of painted rows.
     [[nodiscard]] std::size_t viewport(std::size_t rows);
-    bool launch(const std::string& display, std::string& error) const;
+    bool launch(const std::string& display, bool native, std::string& error) const;
     [[nodiscard]] std::size_t count() const { return tools.mode == SearchMode::apps ? matches.size() : tools.rows.size(); }
     [[nodiscard]] SearchMode mode() const { return tools.mode; }
     [[nodiscard]] std::string_view empty_hint() const;

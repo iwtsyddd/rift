@@ -227,7 +227,7 @@ void Session::launcher_key(xkb_keysym_t sym, uint32_t code) {
             break;
         }
         std::string error;
-        if (launcher.launch(socket_name,error)) { close_launcher(); return; }
+        if (launcher.launch(socket_name,graphics.native,error)) { close_launcher(); return; }
         if (!error.empty()) {
             std::fprintf(stderr,"rift: launcher: %s\n",error.c_str());
             launch_failed = true;

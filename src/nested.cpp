@@ -1,5 +1,6 @@
 #include "nested_session.hpp"
 #include "screenshot.h"
+#include "child_environment.hpp"
 #include "session_stats.h"
 #include "lifecycle.hpp"
 #include "nested.hpp"
@@ -14,19 +15,7 @@ void Session::spawn_command(const rift::Argv& command) {
     std::vector<char*> argv;
     for (const auto& a : command) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
-    std::string display_var = "WAYLAND_DISPLAY=" + socket_name;
-    char session_type[] = "XDG_SESSION_TYPE=wayland";
-    std::vector<char*> env;
-    for (auto v = environ; *v; ++v) {
-        std::string_view item(*v);
-        if (graphics.native && item.starts_with("XDG_SESSION_TYPE=")) continue;
-        if (!item.starts_with("WAYLAND_DISPLAY=") && !item.starts_with("WAYLAND_SOCKET=") &&
-            !item.starts_with("DISPLAY=") && !item.starts_with("XDG_ACTIVATION_TOKEN=") &&
-            !item.starts_with("DESKTOP_STARTUP_ID=")) env.push_back(*v);
-    }
-    if (graphics.native) env.push_back(session_type);
-    env.push_back(display_var.data());
-    env.push_back(nullptr);
+    auto env = rift::spawn_environment(socket_name, graphics.native);
     // Wayland's signal sources block signals in the compositor thread.
     posix_spawnattr_t attr;
     int err = posix_spawnattr_init(&attr);
@@ -36,7 +25,7 @@ void Session::spawn_command(const rift::Argv& command) {
         err = posix_spawnattr_setsigmask(&attr, &empty);
         if (!err) err = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSIGMASK);
         pid_t pid{};
-        if (!err) err = posix_spawnp(&pid, exe, nullptr, &attr, argv.data(), env.data());
+        if (!err) err = posix_spawnp(&pid, exe, nullptr, &attr, argv.data(), env.get());
         if (!err) children.push_back(pid);
         posix_spawnattr_destroy(&attr);
     }

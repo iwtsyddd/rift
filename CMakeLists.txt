@@ -246,6 +246,9 @@ if(BUILD_TESTING AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/eidos_desktop_smoke.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift> --rich)
             set_tests_properties(eidos-desktop notification-rosewood PROPERTIES TIMEOUT 45)
         endif()
+        add_test(NAME child-launch-environment COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/child_environment.py" $<TARGET_FILE:rift-native-fixture> $<TARGET_FILE:rift>)
+        set_tests_properties(child-launch-environment PROPERTIES TIMEOUT 25)
         add_test(NAME native-seat-simulation COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/native/seat.py" $<TARGET_FILE:rift-native-fixture>)
         set_tests_properties(native-seat-simulation PROPERTIES TIMEOUT 30)

@@ -102,7 +102,7 @@ int main(int argc,char** argv) {
     l.reset();l.append("ФИ"); CHECK(l.count()==2 && l.title(0)=="Alpha" && l.title(1)=="Beta");
     l.backspace();CHECK(l.query=="Ф");l.step(-1);CHECK(l.selected==1);
     entry(user/"beta.desktop","Name=Replaced\n");
-    std::string err; CHECK(!l.launch("nonexistent-rift",err) && !err.empty());
+    std::string err; CHECK(!l.launch("nonexistent-rift",false,err) && !err.empty());
     l.reset();l.append("practice");CHECK(l.count()==1 && l.title(0)=="Nested");
     l.reset();l.append("org.example.FP");CHECK(l.count()==1 && l.title(0)=="Flatpak export");
     l.reset();l.append("exec fallback");CHECK(l.count()==1);

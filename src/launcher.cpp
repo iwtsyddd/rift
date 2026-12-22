@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "child_environment.hpp"
 #include <gio/gdesktopappinfo.h>
 #include <algorithm>
 #include <csignal>
@@ -169,7 +170,7 @@ cairo_surface_t* Launcher::icon(std::size_t row) const {
     std::unique_ptr<char,decltype(&g_free)> name(g_desktop_app_info_get_string(catalog->entries[id].app.get(),"Icon"),g_free);
     return cache.emplace(id,name ? load_app_icon(name.get(),catalog->roots) : AppIcon{}).first->second.get();
 }
-bool Launcher::launch(const std::string& display, std::string& error) const {
+bool Launcher::launch(const std::string& display, bool native, std::string& error) const {
     if (mode()!=SearchMode::apps || matches.empty()) return false;
     const auto& entry = catalog->entries[matches[selected]];
     auto now=files::inspect(entry.root,"applications",entry.source,desktop_limit);
@@ -178,9 +179,10 @@ bool Launcher::launch(const std::string& display, std::string& error) const {
         return false;
     }
     std::unique_ptr<GAppLaunchContext, decltype(&g_object_unref)> context{g_app_launch_context_new(),g_object_unref};
-    for (const char* key : {"DISPLAY", "WAYLAND_SOCKET", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"})
-        g_app_launch_context_unsetenv(context.get(),key);
-    g_app_launch_context_setenv(context.get(),"WAYLAND_DISPLAY",display.c_str());
+    rift::child_environment(display, native, [&](const char* key, const char* value) {
+        if (value) g_app_launch_context_setenv(context.get(), key, value);
+        else g_app_launch_context_unsetenv(context.get(), key);
+    });
     GError* raw{};
     // Only the saved Desktop Entry supplies argv. The query never leaves Rift
     // and no shell is used to expand it. No desktop or process env is modified.
