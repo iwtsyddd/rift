@@ -73,6 +73,7 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
             DBUS_SYSTEM_BUS_ADDRESS="unix:path="+str(run/"no-bus"),DBUS_SESSION_BUS_ADDRESS="unix:path="+str(run/"no-bus"),
             RIFT_QA_DUMP=str(run/"out.png"),MESA_SHADER_CACHE_DISABLE="true")
         if "LD_LIBRARY_PATH" in os.environ: env["LD_LIBRARY_PATH"]=os.environ["LD_LIBRARY_PATH"]
+        if shutil.which("grim") and not args.stress: env["RIFT_FIXTURE_INSPECT_OUTPUT"]="1"
         if args.stress: env["RIFT_FIXTURE_OUTPUT"]="3840x2160"
         if gpu:
             env["RIFT_QA_RENDER_NODE"]=str(args.node)
@@ -136,20 +137,31 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                     ow,oh=dims if not nested else (800,600)
                     send(parent,f"warp {x/ow} {y/oh}\n".encode())
                     if action!=3: send(parent,f"button 0 272 {1 if action==1 else 0}\n".encode())
-            def region(reverse=False, verify_overlay=False):
+            def recolor(rgb):
+                offset=len(log.read_text()); cmd("frame-color "+rgb)
+                wait(lambda:"FRAME COLOR "+rgb in log.read_text()[offset:] and "COLOR FRAME DONE" in log.read_text()[offset:])
+            def region(reverse=False, change=False):
                 off=len(log.read_text()); begin_region()
                 ends=[(200,225),(700,375)]
                 if reverse: ends.reverse()
                 region_pointer(*ends[0],1);region_pointer(*ends[1],3)
-                if verify_overlay:
-                    # Only inspect this test's outer Wayland socket. No host input/output.
-                    def painted():
-                        sp.run(["grim",str(run/"overlay.png")],env=dict(env,WAYLAND_DISPLAY="qa-outer"),
-                               check=True,stdout=sp.DEVNULL,stderr=sp.DEVNULL,timeout=3)
-                        (ww,hh),data=raster(run/"overlay.png")
-                        def rgb(x,y): return int.from_bytes(data[(y*ww+x)*4:(y*ww+x+1)*4],"little")&0xffffff
-                        return rgb(200,260)==0x87abd6 and rgb(240,260)==0x993311 and rgb(130,260)!=0x993311
-                    wait(painted)
+                if change:
+                    # Key-up reaches the focused client after Rift has processed
+                    # the screenshot chord, regardless of relative frame clocks.
+                    wait(lambda:"KEY 29 0" in log.read_text()[off:])
+                    recolor("27d36b")
+                    if shutil.which("grim"):
+                        # Read the actual presented overlay on the private headless
+                        # output, not the crop buffer. All coordinates here are in
+                        # the parent output's space (also for the nested child).
+                        def painted():
+                            outer="qa-outer" if nested and gpu else f"rift-{parent.pid}"
+                            sp.run(["grim",str(run/"overlay.png")],env=dict(env,WAYLAND_DISPLAY=outer),
+                                   check=True,stdout=sp.DEVNULL,timeout=3)
+                            (ww,hh),data=raster(run/"overlay.png")
+                            def rgb(x,y): return int.from_bytes(data[(y*ww+x)*4:(y*ww+x+1)*4],"little")&0xffffff
+                            return rgb(200,260)==0x87abd6 and rgb(240,260)==0x993311 and rgb(130,260)!=0x993311
+                        wait(painted)
                 region_pointer(*ends[1],2)
                 wait(lambda:"MIME image/png" in log.read_text()[off:])
                 assert "KEY 31 " not in log.read_text()[off:] and "BTN 272 " not in log.read_text()[off:]
@@ -192,7 +204,11 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                     else: simple_snap()
                     phase(f"shot_{i+1}"); now=m(); peak=max(peak,now[0])
                     if gpu and i==2: warm_vram=now[3]
-                    if args.check_bound and gpu and i>=2: assert now[3]==warm_vram,(warm_vram,now)
+                    if args.check_bound and gpu and i>=2:
+                        # Clipboard publication can precede the live desktop's
+                        # restore frame. Let submitted GPU imports retire, but
+                        # never accept a new steady-state VRAM watermark.
+                        wait(lambda:m()[3]==warm_vram)
                     off=len(log.read_text()); cmd("dump"); wait(lambda:"DUMP DONE" in log.read_text()[off:])
                     if i%3==2:
                         off=len(log.read_text()); key(48); wait(lambda:"KEY 48 1" in log.read_text()[off:]); cmd("text")
@@ -219,12 +235,19 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
             # full screenshot. Texture, theme and any parent offset are unchanged.
             (fw,fh),full=raster()
             for reverse in [False,True]:
-                region(reverse,verify_overlay=not reverse and nested and gpu and shutil.which("grim"))
+                region(reverse,change=True)
                 off=len(log.read_text());cmd("dump");wait(lambda:"DUMP DONE" in log.read_text()[off:])
                 (rw,rh),part=raster()
                 assert (rw,rh)==(501,151),(name,dims,rw,rh)
                 start=full.find(part[:rw*4]); assert start>=0 and start%4==0,(name,"first row")
                 assert all(full[start+y*fw*4:start+(y*fw+rw)*4]==part[y*rw*4:(y+1)*rw*4] for y in range(rh)),name
+                # After the modal has gone the same client really is green.
+                # This catches a stopped event loop as well as a stale client.
+                snap()
+                oo=len(log.read_text());cmd("dump");wait(lambda:"DUMP DONE" in log.read_text()[oo:])
+                (ww,hh),live=raster(); i=(hh//3*ww+ww//4)*4
+                assert int.from_bytes(live[i:i+4],"little")&0xffffff==0x27d36b
+                recolor("993311")
             off=len(log.read_text()); begin_region(); region_pointer(220,225,1)
             if not (nested and gpu): send(parent,b"button 0 273 1\n")
             key(1);region_pointer(300,325,2)
@@ -249,6 +272,12 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                     # The desktop status panel may update between snapshots.
                     if ax==bx:
                         assert data==b"".join(full[(y*fw+ax)*4:(y*fw+ax+1)*4] for y in range(by,ay+1)),name
+                # A deliberate drag out and back selects one pixel, unlike a bare click.
+                off=len(log.read_text()); begin_region();region_pointer(240,260,1)
+                region_pointer(241,260,3);region_pointer(240,260,2)
+                wait(lambda:"MIME image/png" in log.read_text()[off:])
+                off=len(log.read_text());cmd("dump");wait(lambda:"DUMP DONE" in log.read_text()[off:])
+                size,data=raster();assert size==(1,1) and data==full[(260*fw+240)*4:(260*fw+241)*4]
                 off=len(log.read_text()); begin_region();region_pointer(200,225,1)
                 send(parent,b"active 0\nactive 1\n")
                 wait(lambda:"KENTER root" in log.read_text()[off:])
@@ -265,8 +294,12 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                 # A screenshot service and selection on the same display
                 # continue to work after the KMS output object was replaced.
                 off=len(log.read_text())
+                begin_region(); region_pointer(225,225,1)
+                wait(lambda:"KEY 29 0" in log.read_text()[off:])
                 send(parent,b"drop-output\nactive 0\nactive 1\nnew-output 800 600\n")
                 wait(lambda:"KENTER root" in log.read_text()[off:])
+                region_pointer(300,375,2);key(46);wait(lambda:"KEY 46 1" in log.read_text()[off:])
+                assert "MIME image/png" not in log.read_text()[off:]
                 snap()
                 assert dump("dump",False) != first
             if not nested:
@@ -293,7 +326,7 @@ with tempfile.TemporaryDirectory(prefix="rift-screenshot-") as tmp:
                 # The virtual parent logs every submitted child buffer (B).
                 time.sleep(.2);n=plog.read_text().count("\nB ");time.sleep(.25)
                 assert plog.read_text().count("\nB ")==n
-            print("PASS",name,dims,len(first),"bytes; full and cropped PNGs, exact reverse drag, modal cancel, normal shortcuts and clipboard transfers",flush=True)
+            print("PASS",name,dims,len(first),"bytes; full and cropped PNGs, frozen client recolor, exact reverse drag, modal cancel, normal shortcuts and clipboard transfers",flush=True)
         except Exception:
             for log in logs: print(log.name,log.read_text(errors="replace")[-3500:])
             raise

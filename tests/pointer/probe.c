@@ -416,6 +416,14 @@ int main(int argc, char **argv) {
             }
 #endif
 #ifdef RIFT_QA_CLIPBOARD
+            uint32_t next_color;
+            if (sscanf(cmd,"frame-color %x",&next_color)==1 && configured) {
+                color=next_color;
+                wl_callback_add_listener(wl_surface_frame(root),&color_listener,NULL);
+                draw(root,lastw,lasth,color);
+                wl_display_roundtrip(d);
+                printf("FRAME COLOR %06x\n",color);
+            }
             clip_command(cmd);
 #endif
             if (!strncmp(cmd, "pause", 5)) {

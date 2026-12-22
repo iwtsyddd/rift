@@ -179,7 +179,10 @@ overlays and pointer) as `image/png`. Paste it into an image-capable application
 in the same session. In nested mode this does not capture the host desktop or
 replace its clipboard; the host must pass the key to Rift. No image is saved.
 
-Press **Ctrl+Shift+S** and drag the left mouse button to copy just a rectangle.
+Press **Ctrl+Shift+S** to freeze a snapshot of Rift. Drag the left mouse
+button on that still image: even if a video changes underneath, the preview
+and the copied pixels come from the moment you pressed the shortcut.
+Applications keep running and the live desktop returns when selection ends.
 Release to copy an `image/png` to Rift’s clipboard. Press Escape or click
 without dragging to keep the previous clipboard. The surrounding screen dims;
 the outline uses the active border RGB from `style.lua`. Neither the outline

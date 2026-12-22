@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <math.h>
 #include <wlr/render/pass.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_scene.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -280,7 +281,9 @@ struct rift_screenshot {
     struct wlr_seat *seat;
     struct wl_listener changed;
     bool superseded;
-    bool cursor_locked, region, selecting, dragging;
+    bool cursor_locked, region, selecting, dragging, moved;
+    struct wlr_texture *preview;
+    struct wlr_buffer *snapshot;
     int x0,y0,x1,y1,ow,oh,mx,my;
     uint32_t accent;
     struct wl_event_source *event;
@@ -293,6 +296,8 @@ void rift_shot_finish(struct rift_output *g) {
     g->shot=NULL;
     wl_list_remove(&s->changed.link);
     if (s->cursor_locked && g->output) wlr_output_lock_software_cursors(g->output,false);
+    if (s->preview) wlr_texture_destroy(s->preview);
+    if (s->snapshot) wlr_buffer_drop(s->snapshot);
     if (s->event) wl_event_source_remove(s->event);
     if (s->hold) wlr_buffer_unlock(s->hold);
     if (s->job) job_unref(s->job);
@@ -333,7 +338,18 @@ static void request(struct rift_output *g,struct wl_display *d,struct wlr_seat *
     // Include the pointer on both hardware-cursor and software-cursor outputs.
     s->selecting=s->region=region; s->accent=accent;
     rift_output_size(g,&s->ow,&s->oh);
-    if (!region) { s->cursor_locked=true; wlr_output_lock_software_cursors(g->output,true); }
+    if (region) {
+        if (s->ow<=0 || s->oh<=0 || (uint64_t)s->ow*s->oh>PIXEL_LIMIT ||
+            g->output->scale!=1 || g->output->transform!=WL_OUTPUT_TRANSFORM_NORMAL ||
+            !(s->snapshot=rift_shot_snapshot(g,s->ow,s->oh)) ||
+            !(s->preview=wlr_texture_from_buffer(g->renderer,s->snapshot))) {
+            fputs("rift: unable to freeze screenshot; clipboard unchanged\n",stderr);
+            rift_shot_finish(g);
+            return;
+        }
+    }
+    s->cursor_locked=true;
+    wlr_output_lock_software_cursors(g->output,true);
     rift_damage_all(g);
 }
 void rift_shot_request(struct rift_output *g,struct wl_display *d,struct wlr_seat *seat) {
@@ -344,7 +360,7 @@ void rift_shot_begin_region(struct rift_output *g,struct wl_display *d,struct wl
 }
 bool rift_shot_selecting(const struct rift_output *g) { return g->shot && g->shot->selecting; }
 bool rift_shot_hide_cursor(const struct rift_output *g) {
-    return g->shot && g->shot->region && !g->shot->selecting && !g->shot->job;
+    return rift_shot_selecting(g);
 }
 // Both drag endpoints denote pixels. Thus the last row/column and 1px-wide
 // slivers remain reachable even on native devices clamped just below width.
@@ -367,11 +383,14 @@ void rift_shot_motion(struct rift_output *g,double x,double y) {
     if (!s->dragging) { rift_schedule_frame(g); return; }
     struct wlr_box old=crop(s);
     s->x1=nx; s->y1=ny;
+    if (s->x1!=s->x0 || s->y1!=s->y0) s->moved=true;
     struct wlr_box cur=crop(s);
     wlr_damage_ring_add_box(&g->viewport->damage_ring,&old);
     wlr_damage_ring_add_box(&g->viewport->damage_ring,&cur);
     rift_schedule_frame(g);
 }
+static void capture(struct rift_output *g,struct wlr_buffer *buf,
+                    struct wlr_drm_syncobj_timeline *timeline,uint64_t point);
 void rift_shot_button(struct rift_output *g,double x,double y,bool down) {
     struct rift_screenshot *s=g->shot;
     if (!s || !s->selecting) return;
@@ -381,9 +400,13 @@ void rift_shot_button(struct rift_output *g,double x,double y,bool down) {
         rift_damage_all(g);
     } else if (!down && s->dragging) {
         rift_shot_motion(g,x,y);
-        if (s->x0==s->x1 && s->y0==s->y1) { rift_shot_cancel_pending(g); return; }
+        if (!s->moved) { rift_shot_cancel_pending(g); return; }
         s->selecting=false;
-        rift_damage_all(g); // compose a clean frame before cropping
+        // Hide the modal immediately. Encode only the crop from the same
+        // immutable buffer, never from a later output frame.
+        wlr_texture_destroy(s->preview); s->preview=NULL;
+        rift_damage_all(g);
+        capture(g,s->snapshot,NULL,0);
     }
 }
 static void rect(struct wlr_render_pass *pass,pixman_region32_t *damage,struct wlr_render_color c,
@@ -391,9 +414,12 @@ static void rect(struct wlr_render_pass *pass,pixman_region32_t *damage,struct w
     if (w>0 && h>0) wlr_render_pass_add_rect(pass,&(struct wlr_render_rect_options){
         .box={x,y,w,h},.clip=damage,.color=c});
 }
-void rift_shot_paint(struct rift_output *g,struct wlr_render_pass *pass,pixman_region32_t *damage) {
+bool rift_shot_paint(struct rift_output *g,struct wlr_render_pass *pass,pixman_region32_t *damage) {
     const struct rift_screenshot *s=g->shot;
-    if (!s || !s->selecting) return;
+    if (!s || !s->selecting) return false;
+    wlr_render_pass_add_texture(pass,&(struct wlr_render_texture_options){
+        .texture=s->preview,.clip=damage,.dst_box={0,0,s->ow,s->oh},
+        .filter_mode=WLR_SCALE_FILTER_NEAREST,.blend_mode=WLR_RENDER_BLEND_MODE_NONE});
     struct wlr_render_color shade={0,0,0,.42f};
     if (!s->dragging) {
         rect(pass,damage,shade,0,0,s->ow,s->oh);
@@ -402,7 +428,7 @@ void rift_shot_paint(struct rift_output *g,struct wlr_render_pass *pass,pixman_r
         rect(pass,damage,ink,s->mx+4,s->my,7,1);
         rect(pass,damage,ink,s->mx,s->my-10,1,7);
         rect(pass,damage,ink,s->mx,s->my+4,1,7);
-        return;
+        return true;
     }
     struct wlr_box b=crop(s);
     rect(pass,damage,shade,0,0,s->ow,b.y);
@@ -415,11 +441,16 @@ void rift_shot_paint(struct rift_output *g,struct wlr_render_pass *pass,pixman_r
     rect(pass,damage,edge,b.x,b.y+b.height-1,b.width,1);
     rect(pass,damage,edge,b.x,b.y,1,b.height);
     rect(pass,damage,edge,b.x+b.width-1,b.y,1,b.height);
+    return true;
 }
 void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
     struct rift_screenshot *s=g->shot;
-    if (s->job || s->selecting) return;
-    struct wlr_buffer *buf=st ? st->buffer : NULL;
+    if (s->job || s->region) return;
+    capture(g,st ? st->buffer : NULL,st ? st->wait_timeline : NULL,st ? st->wait_point : 0);
+}
+static void capture(struct rift_output *g,struct wlr_buffer *buf,
+                    struct wlr_drm_syncobj_timeline *timeline,uint64_t point) {
+    struct rift_screenshot *s=g->shot;
     if (!buf || buf->width<=0 || buf->height<=0 ||
         (uint64_t)buf->width*buf->height>PIXEL_LIMIT) goto fail;
     struct job *j=calloc(1,sizeof(*j));
@@ -433,7 +464,6 @@ void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
             g->output->transform != WL_OUTPUT_TRANSFORM_NORMAL || g->output->scale != 1) goto fail;
         struct wlr_box box=crop(s);
         j->x=box.x; j->y=box.y; j->width=box.width; j->height=box.height;
-        rift_damage_all(g); // restore any software cursor omitted from the capture frame
     }
     if (wlr_renderer_is_pixman(g->renderer)) {
         void *map; size_t stride;
@@ -459,12 +489,15 @@ void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
         j->format=a.format;
         j->drm=fcntl(wlr_renderer_get_drm_fd(g->renderer),F_DUPFD_CLOEXEC,0);
         if (j->drm<0) goto fail;
-        if (st->wait_timeline && (j->fence=wlr_drm_syncobj_timeline_export_sync_file(st->wait_timeline,st->wait_point))<0) goto fail;
-        s->hold=wlr_buffer_lock(buf);
+        if (timeline && (j->fence=wlr_drm_syncobj_timeline_export_sync_file(timeline,point))<0) goto fail;
+        // The private snapshot cannot be recycled. Only ordinary output
+        // captures need to keep a swapchain slot locked while reading.
+        if (!s->snapshot) s->hold=wlr_buffer_lock(buf);
 #else
         goto fail;
 #endif
     }
+    if (s->snapshot) { wlr_buffer_drop(s->snapshot); s->snapshot=NULL; }
     if (s->cursor_locked) { wlr_output_lock_software_cursors(g->output,false); s->cursor_locked=false; }
     j->event=eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK);
     if (j->event < 0 || !(s->event=wl_event_loop_add_fd(wl_display_get_event_loop(s->display),j->event,WL_EVENT_READABLE,completed,g))) goto fail;

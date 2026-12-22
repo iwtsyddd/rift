@@ -4,6 +4,12 @@ static struct wl_data_device *device;
 static struct wl_data_offer *selection;
 static uint32_t clip_serial;
 static int holding = -1;
+static void color_frame(void *data,struct wl_callback *cb,uint32_t msec) {
+    (void)data;(void)msec;
+    wl_callback_destroy(cb);
+    puts("COLOR FRAME DONE");
+}
+static const struct wl_callback_listener color_listener={.done=color_frame};
 static void mime(void *data, struct wl_data_offer *o, const char *type) { printf("MIME %s\n",type); }
 static const struct wl_data_offer_listener types = {.offer = mime};
 static void offer(void *data, struct wl_data_device *dev, struct wl_data_offer *o) {

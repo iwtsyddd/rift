@@ -9,6 +9,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <wlr/backend/headless.h>
+#include <wlr/types/wlr_screencopy_v1.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/interfaces/wlr_pointer.h>
 
@@ -127,6 +130,11 @@ bool rift_native_set_mode(struct wlr_output *out, struct wlr_output_state *state
     return true;
 }
 bool rift_native_start_input(struct rift_output *g) {
+    // Only the private headless fixture offers a visual oracle for the PNG
+    // test; no capture interface is added to the compositor executable.
+    if (getenv("RIFT_FIXTURE_INSPECT_OUTPUT") &&
+        (!wlr_screencopy_manager_v1_create(g->layout->display) ||
+         !wlr_xdg_output_manager_v1_create(g->layout->display,g->layout))) return false;
     setvbuf(stdin,NULL,_IONBF,0);
     if (!getenv("RIFT_FIXTURE_NO_KEYBOARD")) attach(g,true,0);
     attach(g,false,0);
