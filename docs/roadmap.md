@@ -54,7 +54,8 @@ Hyprland specifically.
   eligible single-window role recreation within the same Wayland connection.
   Tiled state and supported WM capabilities are advertised to clients; an
   opt-in Qt Wayland decoration setting applies only to child launches.
-  See [floating windows](floating.md) and [runtime settings](config.md).
+  See [floating windows](floating.md), [runtime settings](config.md) and the
+  [XDG capability details](xdg-lifecycle.md#tiled-state-and-capabilities).
 - **Trusted widget adapters.** Python adapters receive the non-empty session
   bus address when configured, allowing reviewed MPRIS widgets to see players
   on the same bus. They remain opt-in and run with the user's permissions.
