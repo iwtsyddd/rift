@@ -125,6 +125,24 @@ with tempfile.TemporaryDirectory(prefix="rift-scroll-qa-") as tmp:
             assert "PRESENTED 5 " not in log.read_text()
             send(client,b"uncover-root\n");wait(lambda:"UNCOVER" in log.read_text())
             send(client,b"feedback-root\n");wait(lambda:"PRESENTED 6 " in log.read_text())
+            send(client,b"translucent-cover\n");wait(lambda:"TRANSCOVER" in log.read_text())
+            send(client,b"feedback-root\n");wait(lambda:"PRESENTED 7 " in log.read_text())
+            assert "DISCARDED 7" not in log.read_text()
+            send(client,b"opaque-claim\n");wait(lambda:"OPAQUECLAIM" in log.read_text())
+            send(client,b"feedback-root\n");wait(lambda:"DISCARDED 8" in log.read_text())
+            assert "PRESENTED 8 " not in log.read_text()
+            send(client,b"uncover-root\n");wait(lambda:log.read_text().count("UNCOVER")==2)
+            if not nested and not gpu:
+                for mode,ticket,event in [(0,9,"PRESENTED"),(1,10,"DISCARDED"),(2,11,"PRESENTED")]:
+                    send(outer,f"feedback-toast {mode}\n".encode())
+                    wait(lambda:f"ack feedback-toast {mode}" in olog.read_text())
+                    send(client,b"feedback-root\n")
+                    wait(lambda:f"{event} {ticket}" in log.read_text())
+                    opposite="DISCARDED" if event=="PRESENTED" else "PRESENTED"
+                    assert f"{opposite} {ticket}" not in log.read_text()
+                send(outer,b"feedback-toast-clear\n")
+                wait(lambda:"ack feedback-toast-clear" in olog.read_text())
+            print("PASS",name,"ARGB translucency and opaque declarations / toast atlas feedback (native)",flush=True)
             peers=[log]
             if args.workload:
                 for i in range(3):

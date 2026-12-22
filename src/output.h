@@ -36,6 +36,7 @@ struct rift_output {
     struct wlr_output *output;
     struct wlr_scene_output *viewport;
     struct wlr_texture *panel, *overlay, *wallpaper;
+    pixman_region32_t *panel_opaque, *overlay_opaque, *toast_opaque;
     uint32_t wallpaper_color;
     bool wallpaper_hidden;
     bool transformed_popup; // last paint included an unclipped popup in an animation

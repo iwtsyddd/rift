@@ -46,18 +46,75 @@ static struct feedback_sample *feedback_take(struct wlr_surface *surface) {
     return s;
 }
 
-static void feedback_coverage(struct wl_list *list, struct feedback_sample *current,
-        struct wlr_box dst,const pixman_region32_t *clip,float opacity) {
-    if (!current && (wl_list_empty(list) || opacity<1.f)) return;
+// A sampled destination can contribute even when its pixels are translucent.
+// Only a proven opaque region can erase earlier clients' visible coverage.
+static void feedback_coverage_masked(struct wl_list *list, struct feedback_sample *current,
+        struct wlr_box dst,const pixman_region32_t *clip,float opacity,
+        bool fully_opaque,const pixman_region32_t *opaque) {
+    bool occludes=opacity>=1.f && (fully_opaque || opaque) && !wl_list_empty(list);
+    if (!current && !occludes) return;
     pixman_region32_t covered;
     pixman_region32_init_rect(&covered,dst.x,dst.y,dst.width,dst.height);
     if (clip) pixman_region32_intersect(&covered,&covered,clip);
-    if (opacity>=1.f) {
+    if (current) pixman_region32_union(&current->area,&current->area,&covered);
+    if (occludes) {
+        if (!fully_opaque) pixman_region32_intersect(&covered,&covered,opaque);
         struct feedback_sample *s;
         wl_list_for_each(s,list,link) pixman_region32_subtract(&s->area,&s->area,&covered);
     }
-    if (current) pixman_region32_union(&current->area,&current->area,&covered);
     pixman_region32_fini(&covered);
+}
+
+static void feedback_coverage(struct wl_list *list, struct feedback_sample *current,
+        struct wlr_box dst,const pixman_region32_t *clip,float opacity) {
+    feedback_coverage_masked(list,current,dst,clip,opacity,true,NULL);
+}
+
+// Upload-time pixel scan for compositor-owned ARGB strips. Keep a bounded
+// run list, merge it into a region once, and never read GPU pixels back.
+// On allocation failure or pathological fragmentation conservatively decline
+// to declare the strip opaque rather than inventing opaque pixels.
+static pixman_region32_t *feedback_strip_mask(const uint32_t *pixels,int w,int h) {
+    if (!pixels || w<=0 || h<=0) return NULL;
+    enum { max_runs=8192 };
+    pixman_box32_t *runs=NULL;
+    unsigned n=0, cap=0;
+    for (int y=0;y<h;++y) {
+        const uint32_t *row=pixels+(size_t)y*w;
+        for(int x=0;x<w;) {
+            while(x<w && (row[x]>>24)!=255)++x;
+            const int begin=x;
+            while(x<w && (row[x]>>24)==255)++x;
+            if(begin==x)break;
+            if(n==max_runs){free(runs);return NULL;}
+            if(n==cap){
+                unsigned next=cap?cap*2:64;
+                pixman_box32_t *r=realloc(runs,next*sizeof(*r));
+                if(!r){free(runs);return NULL;}
+                runs=r;cap=next;
+            }
+            runs[n++]=(pixman_box32_t){begin,y,x,y+1};
+        }
+    }
+    pixman_region32_t *out=n?malloc(sizeof(*out)):NULL;
+    if(out && !pixman_region32_init_rects(out,runs,n)){
+        pixman_region32_fini(out);free(out);out=NULL;
+    }
+    free(runs);
+    return out;
+}
+static void feedback_strip_free(pixman_region32_t **mask) {
+    if(*mask){pixman_region32_fini(*mask);free(*mask);*mask=NULL;}
+}
+static void feedback_strip_cover(struct wl_list *list,const pixman_region32_t *mask,
+        struct wlr_box src,struct wlr_box dst,const pixman_region32_t *clip,float opacity) {
+    if(!mask || opacity<1.f || wl_list_empty(list))return;
+    pixman_region32_t area;
+    pixman_region32_init_rect(&area,src.x,src.y,src.width,src.height);
+    pixman_region32_intersect(&area,&area,mask);
+    pixman_region32_translate(&area,dst.x-src.x,dst.y-src.y);
+    feedback_coverage_masked(list,NULL,dst,clip,opacity,false,&area);
+    pixman_region32_fini(&area);
 }
 
 static void feedback_arm(struct wl_list *list,struct wlr_output *out,bool submitted) {

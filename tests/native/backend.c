@@ -75,6 +75,22 @@ static int command(int fd, uint32_t mask, void *data) {
     } else if (!strncmp(line,"scroll",6) && mouse[0]) {
         struct wlr_pointer_axis_event e={.time_msec=105,.pointer=mice,.delta=15,.delta_discrete=120};
         wl_signal_emit_mutable(&mice[0].events.axis,&e); wl_signal_emit_mutable(&mice[0].events.frame,mice);
+    } else if (sscanf(line,"feedback-toast %u",&v)==1 && v<=2 && g->output) {
+        // Test the production atlas upload and translated/cropped card draw
+        // without relying on notification placement or the host D-Bus service.
+        int w=0,h=0;rift_output_size(g,&w,&h);
+        uint32_t *pixels=calloc((size_t)(w+2)*h,sizeof(*pixels));
+        if(pixels){
+            for(int y=0;y<h;++y)for(int x=1;x<=w;++x)
+                pixels[(size_t)y*(w+2)+x]=v==0?0x80200010:0xff8822ff;
+            if(rift_output_toast(g,pixels,w+2,h,0,0)){
+                struct rift_toast_part part={1,0,w,h,0,0,0,v==2?.5f:1.f};
+                rift_output_toast_parts(g,&part,1);
+            }
+            free(pixels);
+        }
+    } else if (!strncmp(line,"feedback-toast-clear",20) && g->output) {
+        rift_output_toast(g,NULL,0,0,0,0);
     } else if (!strncmp(line,"reject-present",14)) {
         reject_commit=true; rift_damage_all(g);
     } else if (!strncmp(line,"drop-output",11)) {

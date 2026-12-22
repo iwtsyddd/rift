@@ -217,7 +217,7 @@ static void global_remove(void *unused, struct wl_registry *r, uint32_t name) {
 static const struct wl_registry_listener reg = {.global = global,.global_remove=global_remove};
 static void release(void *_, struct wl_buffer *b) { wl_buffer_destroy(b); }
 static const struct wl_buffer_listener bl = {.release = release};
-static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {
+static void draw_format(struct wl_surface *s, int width, int height, uint32_t argb,uint32_t format) {
     assert(width > 0 && height > 0 && width < 8000 && height < 5000);
     int fd = memfd_create("rift-fixture", 0), len = width * height * 4;
     assert(fd >= 0 && ftruncate(fd, len) == 0);
@@ -237,7 +237,7 @@ static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {
     munmap(p, len);
     struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, len);
     struct wl_buffer *b =
-        wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, WL_SHM_FORMAT_XRGB8888);
+        wl_shm_pool_create_buffer(pool, 0, width, height, width * 4, format);
     wl_buffer_add_listener(b, &bl, NULL);
     wl_shm_pool_destroy(pool);
     close(fd);
@@ -245,6 +245,9 @@ static void draw(struct wl_surface *s, int width, int height, uint32_t argb) {
     wl_surface_damage(s, 0, 0, width, height);
     wl_surface_commit(s);
     printf("COMMIT %s %dx%d\n", s == root ? "root" : "menu", width, height);
+}
+static void draw(struct wl_surface *s,int width,int height,uint32_t argb) {
+    draw_format(s,width,height,argb,WL_SHM_FORMAT_XRGB8888);
 }
 static void cfg(void *unused, struct xdg_surface *s, uint32_t serial) {
     xdg_surface_ack_configure(s, serial);
@@ -344,6 +347,20 @@ int main(int argc, char **argv) {
             if (!fgets(cmd, sizeof cmd, stdin))
                 return 0;
 #ifdef RIFT_TEST_PRESENTATION
+            if (!strncmp(cmd,"translucent-cover",17)) {
+                sub=wl_compositor_create_surface(com);
+                pace_cover=wl_subcompositor_get_subsurface(subcom,sub,root);
+                wl_subsurface_set_position(pace_cover,0,0);
+                draw_format(sub,w,h,0x80200010,WL_SHM_FORMAT_ARGB8888);
+                wl_surface_commit(root);puts("TRANSCOVER");
+            }
+            if (!strncmp(cmd,"opaque-claim",12)) {
+                struct wl_region *opaque=wl_compositor_create_region(com);
+                wl_region_add(opaque,0,0,w,h);
+                wl_surface_set_opaque_region(sub,opaque);wl_region_destroy(opaque);
+                draw_format(sub,w,h,0xff8822ff,WL_SHM_FORMAT_ARGB8888);
+                wl_surface_commit(root);puts("OPAQUECLAIM");
+            }
             if (!strncmp(cmd,"cover-root",10)) {
                 sub=wl_compositor_create_surface(com);
                 pace_cover=wl_subcompositor_get_subsurface(subcom,sub,root);

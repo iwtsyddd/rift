@@ -31,6 +31,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_xdg_shell.h>
+#include "presented.h"
 
 static bool init_renderer(struct rift_output *g, struct wl_display *d, const char *name) {
     if (!name || !*name || strcmp(name, "pixman") == 0) {
@@ -170,8 +171,10 @@ void rift_output_detach(struct rift_output *g) {
     g->scroll_stats=NULL;
     if (g->overlay) wlr_texture_destroy(g->overlay);
     g->overlay=NULL;
+    feedback_strip_free(&g->overlay_opaque);
     if(g->toast) wlr_texture_destroy(g->toast);
     g->toast=NULL;g->toast_count=0;
+    feedback_strip_free(&g->toast_opaque);
     g->overlay_x=g->overlay_y=g->overlay_w=g->overlay_h=0;
     g->transformed_popup=false;
     g->present_rejected=false;
@@ -520,14 +523,14 @@ bool rift_surface_coords(struct wlr_surface *s, double *x, double *y) {
     *y -= oy + ly - xdg->geometry.y;
     return true;
 }
-#include "presented.h"
 struct paint {
     struct wl_list feedback;
     struct feedback_sample *current;
     struct wlr_render_pass *pass;
     const pixman_region32_t *damage;
     struct rift_window_scene *win;
-    bool content;
+    bool content, surface_opaque;
+    const pixman_region32_t *surface_opaque_part;
 };
 static float border_alpha(const struct rift_window_scene *win) {
     return (win->border_color & 255) / 255.f * win->opacity;
@@ -537,7 +540,8 @@ static bool hits_dst(const pixman_region32_t *clip, struct wlr_box dst) {
     return pixman_region32_contains_rectangle(clip, &box) != PIXMAN_REGION_OUT;
 }
 static void add_texture(struct paint *p, const struct wlr_render_texture_options *opt) {
-    feedback_coverage(&p->feedback,p->current,opt->dst_box,opt->clip,*opt->alpha);
+    feedback_coverage_masked(&p->feedback,p->current,opt->dst_box,opt->clip,*opt->alpha,
+        p->surface_opaque,p->surface_opaque_part);
     wlr_render_pass_add_texture(p->pass,opt);
 }
 static bool paint_texture(struct paint *p, struct wlr_render_texture_options opt) {
@@ -587,12 +591,31 @@ static void paint_surface(struct wlr_scene_buffer *buf, int x, int y, void *data
     if (w > 0 && h > 0) {
         if (p->content) remember_root(p->win,ss,buf,(struct wlr_box){left,top,w,h},alpha);
         p->current=feedback_take(ss->surface);
+        // The surface-local opaque region includes format-implied opacity
+        // (e.g. XRGB) and protocol-declared opaque pixels. A globally opaque
+        // draw does not imply the texture is opaque. For partial regions only
+        // translate at exact logical size; decline to subtract during scaling.
+        pixman_region32_t part;
+        const struct wlr_surface *surface=ss->surface;
+        if(alpha>=1.f && !wl_list_empty(&p->feedback)) {
+            const pixman_box32_t bounds={0,0,surface->current.width,surface->current.height};
+            p->surface_opaque=pixman_region32_contains_rectangle(&surface->opaque_region,&bounds)==PIXMAN_REGION_IN;
+            if(!p->surface_opaque && scale==1. && w==bounds.x2 && h==bounds.y2 &&
+                    pixman_region32_not_empty(&surface->opaque_region)) {
+                pixman_region32_init(&part);
+                pixman_region32_copy(&part,&surface->opaque_region);
+                pixman_region32_translate(&part,left,top);
+                p->surface_opaque_part=&part;
+            }
+        }
         paint_texture(p, (struct wlr_render_texture_options){
             .texture = tex, .src_box = buf->src_box,
             .dst_box = {left, top, w, h},
             .alpha = &alpha, .filter_mode = buf->filter_mode,
             .transform = wlr_output_transform_invert(buf->transform),
         });
+        p->surface_opaque=false;
+        if(p->surface_opaque_part){pixman_region32_fini(&part);p->surface_opaque_part=NULL;}
         if (p->current) {
             wl_list_insert(&p->feedback,&p->current->link);
             p->current=NULL;
@@ -695,7 +718,7 @@ static void paint_drop_outline(struct rift_output *g, struct paint *p) {
 }
 // Build before swapping: a failed upload leaves the previous strip intact.
 static bool replace_strip(struct rift_output *g, struct wlr_texture **tex,
-        const uint32_t *argb, struct wlr_box old, struct wlr_box next_box) {
+        pixman_region32_t **opaque,const uint32_t *argb, struct wlr_box old, struct wlr_box next_box) {
     struct wlr_texture *next = argb ? wlr_texture_from_pixels(g->renderer,
         DRM_FORMAT_ARGB8888, next_box.width * 4, next_box.width, next_box.height, argb) : NULL;
     if (argb && !next) return false;
@@ -705,12 +728,14 @@ static bool replace_strip(struct rift_output *g, struct wlr_texture **tex,
         wlr_texture_destroy(*tex);
     }
     *tex = next;
+    feedback_strip_free(opaque);
+    *opaque=feedback_strip_mask(argb,next_box.width,next_box.height);
     if (next) wlr_damage_ring_add_box(ring, &next_box);
     wlr_output_schedule_frame(g->output);
     return true;
 }
 bool rift_output_panel(struct rift_output *g, const uint32_t *argb, int w, int h, int y) {
-    if (!replace_strip(g, &g->panel, argb, (struct wlr_box){0,g->panel_y,g->panel_w,g->panel_h},
+    if (!replace_strip(g, &g->panel, &g->panel_opaque,argb, (struct wlr_box){0,g->panel_y,g->panel_w,g->panel_h},
             (struct wlr_box){0,y,w,h})) return false;
     g->panel_y = y; g->panel_w = w; g->panel_h = h;
     return true;
@@ -752,7 +777,7 @@ int rift_toast_at(const struct rift_output *g,double x,double y) {
 }
 bool rift_output_toast(struct rift_output *g,const uint32_t *argb,int w,int h,int x,int y) {
     damage_toast_parts(g);
-    if (!replace_strip(g,&g->toast,argb,(struct wlr_box){g->toast_x,g->toast_y,g->toast_w,g->toast_h},
+    if (!replace_strip(g,&g->toast,&g->toast_opaque,argb,(struct wlr_box){g->toast_x,g->toast_y,g->toast_w,g->toast_h},
                        (struct wlr_box){x,y,w,h})) return false;
     g->toast_x=x;g->toast_y=y;g->toast_w=w;g->toast_h=h;
     g->toast_count=argb?1:0;
@@ -760,7 +785,7 @@ bool rift_output_toast(struct rift_output *g,const uint32_t *argb,int w,int h,in
     return true;
 }
 bool rift_output_overlay(struct rift_output *g, const uint32_t *argb, int w, int h, int x, int y) {
-    if (!replace_strip(g, &g->overlay, argb, (struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},
+    if (!replace_strip(g, &g->overlay, &g->overlay_opaque,argb, (struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},
             (struct wlr_box){x,y,w,h})) return false;
     g->overlay_x = x; g->overlay_y = y; g->overlay_w = w; g->overlay_h = h;
     return true;
@@ -908,12 +933,14 @@ static bool paint_output(struct rift_output *g) {
         paint_windows(g, &p);
         paint_ghosts(g,pass,&damage);
         paint_drop_outline(g,&p);
-        if (!wl_list_empty(&p.feedback)) {
-            for (struct rift_ghost *gh=g->ghosts;gh;gh=gh->next)
-                if(gh->buf->texture) feedback_coverage(&p.feedback,NULL,gh->tile,&damage,gh->alpha);
-            if(g->panel) feedback_coverage(&p.feedback,NULL,(struct wlr_box){0,g->panel_y,g->panel_w,g->panel_h},&damage,1);
-            if(g->overlay) feedback_coverage(&p.feedback,NULL,(struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},&damage,g->overlay_opacity);
-        }
+        // A ghost/effect can have per-pixel transparency and no retained
+        // CPU opacity map. Never assume they erase lower presentation samples.
+        if (g->panel) feedback_strip_cover(&p.feedback,g->panel_opaque,
+            (struct wlr_box){0,0,g->panel_w,g->panel_h},
+            (struct wlr_box){0,g->panel_y,g->panel_w,g->panel_h},&damage,1);
+        if (g->overlay) feedback_strip_cover(&p.feedback,g->overlay_opaque,
+            (struct wlr_box){0,0,g->overlay_w,g->overlay_h},
+            (struct wlr_box){g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h},&damage,g->overlay_opacity);
         if (g->panel) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->panel, .dst_box = {0, g->panel_y, g->panel_w, g->panel_h}, .clip = &damage,
         });
@@ -923,6 +950,9 @@ static bool paint_output(struct rift_output *g) {
         if (g->toast) for(unsigned i=0;i<g->toast_count;++i) {
             const struct rift_toast_part *t=&g->toast_parts[i];
             if(t->alpha<=0)continue;
+            feedback_strip_cover(&p.feedback,g->toast_opaque,
+                (struct wlr_box){t->sx,t->sy,t->w,t->h},
+                (struct wlr_box){t->x,t->y,t->w,t->h},&damage,t->alpha);
             wlr_render_pass_add_texture(pass,&(struct wlr_render_texture_options){
                 .texture=g->toast,.alpha=&t->alpha,.src_box={t->sx,t->sy,t->w,t->h},
                 .dst_box={t->x,t->y,t->w,t->h},.clip=&damage,
@@ -1011,6 +1041,9 @@ void rift_output_finish(struct rift_output *g) {
     if (g->panel) wlr_texture_destroy(g->panel);
     if (g->toast) wlr_texture_destroy(g->toast);
     if (g->overlay) wlr_texture_destroy(g->overlay);
+    feedback_strip_free(&g->panel_opaque);
+    feedback_strip_free(&g->overlay_opaque);
+    feedback_strip_free(&g->toast_opaque);
     if (g->scene) wlr_scene_node_destroy(&g->scene->tree.node);
     if (g->layout) wlr_output_layout_destroy(g->layout);
     if (g->backend) wlr_backend_destroy(g->backend);
