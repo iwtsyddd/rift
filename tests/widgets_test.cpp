@@ -1,6 +1,7 @@
 #include "widgets.hpp"
 #include "widget_service.hpp"
 #include "eidos.hpp"
+#include <cstdlib>
 #include <chrono>
 #include <atomic>
 #include <filesystem>
@@ -254,7 +255,16 @@ void adapters(const fs::path& dir) {
     CHECK(!python_sample("print('x'*30000)"));
     CHECK(!python_sample("print('multiple\\nlines')"));
     CHECK(!python_sample("import sys; sys.exit(2)"));
-    CHECK(python_sample("import os;print('OK' if len(os.environ)<=3 else 'leak')")=="OK");
+    CHECK(setenv("RIFT_WIDGET_TEST_SECRET","not for widgets",1) == 0);
+    CHECK(setenv("DBUS_SESSION_BUS_ADDRESS","unix:path=/tmp/rift-widget-test",1) == 0);
+    CHECK(python_sample("import os;print('OK' if os.environ.get('DBUS_SESSION_BUS_ADDRESS')"
+        "=='unix:path=/tmp/rift-widget-test' and 'RIFT_WIDGET_TEST_SECRET' not in os.environ"
+        " and os.environ.get('PATH')=='/usr/bin' and os.environ.get('LANG')=='C.UTF-8' else 'leak')")=="OK");
+    CHECK(setenv("DBUS_SESSION_BUS_ADDRESS","",1) == 0);
+    CHECK(python_sample("import os;print('OK' if 'DBUS_SESSION_BUS_ADDRESS' not in os.environ"
+        " and 'RIFT_WIDGET_TEST_SECRET' not in os.environ else 'leak')")=="OK");
+    CHECK(unsetenv("RIFT_WIDGET_TEST_SECRET") == 0);
+    CHECK(unsetenv("DBUS_SESSION_BUS_ADDRESS") == 0);
 #endif
     auto config = dir/"widgets.lua", adapter = dir/"widgets"/"meter.py", sentinel = dir/"ran";
     put(adapter,"from pathlib import Path\nPath('"+sentinel.string()+"').touch()\nprint('test')\n");

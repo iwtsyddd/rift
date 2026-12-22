@@ -72,8 +72,11 @@ files owned by you and not group/world writable; final symlinks are rejected. Th
 Only a .py basename is accepted. At most two adapters run per sample, serially
 in a worker outside the Wayland event loop. Python 3 is optional; the fixed
 `/usr/bin/python3` runs in isolated mode with site and bytecode disabled,
-no shell, no application environment, no inherited application descriptors,
-and no installer. Print one UTF-8 line of at most 96 bytes, optionally followed
+no shell, no inherited application descriptors, and no installer. The
+adapter receives fixed `PATH` and `LANG` plus Rift’s nonempty
+`DBUS_SESSION_BUS_ADDRESS`, if set, so a trusted MPRIS widget can see
+players on the same session bus. Other application environment variables
+are not inherited. Print one UTF-8 line of at most 96 bytes, optionally followed
 by one newline. Default interval 30s; valid 5..3600s. A failing/disabled/
 overlong adapter shows the configured placeholder (or ?) instead of stale data.
 The worker limits stdout and terminates the child process group after 500 ms.

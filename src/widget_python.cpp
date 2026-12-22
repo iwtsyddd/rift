@@ -1,6 +1,7 @@
 #include "widgets.hpp"
 #include <cerrno>
 #include <csignal>
+#include <cstdlib>
 #include <fcntl.h>
 #include <poll.h>
 #include <spawn.h>
@@ -30,7 +31,10 @@ pid_t spawn(int source, int out) {
     char bin[] = "/usr/bin/python3", isolated[] = "-ISB", script[] = "-";
     char path[] = "PATH=/usr/bin", lang[] = "LANG=C.UTF-8";
     char* argv[]{bin,isolated,script,nullptr};
-    char* env[]{path,lang,nullptr};
+    std::string bus;
+    if (const char* address = std::getenv("DBUS_SESSION_BUS_ADDRESS"); address && *address)
+        bus = std::string("DBUS_SESSION_BUS_ADDRESS=") + address;
+    char* env[]{path,lang,bus.empty() ? nullptr : bus.data(),nullptr};
     posix_spawnattr_t attr;
     if (posix_spawnattr_init(&attr)) return -1;
     posix_spawn_file_actions_t actions;
