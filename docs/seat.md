@@ -186,6 +186,8 @@ the outline uses the active border RGB from `style.lua`. Neither the outline
 nor the pointer is in the cropped PNG. Focus loss and output changes cancel
 the selection. No screenshot is written to disk. When nested, the host must
 pass the shortcut through; only clients inside Rift see this clipboard.
+Region mapping currently supports only a normal, scale-1 output; other output
+transforms and scales are not supported.
 
 In `keys.conf`, `screenshot_region = Ctrl+Shift+s` is the default.
 Set it to `Mod+F9` to rebind it or `none` to give the chord back to apps.

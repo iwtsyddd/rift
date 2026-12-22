@@ -69,8 +69,9 @@ time; the next evaluation is requested on a backend frame event only while
 needed. The stable presentation-time global lets clients request real
 presentation feedback for a sampled surface; custom rendering must mark the
 actual surface before committing the output, including popups. A completely covered sampled rectangle is not reported as
-presented. Coverage is conservative for transparent textures and overlays;
-Rift never waits for a pixel readback to answer a timing request. A failed
+presented. Only proven opaque pixels can erase an earlier client's covered
+area; transparent or uncertain regions do not. Rift never waits for a pixel
+readback to answer a timing request. A failed
 output commit immediately discards its pending feedback. This does not
 replace Wayland frame callbacks or change scroll deltas.
 

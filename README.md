@@ -5,10 +5,13 @@
   <p><a href="docs/README.md">Documentation</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 </div>
 
-Rift 0.10.0 can run directly from a Linux text console. It drives the display
-through DRM/KMS and reads input through libinput; no Hyprland or other parent
-compositor is required. Eidos provides the app launcher, panel and workspaces.
-A nested session is still available for testing.
+Rift 0.10.1 includes an experimental native backend for Linux text-console
+sessions. It drives the display through DRM/KMS and reads input through
+libinput, without requiring Hyprland or another parent compositor. Eidos
+provides the app launcher, panel and workspaces; nested mode remains available
+for testing. See the [keyboard guide](docs/seat.md) for repeat settings and
+clipboard screenshots, and [Eidos desktop integration](docs/eidos-desktop.md)
+for the session-bus tray and notification service.
 
 ## Build
 

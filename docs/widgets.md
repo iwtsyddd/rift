@@ -83,9 +83,12 @@ The worker limits stdout and terminates the child process group after 500 ms.
 This is fault isolation, **not** a sandbox: trusted code runs with your user's
 normal filesystem and network permissions. Do not copy unreviewed scripts here.
 
-This is Rift's own widget API, not a freedesktop StatusNotifierItem/AppIndicator
-host or an XEmbed tray. The strip does not discover apps' tray menus or provide notifications. System controls live only in the quick-settings card. Named PNG lookup is not
-a full implementation of icon-theme inheritance.
+This Lua API configures the status strip; it is separate from the
+freedesktop StatusNotifierItem/AppIndicator tray and notification service
+described in [Eidos desktop integration](eidos-desktop.md). The strip itself
+does not discover tray menus or provide notifications. System controls live in
+the quick-settings card. Named PNG lookup is not a full implementation of
+icon-theme inheritance.
 
 ### Placing widgets
 

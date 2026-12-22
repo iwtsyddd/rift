@@ -90,7 +90,9 @@ to Rift's socket without changing the host session environment.
 ## Current limits
 
 Rift manages one output. The [native backend](native.md) is experimental;
-its hardware validation is limited to the configurations listed there. Rift does not provide a display manager, session
-locking or XWayland. Its panel is not a
-StatusNotifierItem/AppIndicator tray. Optional GLSL overlays draw on top of
-tiles; they do not sample client pixels or perform backdrop blur.
+its hardware validation is limited to the configurations listed there. Rift
+does not provide a display manager, session locking or XWayland. Eidos offers
+session-bus tray and notification integration as described in the
+[desktop integration guide](eidos-desktop.md); legacy XEmbed tray icons are
+not supported. Optional GLSL overlays draw on top of tiles; they do not sample
+client pixels or perform backdrop blur.

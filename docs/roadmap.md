@@ -32,6 +32,37 @@ Hyprland specifically.
   frees idle staging memory at the cost of a slower first upload afterward.
   It is not enabled by default.
 
+## 0.10.1 · Eidos desktop integration and input polish
+
+- **Session D-Bus.** Eidos can host freedesktop StatusNotifierItem /
+  AppIndicator tray entries and `org.freedesktop.Notifications` cards. Native
+  sessions enable integration by default when a session bus is available;
+  nested sessions keep it off unless `RIFT_EIDOS_BUS=1` is set. Legacy XEmbed
+  tray icons, notification history, sound and rich markup are not supported.
+  On bus loss Eidos clears stale state and reconnects with backoff; old actions
+  are not replayed.
+- **Notification themes.** Lua themes can resolve bounded application icons,
+  style urgency, arrange decorative card layers and animate entry/exit. See
+  [tray and notifications](eidos-desktop.md), [theme fields](notifications-style.md)
+  and [icon resolution](notice-icons.md).
+- **Keyboard and capture.** `style.lua` configures repeat rate and initial
+  delay, while window shortcuts stay one-shot. `Ctrl+Shift+S` selects a region
+  for PNG clipboard capture; selection requires a normal, scale-1 output.
+- **Trusted widget adapters.** Python adapters receive the non-empty session
+  bus address when configured, allowing reviewed MPRIS widgets to see players
+  on the same bus. They remain opt-in and run with the user's permissions.
+- **Launcher and Wayland environment.** Desktop-entry catalog scanning runs
+  off the compositor thread. Launcher search and hotkey-spawned apps receive
+  the active Rift display and consistent session variables.
+- **Presentation feedback.** Transparent or uncertain overlays no longer
+  erase client presentation coverage; only pixels proven opaque do.
+
+Validation: 30/30 CTest checks passed in 34.19 seconds across nested and native
+fixtures. Separate checks used native headless Vulkan on RX 6800 XT / RADV and
+nested/native Pixman; ARGB, opaque and toast feedback plus precise axis groups
+were exercised. These fixture tests do not qualify the new features on a
+physical TTY or establish broad hardware support.
+
 ## Next milestones
 
 1. Qualify more hardware: suspend/resume, repeated VT switches, monitor hotplug

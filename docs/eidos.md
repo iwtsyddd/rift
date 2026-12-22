@@ -136,7 +136,7 @@ panels it gives way to the existing desk strip and status widgets.
 
 ## Which apps and icons appear?
 
-The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it.
+The launcher rereads installed [desktop entries](https://specifications.freedesktop.org/desktop-entry/latest-single/) when you open it. Catalog indexing runs off the compositor thread, so text entry and keyboard navigation stay responsive while the scan completes.
 
 ↑/↓ move through **all matches** and wrap at either end. Page Up / Page Down move by the number of visible rows without wrapping; Home / End jump to the first / last result. These keys work in the emoji list too. Editing the query selects the first new result. On a narrow output the input shows the newest characters rather than clipping what you just typed.
 
@@ -145,6 +145,12 @@ Names, generic names, executable names, desktop IDs and keywords are searchable.
 Entries must belong to root or the current user and not be group/other writable. System catalog directories must be root-owned; user catalog directories are also allowed in trusted user data locations. Links must resolve inside the catalog or its Flatpak deployment. A changed entry must be reopened before launch. The catalog scan stops at 4096 apps / 32768 directory entries, depth 8, 128 KiB per desktop file.
 
 GIO expands the installed entry's `Exec` directly; search text never becomes a shell command. D-Bus entries need a usable `Exec` fallback. Terminal entries need Wayland foot or kitty in `/usr/bin`; these two fallback modes skip entries requiring the original `%k` filename. Rift supplies its own Wayland display and does not provide XWayland. Being listed does not guarantee a window: X11-only apps can't map one and some single-instance apps may forward to a running instance.
+
+Apps started from the launcher and key-bound commands receive the active Rift
+Wayland display. Native sessions also set `XDG_SESSION_TYPE=wayland`; nested
+sessions preserve the parent's session type. Rift removes an inherited
+`DISPLAY`, `WAYLAND_SOCKET` and stale activation/startup tokens so children do
+not attach to the wrong display.
 
 The [quick settings card](quick-settings.md) shares the launcher palette, font and fade but owns its own status rows and click targets.
 

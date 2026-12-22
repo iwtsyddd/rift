@@ -1,7 +1,9 @@
 # Eidos tray and notifications
 
-Native Rift uses the supplied session D-Bus. For a separate VT while Hyprland is
-still running, start **a new session bus**, then launch your apps from Rift:
+Native Rift enables desktop integration on the current session D-Bus when
+`DBUS_SESSION_BUS_ADDRESS` is available. It does not start a bus or connect to
+the system bus. For a separate VT while Hyprland is still running, start **a
+new session bus**, then launch your apps from Rift:
 
 ```sh
 dbus-run-session -- rift --native
@@ -11,12 +13,13 @@ dbus-run-session -- ~/rift/try
 dbus-run-session -- env LD_LIBRARY_PATH="$PWD/.deps/wlroots/usr/lib" "$PWD/.deps/build/rift" --native
 ```
 
-Nested Rift defaults to **no** desktop bus integration: it won't touch the host's tray
-or claim host notifications. To test it use `dbus-run-session -- env RIFT_EIDOS_BUS=1 rift`.
-`RIFT_EIDOS_BUS=0` disables the integration on native too. Without a usable session
-bus, other compositor functions still work. An already-running single-instance
-app stays on its original bus; portals, DND providers and service activation may work
-differently on a separate bus. Nothing installs, stops or replaces a host service.
+Nested Rift defaults to **no** desktop bus integration: it won't touch the
+host's tray or claim host notifications. To opt in on an isolated bus use
+`dbus-run-session -- env RIFT_EIDOS_BUS=1 rift`. `RIFT_EIDOS_BUS=0` disables
+integration in native mode too. Without a usable session bus, other compositor
+functions still work. An already-running single-instance app stays on its
+original bus; portals, DND providers and service activation may work differently
+on a separate bus. Nothing installs, stops or replaces a host service.
 If that bus disconnects, Eidos clears its old tray icons, menus and notifications
 immediately. It retries the supplied bus address with an increasing delay (up to
 eight seconds), restoring services without replacing an existing owner. Apps
@@ -50,4 +53,3 @@ notifications = {
 See [the full notification style API](notifications-style.md) and [the Rosewood preset](../themes/rosewood.lua) for app icons, urgency overrides, colored layers, typography and transitions.
 
 Cards grow inward from the selected edge. Horizontal anchor accepts start, center or end.
-This is an unreleased change; no new public tag or release is implied.

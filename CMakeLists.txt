@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(rift LANGUAGES C CXX)
 
-set(RIFT_VERSION "0.10.0")
+set(RIFT_VERSION "0.10.1")
 
 option(RIFT_ENABLE_CALCULATOR "Build the Eidos launcher calculator" ON)
 option(RIFT_ENABLE_EMOJI "Build the Eidos launcher emoji picker" ON)
