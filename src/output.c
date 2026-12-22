@@ -873,7 +873,9 @@ static bool paint_output(struct rift_output *g) {
         if (g->overlay) wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
             .texture = g->overlay, .alpha = &g->overlay_opacity, .dst_box = {g->overlay_x,g->overlay_y,g->overlay_w,g->overlay_h}, .clip = &damage,
         });
-        wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
+        rift_shot_paint(g,pass,&damage);
+        if (!rift_shot_hide_cursor(g))
+            wlr_output_add_software_cursors_to_render_pass(g->output, pass, &damage);
         ok = wlr_render_pass_submit(pass);
         feedback_arm(&p.feedback,g->output,ok);
         if (ok) {

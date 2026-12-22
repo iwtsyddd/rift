@@ -1,4 +1,6 @@
 #include "pointer.hpp"
+#include "screenshot.h"
+#include <linux/input-event-codes.h>
 #include "output.h"
 #include "scroll_stats.h"
 #include "native_backend.h"
@@ -85,7 +87,7 @@ struct Pointer::State {
             auto& tail=metadata[it->axis].steps;
             if (tail && it->delta) { it->steps=saturate(int64_t(it->steps)+tail);tail=0; }
         }
-        if (inside && !drag_button) for (const auto& a : axes)
+        if (inside && !drag_button && !rift_shot_selecting(g)) for (const auto& a : axes)
             wlr_seat_pointer_notify_axis(seat,a.time,static_cast<wl_pointer_axis>(a.axis),a.delta,
                 a.steps,static_cast<wl_pointer_axis_source>(source),
                 static_cast<wl_pointer_axis_relative_direction>(a.direction));
@@ -93,9 +95,9 @@ struct Pointer::State {
         source=WL_POINTER_AXIS_SOURCE_WHEEL;
     }
     void frame() {
-        if (!axes.empty() && inside && !drag_button && g->scroll_stats) rift_scroll_stats_axis(g->scroll_stats);
+        if (!axes.empty() && inside && !drag_button && !rift_shot_selecting(g) && g->scroll_stats) rift_scroll_stats_axis(g->scroll_stats);
         flush_axes();
-        if (inside && !drag_button) wlr_seat_pointer_notify_frame(seat);
+        if (inside && !drag_button && !rift_shot_selecting(g)) wlr_seat_pointer_notify_frame(seat);
     }
     bool owns_cursor(wlr_seat_client* client, uint32_t serial) const {
         return inside && !drag_button && !hover_seam && client && client == seat->pointer_state.focused_client &&
@@ -137,6 +139,7 @@ struct Pointer::State {
     }
     void leave() {
         if (!inside) return;
+        if (rift_shot_selecting(g)) rift_shot_cancel_pending(g);
         frame();
         inside = false; hover_seam=nullptr;
         if (drag_button) { drag_button=0; end_drag(false,x,y); }
@@ -145,6 +148,12 @@ struct Pointer::State {
     }
     void route(uint32_t t, bool movement) {
         if (!inside || drag_button) return;
+        if (rift_shot_selecting(g)) {
+            // Keep the client's cursor/focus intact. A procedural reticle
+            // supplies our own feedback without allocating Xcursor buffers.
+            rift_shot_motion(g,x,y);
+            return;
+        }
         const char* seam=(!target && !seat->pointer_state.button_count && !wlr_seat_pointer_has_grab(seat)) ? seam_cursor(x,y) : nullptr;
         if (seam) {
             wlr_seat_pointer_notify_clear_focus(seat);
@@ -182,6 +191,11 @@ struct Pointer::State {
     }
     void button(uint32_t t, uint32_t b, uint32_t value) {
         if (!inside) return;
+        if (rift_shot_selecting(g)) {
+            if (b == BTN_LEFT) rift_shot_button(g,x,y,value == WL_POINTER_BUTTON_STATE_PRESSED);
+            route(t,false);
+            return;
+        }
         if (drag_button) {
             if (b==drag_button && value==WL_POINTER_BUTTON_STATE_RELEASED) {
                 drag_button=0; end_drag(true,x,y); route(t,false);
@@ -233,7 +247,7 @@ struct Pointer::State {
             if (!active()) return;
             auto& e = *static_cast<wlr_pointer_motion_event*>(data);
             if (!std::isfinite(e.delta_x) || !std::isfinite(e.delta_y)) return;
-            if (s.relative_manager && !s.drag_button && s.seat->pointer_state.focused_surface)
+            if (s.relative_manager && !s.drag_button && !rift_shot_selecting(s.g) && s.seat->pointer_state.focused_surface)
                 wlr_relative_pointer_manager_v1_send_relative_motion(s.relative_manager, s.seat,
                     uint64_t(e.time_msec) * 1000, e.delta_x,e.delta_y,e.unaccel_dx,e.unaccel_dy);
             s.native_move(s.x + e.delta_x, s.y + e.delta_y, e.time_msec);
@@ -259,14 +273,14 @@ struct Pointer::State {
             if (!another_holds(e.button)) s.button(e.time_msec, e.button, e.state);
         }
         void scroll(void* data) {
-            if (!active() || s.drag_button) return;
+            if (!active() || s.drag_button || rift_shot_selecting(s.g)) return;
             if (s.g->scroll_stats) scrolled=true;
             auto& e = *static_cast<wlr_pointer_axis_event*>(data);
             wlr_seat_pointer_notify_axis(s.seat,e.time_msec,e.orientation,e.delta,e.delta_discrete,
                                          e.source,e.relative_direction);
         }
         void finish_frame(void*) {
-            if (active() && !s.drag_button) {
+            if (active() && !s.drag_button && !rift_shot_selecting(s.g)) {
                 if (scrolled && s.g->scroll_stats) rift_scroll_stats_axis(s.g->scroll_stats);
                 wlr_seat_pointer_notify_frame(s.seat);
             }
@@ -274,6 +288,8 @@ struct Pointer::State {
         }
         void remove(void*) {
             if (active()) {
+                if (rift_shot_selecting(s.g) && buttons.contains(BTN_LEFT) && !another_holds(BTN_LEFT))
+                    rift_shot_cancel_pending(s.g);
                 if (s.drag_button && buttons.contains(s.drag_button) && !another_holds(s.drag_button)) {
                     s.drag_button=0; s.end_drag(false,s.x,s.y);
                 }
@@ -373,7 +389,7 @@ struct Pointer::State {
             [](void* d, zwp_relative_pointer_v1*, uint32_t hi, uint32_t lo,
                wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t ux, wl_fixed_t uy) {
                 auto& p = *static_cast<State*>(d);
-                if (p.inside && !p.drag_button && p.relative_manager && p.seat->pointer_state.focused_surface)
+                if (p.inside && !p.drag_button && !rift_shot_selecting(p.g) && p.relative_manager && p.seat->pointer_state.focused_surface)
                     wlr_relative_pointer_manager_v1_send_relative_motion(p.relative_manager, p.seat,
                         (uint64_t(hi) << 32) | lo, wl_fixed_to_double(dx), wl_fixed_to_double(dy),
                         wl_fixed_to_double(ux), wl_fixed_to_double(uy));
@@ -501,6 +517,10 @@ bool Pointer::start(wl_display* d, wlr_seat* seat, rift_output* output,
 }
 void Pointer::add_native(wlr_pointer* ptr) { if (state) state->attach(ptr); }
 void Pointer::native_active(bool active) { if (state) state->update_native_presence(active); }
+bool Pointer::can_select_region() const {
+    return state && state->inside && !state->drag_button && !state->seat->pointer_state.button_count
+        && !wlr_seat_pointer_has_grab(state->seat);
+}
 void Pointer::refresh() { if (state) state->route(now_ms(), false); }
 void Pointer::stop() { state.reset(); }
 }

@@ -35,6 +35,16 @@ int main() {
         capture.lookup({XKB_KEY_F8})!=Bindings::Target(Action::screenshot) ||
         !parse_bindings("screenshot=none",capture,err) || capture.lookup({XKB_KEY_Print,no_mod}) ||
         parse_bindings("screenshot=a",capture,err) || !parse_bindings("screenshot=Print",capture,err)) return 1;
+    constexpr Chord region = {XKB_KEY_s,no_mod|ctrl|shift};
+    if (capture.lookup(region)!=Bindings::Target(Action::screenshot_region) ||
+        capture.lookup({XKB_KEY_s,no_mod|ctrl}) || capture.lookup({XKB_KEY_s,no_mod|shift}) ||
+        chord_name(region)!="Ctrl+Shift+s" ||
+        !parse_bindings("screenshot_region=Mod+F9",capture,err) || capture.lookup(region) ||
+        capture.lookup({XKB_KEY_F9})!=Bindings::Target(Action::screenshot_region) ||
+        !parse_bindings("screenshot_region=Ctrl+Shift+F9",capture,err) ||
+        capture.lookup({XKB_KEY_F9,no_mod|shift|ctrl})!=Bindings::Target(Action::screenshot_region) ||
+        !parse_bindings("screenshot_region=none",capture,err) || capture.lookup(region) ||
+        parse_bindings("screenshot_region=s",capture,err)) return 1;
     const auto old = b.keys;
     const auto old_floats = b.float_app_ids;
     for (auto bad : {"launcher=Mod+j","launcher=Ctrl+Space","launcher=Mod+Shift_L","launcher=Mod+garbage",

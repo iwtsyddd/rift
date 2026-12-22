@@ -104,6 +104,14 @@ void Session::load_bindings(bool startup) {
 void Session::perform(Action cmd) {
     if (cmd == Action::screenshot) { rift_shot_request(&graphics, display, seat); return; }
     if (drag) return;
+    if (cmd == Action::screenshot_region) {
+        if (pointer.can_select_region()) {
+            cancel_key_repeat();
+            rift_shot_begin_region(&graphics,display,seat,style.border_active);
+            pointer.refresh();
+        }
+        return;
+    }
     switch (cmd) {
     case Action::next: case Action::previous:
         if (auto* target = neighbor(active(), cmd == Action::next)) {
@@ -129,7 +137,7 @@ void Session::perform(Action cmd) {
             pointer.refresh();
         }
         break;
-    case Action::screenshot: case Action::count: break;
+    case Action::screenshot_region: case Action::screenshot: case Action::count: break;
     case Action::terminal: spawn_command(bindings.terminal_argv()); break;
     case Action::close:
         if (active() && active()->mapped) {
@@ -144,9 +152,9 @@ std::optional<rift::Bindings::Target> Session::binding(uint32_t code, xkb_keysym
     const auto mods = wlr_keyboard_get_modifiers(kb);
     if (!(mods & ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)))
         return bindings.lookup({sym, rift::no_mod});
-    if (!(mods & binding_mod) || (mods & ~(binding_mod | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
-                                            WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2))) return {};
-    const unsigned extra = ((mods & WLR_MODIFIER_SHIFT) ? rift::shift : 0u) |
+    if (mods & ~(binding_mod | WLR_MODIFIER_SHIFT | WLR_MODIFIER_CTRL |
+                 WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2)) return {};
+    const unsigned extra = ((mods & binding_mod) ? 0u : rift::no_mod) | ((mods & WLR_MODIFIER_SHIFT) ? rift::shift : 0u) |
                            ((mods & WLR_MODIFIER_CTRL) ? rift::ctrl : 0u);
     const auto group = xkb_state_key_get_layout(kb->xkb_state, code + 8);
     auto base_sym = [&](xkb_layout_index_t layout, xkb_keysym_t fallback) {
@@ -298,6 +306,11 @@ void Session::on_key(void* p) {
             }
         }
     }
+    if (rift_shot_selecting(&graphics) && !released) {
+        consumed.insert(code);
+        if (code == KEY_ESC) { rift_shot_cancel_pending(&graphics); pointer.refresh(); }
+        return;
+    }
     if (!released && code==KEY_ESC && graphics.drag_source) {
         consumed.insert(code);
         cancel_drag();
@@ -310,6 +323,7 @@ void Session::on_key(void* p) {
             consumed.insert(code);
             auto match = binding(code,sym);
             if (match && *match == rift::Bindings::Target(Action::screenshot)) perform(Action::screenshot);
+            else if (match && *match == rift::Bindings::Target(Action::screenshot_region)) perform(Action::screenshot_region);
             else if (match && *match == rift::Bindings::Target(Action::reload)) {
                 cancel_key_repeat();
                 perform(Action::reload);

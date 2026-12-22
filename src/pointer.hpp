@@ -27,5 +27,6 @@ public:
     void native_active(bool);
     void stop();
     void refresh();
+    bool can_select_region() const;
 };
 }

@@ -179,6 +179,17 @@ overlays and pointer) as `image/png`. Paste it into an image-capable application
 in the same session. In nested mode this does not capture the host desktop or
 replace its clipboard; the host must pass the key to Rift. No image is saved.
 
+Press **Ctrl+Shift+S** and drag the left mouse button to copy just a rectangle.
+Release to copy an `image/png` to Rift’s clipboard. Press Escape or click
+without dragging to keep the previous clipboard. The surrounding screen dims;
+the outline uses the active border RGB from `style.lua`. Neither the outline
+nor the pointer is in the cropped PNG. Focus loss and output changes cancel
+the selection. No screenshot is written to disk. When nested, the host must
+pass the shortcut through; only clients inside Rift see this clipboard.
+
+In `keys.conf`, `screenshot_region = Ctrl+Shift+s` is the default.
+Set it to `Mod+F9` to rebind it or `none` to give the chord back to apps.
+
 In `keys.conf` use `screenshot = Print` (default), a chord such as
 `screenshot = Mod+F8`, or `screenshot = none`. One capture is processed at a
 time (up to 16 megapixels). An unavailable capture or a newer selection leaves the clipboard alone.

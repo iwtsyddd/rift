@@ -16,10 +16,11 @@ std::string_view trim(std::string_view s) {
     if (first == s.npos) return {};
     return s.substr(first, s.find_last_not_of(" \t\r") - first + 1);
 }
-std::optional<Chord> parse_chord(std::string_view s) {
-    if (!s.starts_with("Mod+")) return {};
-    s.remove_prefix(4);
+std::optional<Chord> parse_chord(std::string_view s, bool region = false) {
     unsigned extra{};
+    if (s.starts_with("Mod+")) s.remove_prefix(4);
+    else if (region && (s.starts_with("Ctrl+") || s.starts_with("Shift+"))) extra = no_mod;
+    else return {};
     for (;;) {
         const auto plus = s.find('+');
         if (plus == s.npos) break;
@@ -55,7 +56,7 @@ std::string chord_name(Chord chord) {
     char key[128]{};
     xkb_keysym_get_name(chord.key,key,sizeof key);
     if (chord.extra == no_mod) return key;
-    std::string name = "Mod+";
+    std::string name = chord.extra & no_mod ? "" : "Mod+";
     if (chord.extra & ctrl) name += "Ctrl+";
     if (chord.extra & shift) name += "Shift+";
     return name + key;
@@ -81,6 +82,7 @@ Argv Bindings::terminal_argv() const {
 Bindings::Bindings() {
     for (size_t i = 0; i < commands.size(); ++i) keys[i].push_back({commands[i].key, i >= base_commands.size()+workspace_count ? shift : 0u});
     keys[static_cast<size_t>(Action::screenshot)][0].extra = no_mod;
+    keys[static_cast<size_t>(Action::screenshot_region)][0].extra = no_mod | ctrl | shift;
     keys[static_cast<size_t>(Action::terminal)].push_back({XKB_KEY_t});
 }
 std::optional<Bindings::Target> Bindings::lookup(Chord chord) const {
@@ -160,7 +162,8 @@ bool parse_bindings(std::string_view text, Bindings& out, std::string& error) {
             auto comma = rest.find(',');
             auto token = trim(rest.substr(0,comma));
             auto chord = name == "screenshot" && token == "Print" ?
-                std::optional<Chord>{{XKB_KEY_Print, no_mod}} : parse_chord(token);
+                std::optional<Chord>{{XKB_KEY_Print, no_mod}} : parse_chord(token, name == "screenshot_region");
+            if (!chord && name == "screenshot_region") return invalid("expected Mod+key or Ctrl/Shift chord");
             if (!chord) return invalid("expected Mod+[Ctrl+][Shift+]XKB_key");
             keys.push_back(*chord);
             if (comma == rest.npos) break;

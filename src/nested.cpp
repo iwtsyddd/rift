@@ -1,4 +1,5 @@
 #include "nested_session.hpp"
+#include "screenshot.h"
 #include "session_stats.h"
 #include "lifecycle.hpp"
 #include "nested.hpp"
@@ -90,6 +91,7 @@ void Session::on_frame(void*) {
 }
 
 void Session::on_resize(void* p) {
+    rift_shot_cancel_pending(&graphics);
     cancel_drag();
     if (!rift_output_resize(&graphics, p)) { fail("output state change failed"); return; }
     arrange();

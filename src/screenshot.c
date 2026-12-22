@@ -5,6 +5,9 @@
 #include <cairo.h>
 #include <drm_fourcc.h>
 #include <errno.h>
+#include <math.h>
+#include <wlr/render/pass.h>
+#include <wlr/types/wlr_scene.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pthread.h>
@@ -149,7 +152,7 @@ static bool publish(struct wl_display *d, struct wlr_seat *seat, struct png_imag
 struct job {
     atomic_uint refs;
     atomic_bool done;
-    int width, height, event, fence, drm;
+    int x, y, width, height, event, fence, drm;
     uint32_t format;
     size_t stride;
     void *pixels; // packed CPU copy (Pixman); for Vulkan the worker maps the DMA-BUF
@@ -250,7 +253,7 @@ static struct png_image *encode_dma(struct job *j) {
     struct png_image *png = NULL;
     if (bo) {
         uint32_t stride=0; void *cookie=NULL;
-        void *ptr=gbm_bo_map(bo,0,0,a->width,a->height,GBM_BO_TRANSFER_READ,&stride,&cookie);
+        void *ptr=gbm_bo_map(bo,j->x,j->y,j->width,j->height,GBM_BO_TRANSFER_READ,&stride,&cookie);
         if (ptr) { png=encode(j,ptr,stride); gbm_bo_unmap(bo,cookie); }
         gbm_bo_destroy(bo);
     }
@@ -277,7 +280,9 @@ struct rift_screenshot {
     struct wlr_seat *seat;
     struct wl_listener changed;
     bool superseded;
-    bool cursor_locked;
+    bool cursor_locked, region, selecting, dragging;
+    int x0,y0,x1,y1,ow,oh,mx,my;
+    uint32_t accent;
     struct wl_event_source *event;
     struct wlr_buffer *hold;
     struct job *job;
@@ -296,7 +301,11 @@ void rift_shot_finish(struct rift_output *g) {
 void rift_shot_cancel_pending(struct rift_output *g) {
     // Don't photograph a different frame after a VT switch or host focus
     // change. An already captured frame may finish encoding normally.
-    if (g->shot && !g->shot->job) rift_shot_finish(g);
+    if (g->shot && !g->shot->job) {
+        bool redraw = g->shot->region;
+        rift_shot_finish(g);
+        if (redraw) rift_damage_all(g);
+    }
 }
 static int completed(int fd,uint32_t mask,void *arg) {
     (void)fd; (void)mask;
@@ -315,19 +324,101 @@ static void selection_changed(struct wl_listener *listener,void *data) {
     struct rift_screenshot *s=wl_container_of(listener,s,changed);
     s->superseded=true;
 }
-void rift_shot_request(struct rift_output *g,struct wl_display *d,struct wlr_seat *seat) {
+static void request(struct rift_output *g,struct wl_display *d,struct wlr_seat *seat,bool region,uint32_t accent) {
     if (g->shot || atomic_load(&encoder_busy) || !g->output || !g->viewport) return;
     struct rift_screenshot *s=calloc(1,sizeof(*s));
     if (!s) return;
     g->shot=s; s->display=d; s->seat=seat; s->changed.notify=selection_changed;
     wl_signal_add(&seat->events.set_selection,&s->changed);
     // Include the pointer on both hardware-cursor and software-cursor outputs.
-    s->cursor_locked=true; wlr_output_lock_software_cursors(g->output,true);
+    s->selecting=s->region=region; s->accent=accent;
+    rift_output_size(g,&s->ow,&s->oh);
+    if (!region) { s->cursor_locked=true; wlr_output_lock_software_cursors(g->output,true); }
     rift_damage_all(g);
+}
+void rift_shot_request(struct rift_output *g,struct wl_display *d,struct wlr_seat *seat) {
+    request(g,d,seat,false,0);
+}
+void rift_shot_begin_region(struct rift_output *g,struct wl_display *d,struct wlr_seat *seat,uint32_t accent) {
+    request(g,d,seat,true,accent);
+}
+bool rift_shot_selecting(const struct rift_output *g) { return g->shot && g->shot->selecting; }
+bool rift_shot_hide_cursor(const struct rift_output *g) {
+    return g->shot && g->shot->region && !g->shot->selecting && !g->shot->job;
+}
+// Both drag endpoints denote pixels. Thus the last row/column and 1px-wide
+// slivers remain reachable even on native devices clamped just below width.
+static int coord(double x,int size) {
+    return (int)fmax(0,fmin(size-1,floor(x)));
+}
+static struct wlr_box crop(const struct rift_screenshot *s) {
+    return (struct wlr_box){s->x0<s->x1?s->x0:s->x1,s->y0<s->y1?s->y0:s->y1,
+                            abs(s->x1-s->x0)+1,abs(s->y1-s->y0)+1};
+}
+void rift_shot_motion(struct rift_output *g,double x,double y) {
+    struct rift_screenshot *s=g->shot;
+    if (!s || !s->selecting) return;
+    int nx=coord(x,s->ow),ny=coord(y,s->oh);
+    if (nx==s->mx && ny==s->my) return;
+    struct wlr_box old_pointer={s->mx-11,s->my-11,23,23},new_pointer={nx-11,ny-11,23,23};
+    wlr_damage_ring_add_box(&g->viewport->damage_ring,&old_pointer);
+    wlr_damage_ring_add_box(&g->viewport->damage_ring,&new_pointer);
+    s->mx=nx; s->my=ny;
+    if (!s->dragging) { rift_schedule_frame(g); return; }
+    struct wlr_box old=crop(s);
+    s->x1=nx; s->y1=ny;
+    struct wlr_box cur=crop(s);
+    wlr_damage_ring_add_box(&g->viewport->damage_ring,&old);
+    wlr_damage_ring_add_box(&g->viewport->damage_ring,&cur);
+    rift_schedule_frame(g);
+}
+void rift_shot_button(struct rift_output *g,double x,double y,bool down) {
+    struct rift_screenshot *s=g->shot;
+    if (!s || !s->selecting) return;
+    if (down && !s->dragging) {
+        s->dragging=true;
+        s->x0=s->x1=coord(x,s->ow); s->y0=s->y1=coord(y,s->oh);
+        rift_damage_all(g);
+    } else if (!down && s->dragging) {
+        rift_shot_motion(g,x,y);
+        if (s->x0==s->x1 && s->y0==s->y1) { rift_shot_cancel_pending(g); return; }
+        s->selecting=false;
+        rift_damage_all(g); // compose a clean frame before cropping
+    }
+}
+static void rect(struct wlr_render_pass *pass,pixman_region32_t *damage,struct wlr_render_color c,
+                 int x,int y,int w,int h) {
+    if (w>0 && h>0) wlr_render_pass_add_rect(pass,&(struct wlr_render_rect_options){
+        .box={x,y,w,h},.clip=damage,.color=c});
+}
+void rift_shot_paint(struct rift_output *g,struct wlr_render_pass *pass,pixman_region32_t *damage) {
+    const struct rift_screenshot *s=g->shot;
+    if (!s || !s->selecting) return;
+    struct wlr_render_color shade={0,0,0,.42f};
+    if (!s->dragging) {
+        rect(pass,damage,shade,0,0,s->ow,s->oh);
+        struct wlr_render_color ink={1,1,1,1};
+        rect(pass,damage,ink,s->mx-10,s->my,7,1);
+        rect(pass,damage,ink,s->mx+4,s->my,7,1);
+        rect(pass,damage,ink,s->mx,s->my-10,1,7);
+        rect(pass,damage,ink,s->mx,s->my+4,1,7);
+        return;
+    }
+    struct wlr_box b=crop(s);
+    rect(pass,damage,shade,0,0,s->ow,b.y);
+    rect(pass,damage,shade,0,b.y+b.height,s->ow,s->oh-b.y-b.height);
+    rect(pass,damage,shade,0,b.y,b.x,b.height);
+    rect(pass,damage,shade,b.x+b.width,b.y,s->ow-b.x-b.width,b.height);
+    uint32_t a=s->accent;
+    struct wlr_render_color edge={(a>>24)/255.f,((a>>16)&255)/255.f,((a>>8)&255)/255.f,1};
+    rect(pass,damage,edge,b.x,b.y,b.width,1);
+    rect(pass,damage,edge,b.x,b.y+b.height-1,b.width,1);
+    rect(pass,damage,edge,b.x,b.y,1,b.height);
+    rect(pass,damage,edge,b.x+b.width-1,b.y,1,b.height);
 }
 void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
     struct rift_screenshot *s=g->shot;
-    if (s->job) return;
+    if (s->job || s->selecting) return;
     struct wlr_buffer *buf=st ? st->buffer : NULL;
     if (!buf || buf->width<=0 || buf->height<=0 ||
         (uint64_t)buf->width*buf->height>PIXEL_LIMIT) goto fail;
@@ -335,19 +426,28 @@ void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
     if (!j) goto fail;
     s->job=j; atomic_init(&j->refs,1); atomic_init(&j->done,false);
     j->event=j->drm=j->fence=-1; j->width=buf->width; j->height=buf->height;
+    if (s->region) {
+        // Rift's current output contract is untransformed scale 1. Reject a
+        // mode change rather than publishing a differently mapped rectangle.
+        if (s->ow != buf->width || s->oh != buf->height ||
+            g->output->transform != WL_OUTPUT_TRANSFORM_NORMAL || g->output->scale != 1) goto fail;
+        struct wlr_box box=crop(s);
+        j->x=box.x; j->y=box.y; j->width=box.width; j->height=box.height;
+        rift_damage_all(g); // restore any software cursor omitted from the capture frame
+    }
     if (wlr_renderer_is_pixman(g->renderer)) {
         void *map; size_t stride;
         if (!wlr_buffer_begin_data_ptr_access(buf,WLR_BUFFER_DATA_PTR_ACCESS_READ,&map,&j->format,&stride)) goto fail;
         j->stride=(size_t)j->width*4;
-        if (supported(j->format) && stride>=j->stride && (j->pixels=pixels_alloc(j->stride*j->height))) {
-            for (int y=0;y<j->height;y++) memcpy((char *)j->pixels+y*j->stride,(char *)map+y*stride,j->stride);
+        if (supported(j->format) && stride>=(size_t)buf->width*4 && (j->pixels=pixels_alloc(j->stride*j->height))) {
+            for (int y=0;y<j->height;y++) memcpy((char *)j->pixels+y*j->stride,(char *)map+(j->y+y)*stride+(size_t)j->x*4,j->stride);
         }
         wlr_buffer_end_data_ptr_access(buf);
         if (!j->pixels) goto fail;
     } else {
 #ifdef RIFT_SHOT_GBM
         struct wlr_dmabuf_attributes a;
-        if (!wlr_buffer_get_dmabuf(buf,&a) || !supported(a.format) || a.n_planes<1 ||
+        if (!wlr_buffer_get_dmabuf(buf,&a) || a.width!=buf->width || a.height!=buf->height || !supported(a.format) || a.n_planes<1 ||
             a.n_planes>WLR_DMABUF_MAX_PLANES) goto fail;
         // Only record FDs we own, also when a dup fails partway through.
         j->dma=a; j->dma.n_planes=0;
@@ -365,7 +465,7 @@ void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
         goto fail;
 #endif
     }
-    wlr_output_lock_software_cursors(g->output,false); s->cursor_locked=false;
+    if (s->cursor_locked) { wlr_output_lock_software_cursors(g->output,false); s->cursor_locked=false; }
     j->event=eventfd(0,EFD_CLOEXEC|EFD_NONBLOCK);
     if (j->event < 0 || !(s->event=wl_event_loop_add_fd(wl_display_get_event_loop(s->display),j->event,WL_EVENT_READABLE,completed,g))) goto fail;
     pthread_t thread;
@@ -378,6 +478,7 @@ void rift_shot_frame(struct rift_output *g,const struct wlr_output_state *st) {
     pthread_detach(thread);
     return;
 fail:
+    if (s->region) rift_damage_all(g);
     fputs("rift: screenshot unavailable; clipboard unchanged\n",stderr);
     rift_shot_finish(g);
 }
